@@ -1,4 +1,5 @@
 // 文库查询由服务端完成，已读、放弃和只有笔记的论文都保留在这里（第 12.8 节）。
+import { Library as LibraryIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { StatusFilter } from "../library";
@@ -68,6 +69,7 @@ export function Library({ onAdd }: { onAdd: () => void }) {
       {loading && items.length === 0 && <div className="view-msg" role="status">正在加载…</div>}
       {!loading && !error && items.length === 0 && (
         <div className="empty">
+          <span className="ico"><LibraryIcon size={20} aria-hidden /></span>
           <h2>{filters.status === "all" && !filters.topic_id && !filters.q ? "文库还是空的" : "没有符合条件的论文"}</h2>
           <p>添加的论文、阅读记录、笔记和高亮都会留在文库里。</p>
           <button className="primary" onClick={onAdd}>添加论文</button>

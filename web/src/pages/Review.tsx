@@ -1,4 +1,5 @@
 // 复习：先自己回忆，再看当时写的回答，然后自评“记得 / 模糊 / 忘了”。自评不调用模型（第 12.7 节）。
+import { ArrowUpRight, Check } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
 import { answerNote, RATING_LABEL, RATINGS, translationOf, type ConceptCard, type Rating } from "../guidance";
@@ -19,7 +20,7 @@ function Session({ concepts, onDone }: { concepts: ConceptCard[]; onDone: () => 
     const count = (r: Rating) => ratings.filter((x) => x === r).length;
     return (
       <div className="empty">
-        {ratings.length > 0 && <div className="done-mark" aria-hidden>✓</div>}
+        {ratings.length > 0 && <div className="done-mark" aria-hidden><Check size={26} strokeWidth={2.5} /></div>}
         <h2>{concepts.length === 0 ? "今天没有要复习的概念" : "今天的复习做完了"}</h2>
         {ratings.length > 0 && count("forgot") === 0 && count("fuzzy") === 0 && <p>全都记得，间隔会继续拉长。</p>}
         {concepts.length === 0 && <p>回答过引导问题、评价为“能解释”以上的概念，会在 1、3、7、14、30 天后提醒你回忆。</p>}
@@ -68,7 +69,7 @@ function Session({ concepts, onDone }: { concepts: ConceptCard[]; onDone: () => 
               <div className="lbl">论文里的定义</div>
               <blockquote className="author">
                 <span className="badge b-author">作者原话</span> “{summary.definition.quote}”
-                <a className="pg" href={paperPageLink(summary.definition.paper_id, summary.definition.page)}>第 {summary.definition.page + 1} 页 ↗</a>
+                <a className="pg" href={paperPageLink(summary.definition.paper_id, summary.definition.page)}>第 {summary.definition.page + 1} 页<ArrowUpRight size={12} aria-hidden /></a>
               </blockquote>
             </>
           )}

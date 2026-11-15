@@ -2,9 +2,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { PdfEngineProvider } from "./pdf/EngineProvider";
+import "./tokens.css";
 import "./styles.css";
 import "./shell.css";
 import "./guide.css";
+import "./motion.css";
 import "./tailwind.css";
 
 const root = document.getElementById("root");

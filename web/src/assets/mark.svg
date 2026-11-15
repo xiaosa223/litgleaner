@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">拾穗 LitGleaner</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3A3A3D"/>
+      <stop offset="1" stop-color="#161617"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F3DDA6"/>
+      <stop offset="1" stop-color="#C99A4B"/>
+    </linearGradient>
+    <path id="g" d="M0,-46 C18,-34 25,-6 22,14 C19,34 10,46 0,46 C-10,46 -19,34 -22,14 C-25,-6 -18,-34 0,-46 Z"/>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <!-- 小尺寸版：两粒加拾起的一粒，16px 仍可辨认 -->
+  <path d="M256,420 L256,220" fill="none" stroke="#D9B46A" stroke-width="28" stroke-linecap="round"/>
+  <g fill="url(#gold)">
+    <use href="#g" transform="translate(256 150) scale(1.7)"/>
+    <use href="#g" transform="translate(186 276) rotate(-34) scale(1.7)"/>
+  </g>
+  <use href="#g" fill="#FFF4D6" transform="translate(386 372) rotate(62) scale(1.5)"/>
+</svg>

@@ -1,4 +1,5 @@
 // 课题：列表、新建，以及每个课题一页（调研进度、阅读路线、课题地图、检索词、论文、课题设置）。第 7.5、12.8 节。
+import { ChevronLeft, Compass } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiError, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
@@ -10,6 +11,7 @@ import { topicStatus, type TopicSummary } from "../topicView";
 import type { Inbox } from "../types";
 import { Modal } from "../ui";
 import { useAsync, type Async } from "../useAsync";
+import { useIndicator, usePaneSlide } from "../useMotion";
 import { QueryTab } from "./TopicQuery";
 import { SettingsTab } from "./TopicSettings";
 import { MapTab, RouteTab } from "./TopicRoute";
@@ -134,6 +136,7 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
       {head}
       {list.data.length === 0 && (
         <div className="empty">
+          <span className="ico"><Compass size={20} aria-hidden /></span>
           <h2>还没有课题</h2>
           <p>写下研究背景、内容和目标，系统会找这个方向已有的论文，告诉你先读哪几篇，之后每天跟踪新论文。</p>
           <button className="primary" onClick={() => setCreating(true)}>新建课题</button>
@@ -158,14 +161,17 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
 }
 
 type Tab = "query" | "survey" | "route" | "map" | "papers" | "settings";
+const TAB_ORDER: Tab[] = ["survey", "route", "map", "query", "papers", "settings"];
 
 export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: Async<Inbox>; reload: () => void }) {
   const [chosen, setTab] = useState<Tab | null>(null);
   const [list, reloadList] = useAsync(() => topicApi.list(), [topicId]);
+  const tabsRef = useIndicator<HTMLDivElement>();
+  const panesRef = usePaneSlide<HTMLDivElement>(TAB_ORDER, chosen);
   const loaded = list.state === "ready" ? list.data.find((t) => t.id === topicId) : undefined;
   // 第一次读到课题时定下默认标签：新课题先起草检索词（调研要用它），之后不随数据刷新跳动
   useEffect(() => { if (chosen === null && loaded) setTab(loaded.terms === 0 ? "query" : "survey"); }, [chosen, loaded]);
-  const crumb = <div className="crumb"><a onClick={() => navigate(paths.topics)}>课题</a> /</div>;
+  const crumb = <div className="crumb"><a href={paths.topics} onClick={(e) => { e.preventDefault(); navigate(paths.topics); }}><ChevronLeft size={14} aria-hidden />课题</a></div>;
   if (list.state === "loading") return <div className="screen-in">{crumb}<div className="view-msg">正在加载…</div></div>;
   if (list.state === "error") return <div className="screen-in">{crumb}<div className="view-msg">{list.message}</div></div>;
   const topic = list.data.find((t) => t.id === topicId);
@@ -173,7 +179,8 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
     return <div className="screen-in">{crumb}<div className="empty"><h2>没有找到这个课题</h2><p>课题文件可能被删除或改名了。</p></div></div>;
   }
   const papers = (inbox.state === "ready" ? mergeLibrary(inbox.data) : []).filter((p) => p.topic_id === topic.id);
-  const tabs: [Tab, string][] = [["survey", "调研进度"], ["route", "阅读路线"], ["map", "课题地图"], ["query", "检索词"], ["papers", `每日推荐 ${papers.length}`], ["settings", "课题设置"]];
+  const labels: Record<Tab, string> = { survey: "调研进度", route: "阅读路线", map: "课题地图", query: "检索词", papers: `每日推荐 ${papers.length}`, settings: "课题设置" };
+  const tabs = TAB_ORDER.map((key): [Tab, string] => [key, labels[key]]);
   const tab = chosen ?? (topic.terms === 0 ? "query" : "survey");
   const { label } = topicStatus(topic);
   return (
@@ -181,9 +188,10 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
       {crumb}
       <div className="screen-head" style={{ marginBottom: 4 }}><h1>{topic.name}</h1>{label && <span className="badge b-state">{label}</span>}</div>
       <Goals topic={topic} />
-      <div className="subtabs" role="tablist">
+      <div className="subtabs" role="tablist" ref={tabsRef}>
         {tabs.map(([key, text]) => <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{text}</button>)}
       </div>
+      <div ref={panesRef}>
       {tab === "survey" && <SurveyTab topicId={topic.id} />}
       {tab === "route" && <RouteTab topicId={topic.id} />}
       {tab === "map" && <MapTab topicId={topic.id} />}
@@ -200,6 +208,7 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
       {tab === "papers" && (papers.length === 0
         ? <div className="empty"><p>每天检索到的这个课题的新论文，筛选评分后会推荐到这里。调研找到的论文在“阅读路线”和“课题地图”里。</p></div>
         : papers.map((item) => <PaperCard key={item.paper_id} item={item} onChange={reload} showTopic={false} />))}
+      </div>
     </div>
   );
 }

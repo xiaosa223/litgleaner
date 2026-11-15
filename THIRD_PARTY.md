@@ -40,3 +40,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## cult-ui
+
+- 上游：[nolly-studio/cult-ui](https://github.com/nolly-studio/cult-ui)，MIT License，Copyright (c) 2023 Jordan-Gilliam
+- 没有拷贝源码，也没有引入它依赖的 `motion`、`@base-ui/react`、`react-use-measure`；只参照了交互模式，用 CSS 和本项目自己的 hook 重写。
+
+| 本项目文件 | 上游文件 | 方式 |
+|---|---|---|
+| `web/src/useMotion.ts` 的 `useIndicator`、`web/src/motion.css` 的滑动指示条 | `apps/www/registry/default/ui/direction-aware-tabs.tsx`（共享布局的选中底色）、`halo-tabs.tsx`（按选中项位置过渡的指示条） | 参照 |
+| `web/src/motion.ts` 的 `slideDirection`、`web/src/useMotion.ts` 的 `usePaneSlide` | `apps/www/registry/default/ui/direction-aware-tabs.tsx`（按标签前后决定内容滑入方向） | 参照 |
+| `web/src/motion.ts` 的 `rollValue`、`web/src/useMotion.ts` 的 `useRolling` | `apps/www/registry/default/ui/rolling-number.tsx` | 参照 |

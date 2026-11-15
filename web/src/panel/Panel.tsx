@@ -5,6 +5,7 @@ import { GuideTab } from "./GuideTab";
 import { NotesTab } from "./NotesTab";
 import { QaTab } from "./QaTab";
 import { useGuide } from "../useGuide";
+import { useIndicator } from "../useMotion";
 import type { QaCitation, QaSelection } from "../qa";
 
 export type Tab = "guide" | "qa" | "notes" | "card";
@@ -25,10 +26,11 @@ export function Panel(props: {
   ];
   const current = tabs.some(([key]) => key === tab) ? tab : "guide";
   const guide = useGuide(paper.paper_id);
+  const tabsRef = useIndicator<HTMLDivElement>();
   const jump = (quote: { page: number; quote: string }) => onJumpCitation({ paper_id: paper.paper_id, ...quote });
   return (
     <aside className="panel" hidden={!open} aria-label="侧栏">
-      <div className="tabs" role="tablist">
+      <div className="tabs" role="tablist" ref={tabsRef}>
         {tabs.map(([key, label]) => <button key={key} role="tab" aria-selected={current === key} onClick={() => onTab(key)}>{label}</button>)}
       </div>
       {canAsk && <div className="qa-panel" hidden={current !== "qa"}>

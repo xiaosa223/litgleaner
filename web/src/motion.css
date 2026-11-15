@@ -1,0 +1,52 @@
+/* 动效和交互反馈。交互模式参照 cult-ui（MIT，见 THIRD_PARTY.md），用 CSS 实现，不引入动画库。
+   原则：只给状态变化加反馈（选中、打开、按下、数值变化），时长不超过 300 毫秒，不做装饰性动画；
+   阅读区（PDF、译文、段落）不加动效。 */
+:root { --ease-out: cubic-bezier(.22, 1, .36, 1); --dur-fast: .12s; --dur: .2s; --dur-slow: .28s; }
+
+/* ---------- 滑动指示条：标签下划线、分段按钮的底色（useIndicator） ---------- */
+.subtabs, .tabs, .seg { position: relative; }
+[data-ind="on"]::after { content: ""; position: absolute; left: 0; width: var(--ind-w); transform: translateX(var(--ind-x)); pointer-events: none; }
+[data-ind-anim]::after { transition: transform var(--dur-slow) var(--ease-out), width var(--dur-slow) var(--ease-out); }
+.subtabs[data-ind="on"]::after, .tabs[data-ind="on"]::after { bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); }
+.subtabs[data-ind="on"] > button[aria-selected="true"], .tabs[data-ind="on"] > button[aria-selected="true"] { border-bottom-color: transparent; }
+.seg[data-ind="on"]::after { top: 2px; bottom: 2px; border-radius: 7px; background: var(--thumb); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+.seg[data-ind="on"] > button { position: relative; z-index: 1; }
+.seg[data-ind="on"] > button[aria-pressed="true"] { background: transparent; box-shadow: none; }
+.subtabs button, .tabs button, .seg button { transition: color var(--dur) ease; }
+
+/* ---------- 悬停和按下 ---------- */
+.ghost, .primary, .filter, .chip, .preset, .choice, .nav-btn, .nav-item, .menu-item, .pal-item, .concept, nav.toc a, select.pick, input.field, textarea.field {
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur) ease, transform var(--dur-fast) ease;
+}
+.primary:hover:not(:disabled) { opacity: .86; }
+.primary:active:not(:disabled), .ghost:active:not(:disabled), .filter:active, .chip:active:not(:disabled), .nav-btn:active, .preset:active { transform: scale(.97); }
+.choice:hover { transform: translateY(-1px); }
+.choice:active { transform: none; }
+.switch { transition: background-color var(--dur) ease; }
+.switch::after { transition: transform var(--dur) var(--ease-out); box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
+.stat b { font-variant-numeric: tabular-nums; }
+
+/* ---------- 弹层进场 ---------- */
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(4px) scale(.97); } }
+.modal { animation: fade-in var(--dur) ease; }
+.modal .box { animation: dialog-in var(--dur-slow) var(--ease-out); }
+.modal.top .box { transform-origin: top center; }
+.menu { animation: pop-in .16s var(--ease-out); transform-origin: top right; }
+.selbar { animation: rise-in .14s var(--ease-out); transform-origin: bottom center; }
+.selpop, .tip { animation: pop-in .16s var(--ease-out); }
+/* 提示条：出现、停留、淡出都在一段动画里，时长与 ui.tsx 的 TOAST_MS 一致 */
+@keyframes toast { 0% { opacity: 0; transform: translate(-50%, 8px); } 9%, 88% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 4px); } }
+.toast { animation: toast 1.9s var(--ease-out) both; box-shadow: var(--shadow); }
+/* 换页面时内容轻轻淡入 */
+.screen-in { animation: fade-in var(--dur) ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ind-anim]::after, .subtabs button, .tabs button, .seg button, .switch, .switch::after,
+  .ghost, .primary, .filter, .chip, .preset, .choice, .nav-btn, .nav-item, .menu-item, .pal-item, .concept, nav.toc a { transition: none; }
+  .modal, .modal .box, .menu, .selbar, .selpop, .tip, .screen-in { animation: none; }
+  .toast { animation: none; transform: translateX(-50%); }
+  .primary:active:not(:disabled), .ghost:active:not(:disabled), .filter:active, .chip:active:not(:disabled), .nav-btn:active, .preset:active, .choice:hover { transform: none; }
+}

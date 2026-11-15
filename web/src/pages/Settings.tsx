@@ -5,16 +5,18 @@ import { ModelSetupForm } from "../ModelSetup";
 import { taskSummary } from "../modelForm";
 import { usePref, useTranslateMode } from "../prefs";
 import type { View } from "../ReaderHeader";
+import type { Theme } from "../theme";
 import { Modal, useToast } from "../ui";
 import { useAsync } from "../useAsync";
+import { useIndicator } from "../useMotion";
 
-export type Theme = "system" | "light" | "dark";
 
 function Seg<T extends string>({ value, options, onChange, label }: {
   value: T; options: [T, string][]; onChange: (value: T) => void; label: string;
 }) {
+  const ref = useIndicator<HTMLDivElement>();
   return (
-    <div className="seg" role="group" aria-label={label}>
+    <div className="seg" role="group" aria-label={label} ref={ref}>
       {options.map(([key, text]) => <button key={key} aria-pressed={value === key} onClick={() => onChange(key)}>{text}</button>)}
     </div>
   );
@@ -70,6 +72,7 @@ export function Settings() {
       <div className="screen-head"><h1>设置</h1></div>
 
       <h2 className="block-title">模型</h2>
+      <div className="group">
       <div className="setting">
         <div>
           <b>大模型</b>
@@ -96,14 +99,18 @@ export function Settings() {
           <ModelSetupForm onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); reloadModels(); }} />
         </Modal>
       )}
+      </div>
 
       <h2 className="block-title">外观</h2>
+      <div className="group">
       <div className="setting">
         <div><b>主题</b><span className="d">跟随系统时，随系统的浅色、深色切换</span></div>
         <Seg label="主题" value={theme} onChange={setTheme} options={[["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]]} />
       </div>
+      </div>
 
       <h2 className="block-title">阅读</h2>
+      <div className="group">
       <div className="setting">
         <div><b>打开论文时的视图</b><span className="d">原版保留 PDF 版式；段落视图重排文字，适合小屏</span></div>
         <Seg label="视图" value={view} onChange={setView} options={[["pdf", "原版"], ["flow", "段落"]]} />
@@ -112,16 +119,21 @@ export function Settings() {
         <div><b>打开论文时显示</b><span className="d">覆盖和对照会按段落翻译，翻译会产生模型费用；段落视图里覆盖按对照显示</span></div>
         <Seg label="翻译" value={mode} onChange={setMode} options={[["off", "原文"], ["overlay", "覆盖"], ["column", "对照"]]} />
       </div>
+      </div>
 
       <h2 className="block-title">数据</h2>
+      <div className="group">
       <ExportData />
+      </div>
 
       <h2 className="block-title">模型花费</h2>
+      <div className="group">
       <div className="setting">
         <div><b>本月累计</b><span className="d">翻译、讲解、提问等用到模型的操作</span></div>
         <span style={{ fontVariantNumeric: "tabular-nums" }}>
           {costs.state === "ready" ? `$${costs.data.month_usd.toFixed(2)}` : costs.state === "error" ? "读取失败" : "…"}
         </span>
+      </div>
       </div>
     </div>
   );

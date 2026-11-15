@@ -1,5 +1,5 @@
 // 今天：现在该做什么。继续读 → 今日复习 → 新推荐 → 待读；什么都没有时给出两个入口（第 12.8、15.5 节）。
-import { Compass, FileText } from "lucide-react";
+import { CloudOff, Coffee, Compass, FileText, RotateCw } from "lucide-react";
 import { PaperCard } from "../PaperCard";
 import { api } from "../api";
 import { translationOf } from "../guidance";
@@ -32,10 +32,22 @@ function Welcome({ onAdd }: { onAdd: () => void }) {
 
 export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: () => void; onAdd: () => void }) {
   const [review] = useAsync(() => api.reviewDue(), []);
-  const date = new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" });
+  const now = new Date();
+  const date = `${now.toLocaleDateString("zh-CN", { month: "long", day: "numeric" })} · ${now.toLocaleDateString("zh-CN", { weekday: "long" })}`;
   const head = <div className="screen-head"><h1>今天</h1><span className="sub">{date}</span></div>;
   if (inbox.state === "loading") return <div className="screen-in">{head}<div className="view-msg">正在加载…</div></div>;
-  if (inbox.state === "error") return <div className="screen-in">{head}<div className="view-msg">{inbox.message}</div></div>;
+  if (inbox.state === "error") {
+    return (
+      <div className="screen-in">{head}
+        <div className="empty" role="alert">
+          <span className="ico"><CloudOff size={20} aria-hidden /></span>
+          <h2>没有加载出来</h2>
+          <p>{inbox.message}</p>
+          <button className="ghost" onClick={reload}><RotateCw size={14} aria-hidden />重试</button>
+        </div>
+      </div>
+    );
+  }
   const { reading, queued, recommended } = inbox.data;
   const fresh = recommended.filter((item) => !item.reading_status);
   const due = review.state === "ready" ? review.data : [];
@@ -85,7 +97,7 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
         </section>
       )}
       {!nothing && fresh.length === 0 && reading.length === 0 && queued.length === 0 && (
-        <div className="empty"><h2>今天没有新的要读</h2><p>最近的推荐都已经处理过了，可以去文库里翻翻以前读过的。</p></div>
+        <div className="empty"><span className="ico"><Coffee size={20} aria-hidden /></span><h2>今天没有新的要读</h2><p>最近的推荐都已经处理过了，可以去文库里翻翻以前读过的。</p></div>
       )}
     </div>
   );

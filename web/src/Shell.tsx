@@ -1,14 +1,15 @@
 // 页面骨架：左侧常驻导航（今天、课题、文库、知识库、设置）、添加论文和全局检索（第 12.8 节）。
-import { BookOpen, Compass, Lightbulb, Plus, Search, Settings as SettingsIcon, Sun, type LucideIcon } from "lucide-react";
+import { Compass, GraduationCap, Library, Plus, Search, Settings as SettingsIcon, Sun, type LucideIcon } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
+import mark from "./assets/mark.svg";
 import { MOD } from "./platform";
 import { navigate, paths, type Route } from "./router";
 
 const NAV: { name: Route["name"]; also?: Route["name"]; label: string; path: string; icon: LucideIcon }[] = [
   { name: "today", label: "今天", path: paths.today, icon: Sun },
   { name: "topics", also: "topic", label: "课题", path: paths.topics, icon: Compass },
-  { name: "library", label: "文库", path: paths.library, icon: BookOpen },
-  { name: "knowledge", label: "知识库", path: paths.knowledge, icon: Lightbulb },
+  { name: "library", label: "文库", path: paths.library, icon: Library },
+  { name: "knowledge", label: "知识库", path: paths.knowledge, icon: GraduationCap },
 ];
 
 function NavLink({ path, label, icon: Icon, active }: { path: string; label: string; icon: LucideIcon; active: boolean }) {
@@ -19,7 +20,7 @@ function NavLink({ path, label, icon: Icon, active }: { path: string; label: str
   };
   return (
     <a className="nav-item" href={path} onClick={go} aria-current={active ? "page" : undefined} title={label}>
-      <Icon size={17} aria-hidden /><span className="nav-lbl">{label}</span>
+      <Icon size={16} aria-hidden /><span className="nav-lbl">{label}</span>
     </a>
   );
 }
@@ -30,9 +31,9 @@ export function Shell({ route, onAdd, onSearch, children }: {
   return (
     <div className="shell">
       <nav className="side-nav" aria-label="主导航">
-        <div className="brand">拾穗<small>LitGleaner</small></div>
+        <div className="brand"><img src={mark} alt="" width={22} height={22} /><span className="brand-name">拾穗</span><small>LitGleaner</small></div>
         <button className="nav-btn add" onClick={onAdd} title="添加论文">
-          <Plus size={17} aria-hidden /><span className="nav-lbl">添加论文</span>
+          <Plus size={16} aria-hidden /><span className="nav-lbl">添加论文</span>
         </button>
         <button className="nav-btn find" onClick={onSearch} title={`搜索（${MOD} K）`}>
           <Search size={16} aria-hidden /><span className="nav-lbl grow">搜索</span><kbd>{MOD} K</kbd>

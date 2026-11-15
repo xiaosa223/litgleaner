@@ -4,14 +4,15 @@ import { AddPaper } from "./AddPaper";
 import { api } from "./api";
 import { Knowledge } from "./pages/Knowledge";
 import { Library } from "./pages/Library";
-import { Settings, type Theme } from "./pages/Settings";
+import { Settings } from "./pages/Settings";
 import { Today } from "./pages/Today";
 import { TopicPage, Topics } from "./pages/Topics";
-import { usePref } from "./prefs";
+import { useMedia, usePref } from "./prefs";
 import { Reader } from "./Reader";
 import { useRoute } from "./router";
 import { SearchPalette } from "./SearchPalette";
 import { Shell } from "./Shell";
+import { resolveTheme, type Theme } from "./theme";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ModelSetupProvider } from "./ModelSetup";
 import { ToastProvider } from "./ui";
@@ -26,10 +27,11 @@ export function App() {
   const [searching, setSearching] = useState(false);
   const [theme] = usePref<Theme>("theme", "system");
 
+  const systemDark = useMedia("(prefers-color-scheme: dark)");
+
   useEffect(() => {
-    if (theme === "system") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    document.documentElement.dataset.theme = resolveTheme(theme, systemDark);
+  }, [theme, systemDark]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

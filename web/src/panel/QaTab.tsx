@@ -1,4 +1,5 @@
 // 持久问答：提问排队、轮询历史，作者原文和模型推断分别展示。
+import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { qaStatus, type QaCitation, type QaSelection } from "../qa";
@@ -97,7 +98,7 @@ export function QaTab({ paperId, selected, onSelection, onJump, onChange, onAnsw
         </div>
       </div>
       <div className="ask">
-        {selected && <div className="quote-chip"><span>“{selected.text}”{selected.page !== null && ` · 第 ${selected.page + 1} 页`}</span><button className="linkbtn" disabled={sending} onClick={() => onSelection(null)} aria-label="去掉引用">×</button></div>}
+        {selected && <div className="quote-chip"><span>“{selected.text}”{selected.page !== null && ` · 第 ${selected.page + 1} 页`}</span><button className="iconx" disabled={sending} onClick={() => onSelection(null)} aria-label="去掉引用"><X size={13} aria-hidden /></button></div>}
         <div className="ask-row">
           <textarea ref={input} aria-label="提问" value={draft} disabled={sending} maxLength={4000} placeholder={selected ? "针对这段提问" : "针对整篇提问"}
             onChange={(event) => setDraft(event.target.value)}

@@ -34,10 +34,12 @@ export function GuideTab({ paper, guide, onJump, onChange }: {
         <div className="tag" style={{ marginTop: 4, fontSize: 12 }}>
           {[authors, paper.venue, paper.published_at].filter(Boolean).join(" · ")}
         </div>
-        <MetadataPrompt paper={paper} onSaved={onChange} />
-        {paper.doi && (
-          <a className="link" style={{ fontSize: 12 }} href={`https://doi.org/${encodeURI(paper.doi)}`} target="_blank" rel="noopener noreferrer">doi:{paper.doi}</a>
-        )}
+        <div className="meta-links">
+          {paper.doi && (
+            <a className="link" href={`https://doi.org/${encodeURI(paper.doi)}`} target="_blank" rel="noopener noreferrer">doi:{paper.doi}</a>
+          )}
+          <MetadataPrompt paper={paper} onSaved={onChange} />
+        </div>
       </div>
       <PersonalGuide state={guide} onJump={onJump} />
       {scores.length > 0 && (

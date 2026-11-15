@@ -1,4 +1,5 @@
 // 笔记：高亮的原文和你写的笔记，可检索、能跳回原文。
+import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
 import type { Annotation } from "../types";
@@ -22,7 +23,7 @@ function Note({ item, onChange, onJump }: { item: Annotation; onChange: () => vo
       {item.quote ? (
         <AuthorQuote quote={item.quote} page={item.page} onJump={onJump} label={null} />
       ) : (
-        <div className="tag">{item.page !== null ? <>第 {item.page + 1} 页 <span className="link" onClick={onJump}>跳转 ↗</span></> : "整篇笔记"}</div>
+        <div className="tag">{item.page !== null ? <>第 {item.page + 1} 页 <span className="link" onClick={onJump}>跳转<ArrowUpRight size={12} aria-hidden /></span></> : "整篇笔记"}</div>
       )}
       {editing ? (
         <>

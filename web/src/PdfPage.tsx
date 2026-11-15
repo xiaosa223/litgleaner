@@ -4,6 +4,7 @@ import { PagePointerProvider } from "@embedpdf/plugin-interaction-manager/react"
 import { RenderLayer } from "@embedpdf/plugin-render/react";
 import { SelectionLayer } from "@embedpdf/plugin-selection/react";
 import { TilingLayer } from "@embedpdf/plugin-tiling/react";
+import { X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import type { FlowTranslation } from "./FlowView";
 import { OverlayLayer } from "./OverlayLayer";
@@ -94,7 +95,7 @@ export function PdfPage(props: {
             )}
             {pop && (
               <div className="pop" style={{ top: "calc(100% + 8px)" }}>
-                <button className="x" aria-label="关闭" onClick={() => tr.onToggle(b.index)}>×</button>
+                <button className="x iconx" aria-label="关闭" onClick={() => tr.onToggle(b.index)}><X size={15} aria-hidden /></button>
                 <div style={{ fontSize: 14.5, lineHeight: 1.75 }}>
                   <ZhText index={b.index} translations={tr.translations} pairing={tr.pairing} idle="正在翻译…" />
                 </div>

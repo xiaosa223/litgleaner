@@ -1,5 +1,6 @@
 // 知识库：概念和掌握程度、你写过的回答、复习（第 12.7、12.8 节）。
 // 掌握程度由系统按你的回答和复习算出，你可以直接改；改动本身也会记下来。
+import { ArrowUpRight, GraduationCap, NotebookPen } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, topicApi } from "../api";
 import { answerNote, dueLabel, translationOf, type ConceptCard } from "../guidance";
@@ -8,6 +9,7 @@ import { paths } from "../router";
 import type { Mastery } from "../types";
 import { UserText, useToast } from "../ui";
 import { useAsync } from "../useAsync";
+import { useIndicator, usePaneSlide } from "../useMotion";
 import { MergeSuggestions, Related } from "./ConceptLinks";
 import { Review } from "./Review";
 
@@ -15,6 +17,7 @@ export const LEVELS: Record<Mastery, string> = { 0: "没见过", 1: "见过", 2:
 const ORDER: Mastery[] = [0, 1, 2, 3];
 const STACKED = "(max-width: 960px)"; // 与 shell.css 中 .kb 变为单列的断点一致
 type Tab = "concepts" | "notes" | "review";
+const TAB_ORDER: Tab[] = ["concepts", "notes", "review"];
 
 export function MasteryMeter({ level }: { level: Mastery }) {
   return (
@@ -48,7 +51,7 @@ function Detail({ card, onLevel, onSelect, onReload }: {
           <blockquote className="author">
             <span className="badge b-author">作者原话</span> “{summary.definition.quote}”
             <div className="tag" style={{ fontStyle: "normal", marginTop: 4 }}>
-              <a className="link" href={paperPageLink(summary.definition.paper_id, summary.definition.page)}>第 {summary.definition.page + 1} 页 ↗</a>
+              <a className="link" href={paperPageLink(summary.definition.paper_id, summary.definition.page)}>第 {summary.definition.page + 1} 页<ArrowUpRight size={12} aria-hidden /></a>
             </div>
           </blockquote>
         )
@@ -135,7 +138,7 @@ function Notes() {
   const shown = loaded.data.filter(({ annotation: a, paper_title }) =>
     !q || `${a.quote ?? ""} ${a.body ?? ""} ${paper_title}`.toLowerCase().includes(q));
   if (loaded.data.length === 0) {
-    return <div className="empty"><h2>还没有笔记</h2><p>读论文时选中文字，点“记”就能高亮或写笔记；问答也可以存成笔记。它们都会汇总到这里。</p></div>;
+    return <div className="empty"><span className="ico"><NotebookPen size={20} aria-hidden /></span><h2>还没有笔记</h2><p>读论文时选中文字，点“记”就能高亮或写笔记；问答也可以存成笔记。它们都会汇总到这里。</p></div>;
   }
   return (
     <div>
@@ -147,7 +150,7 @@ function Notes() {
       {shown.map(({ annotation: a, paper_title }) => (
         <div className="note-item" key={a.id}>
           <div className="from">
-            <a className="link" href={paperPageLink(a.paper_id, a.page)}>《{paper_title}》{a.page !== null ? ` · 第 ${a.page + 1} 页` : ""} ↗</a>
+            <a className="link" href={paperPageLink(a.paper_id, a.page)}>《{paper_title}》{a.page !== null ? ` · 第 ${a.page + 1} 页` : ""}<ArrowUpRight size={12} aria-hidden /></a>
           </div>
           {a.quote && <blockquote className="author">“{a.quote}”</blockquote>}
           {a.body && <UserText text={a.body} />}
@@ -165,6 +168,8 @@ export function Knowledge() {
   const [cards, setCards] = useState<ConceptCard[]>([]);
   useEffect(() => { if (loaded.state === "ready") setCards(loaded.data.items); }, [loaded]);
   const due = useMemo(() => cards.filter((c) => c.due).length, [cards]);
+  const tabsRef = useIndicator<HTMLDivElement>();
+  const panesRef = usePaneSlide<HTMLDivElement>(TAB_ORDER, tab);
   const head = (
     <div className="screen-head">
       <h1>知识库</h1><span className="sub">你弄懂的概念、写过的回答和笔记</span>
@@ -186,9 +191,10 @@ export function Knowledge() {
           ))}
         </div>
       )}
-      <div className="subtabs" role="tablist" style={{ marginTop: 0 }}>
+      <div className="subtabs" role="tablist" style={{ marginTop: 0 }} ref={tabsRef}>
         {tabs.map(([key, text]) => <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{text}</button>)}
       </div>
+      <div ref={panesRef}>
       {tab === "concepts" && <MergeSuggestions version={cards.length} onChanged={reload} />}
       {tab === "concepts" && (cards.length > 0 ? <Concepts cards={cards} onChanged={replace} onReload={reload} /> : (
         topic ? (
@@ -197,12 +203,14 @@ export function Knowledge() {
             <p>课题里的论文提炼出要点后，关键概念会出现在这里。<button className="link-btn" onClick={() => setTopic(null)}>看全部课题</button></p>
           </div>
         ) : <div className="empty">
+          <span className="ico"><GraduationCap size={20} aria-hidden /></span>
           <h2>还没有概念</h2>
           <p>打开一篇论文，系统会找出其中的关键概念。读完用自己的话回答导读里的引导问题，你弄懂的概念和写下的话就会沉淀在这里，并按遗忘规律提醒你复习。</p>
         </div>
       ))}
       {tab === "notes" && <Notes />}
       {tab === "review" && <Review onDone={reload} />}
+      </div>
     </div>
   );
 }

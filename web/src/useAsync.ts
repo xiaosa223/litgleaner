@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { loadErrorMessage } from "./loadError";
 
 export type Async<T> =
   | { state: "loading" }
@@ -13,9 +14,7 @@ export function useAsync<T>(load: () => Promise<T>, deps: unknown[]): [Async<T>,
     let alive = true;
     load().then(
       (data) => alive && setResult({ state: "ready", data }),
-      (error: unknown) =>
-        alive &&
-        setResult({ state: "error", message: error instanceof Error ? error.message : "加载失败" }),
+      (error: unknown) => alive && setResult({ state: "error", message: loadErrorMessage(error) }),
     );
     return () => {
       alive = false;

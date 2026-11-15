@@ -1,4 +1,5 @@
 // 全局检索走服务端 FTS5：论文、全文、笔记、高亮和提取摘要；页面入口始终可查。
+import { Search } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { api } from "./api";
 import { navigate, paths } from "./router";
@@ -52,8 +53,9 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal onClose={onClose} title="搜索" width={600} top bare>
+      <div className="pal-input"><Search size={17} aria-hidden />
       <input autoFocus type="search" aria-label="搜索" placeholder="搜论文、全文、笔记，或输入页面名" maxLength={300} value={query}
-        onChange={(e) => { setQuery(e.target.value); setActive(0); }} onKeyDown={onKey} />
+        onChange={(e) => { setQuery(e.target.value); setActive(0); }} onKeyDown={onKey} /></div>
       <div className="pal-list" role="listbox" aria-label="搜索结果" aria-busy={loading}>
         {loading && <div className="empty" role="status" style={{ padding: 24 }}><p>正在检索…</p></div>}
         {current?.state === "error" && <div className="empty" role="alert" style={{ padding: 24 }}><p>{current.message}</p></div>}
@@ -67,7 +69,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
           </div>
         ))}
       </div>
-      <div className="pal-foot"><span>↑↓ 选择</span><span>Enter 打开</span><span>Esc 关闭</span><span style={{ marginLeft: "auto" }}>范围：论文、全文、笔记、高亮、提取摘要</span></div>
+      <div className="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span><span style={{ marginLeft: "auto" }}>范围：论文、全文、笔记、高亮、提取摘要</span></div>
     </Modal>
   );
 }

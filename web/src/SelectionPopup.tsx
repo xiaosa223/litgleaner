@@ -1,4 +1,5 @@
 // 选中文字后点“翻译”：显示所选内容所在句的原文和译文；这段还没翻译时可以就地翻译。
+import { X } from "lucide-react";
 import { rich } from "./text";
 import type { Translations } from "./translations";
 import type { TextSelection } from "./selection";
@@ -51,7 +52,7 @@ export function SelectionPopup({ selection, translations, onClose, onOpenBlock, 
 
   return (
     <div className="selpop" style={{ left, top }} onMouseDown={(e) => e.stopPropagation()}>
-      <button className="x" aria-label="关闭" onClick={onClose}>×</button>
+      <button className="x iconx" aria-label="关闭" onClick={onClose}><X size={15} aria-hidden /></button>
       <div className="tag" style={{ marginBottom: 6 }}>
         {hits.length > 1 ? `所选内容跨 ${hits.length} 句` : "所选内容所在句"} · 第 {(selection.page ?? 0) + 1} 页
       </div>

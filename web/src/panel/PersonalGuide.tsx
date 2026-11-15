@@ -1,5 +1,6 @@
 // 个性化导读：按你的知识库讲解关键概念，给三个带着读的问题（第 12.2、12.7 节）。
 // 生成要调用模型，先说明费用再由读者点击；知识库变了只提示，不自动重新生成。
+import { Check, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
 import { costHint, KIND_HINT, KIND_LABEL, TREATMENT_LABEL, type GuideConcept, type Quote, type Sourced } from "../guidance";
@@ -27,7 +28,7 @@ function ConceptItem({ concept, onJump, first }: { concept: GuideConcept; onJump
       <button className="ghead" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="gname">{concept.name}</span>
         <span className={`pill tr-${concept.treatment}`}>{TREATMENT_LABEL[concept.treatment]}</span>
-        <span className="chev" aria-hidden>{open ? "−" : "+"}</span>
+        <ChevronRight className="chev" size={15} aria-hidden />
       </button>
       {open && (
         <div className="gbody">
@@ -74,7 +75,7 @@ function Familiar({ state }: { state: GuideState }) {
           return (
             <button key={c.concept_id} className="chip" aria-pressed={known} disabled={saving === c.concept_id}
               onClick={() => void toggle(c.concept_id, known)}>
-              {known && <span aria-hidden>✓ </span>}{c.name}
+              {known && <Check size={12} strokeWidth={2.5} aria-hidden />}{c.name}
             </button>
           );
         })}

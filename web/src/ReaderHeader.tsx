@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { TranslateMode } from "./prefs";
 import { goBack, paths } from "./router";
 import type { PaperView } from "./types";
+import { useIndicator } from "./useMotion";
 
 export type View = "pdf" | "flow";
 export interface Costs { month_usd: number; paper_usd: number | null }
@@ -25,6 +26,7 @@ function DisplayMenu({ view, canPdf, canFlow, costs, onView, onPure, onTranslate
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);
+  const viewRef = useIndicator<HTMLDivElement>();
   return (
     <div className="menu-root" ref={root}>
       <button className="ghost iconbtn" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)} title="显示设置">
@@ -34,7 +36,7 @@ function DisplayMenu({ view, canPdf, canFlow, costs, onView, onPure, onTranslate
         <div className="menu" role="group" aria-label="显示设置">
           <div className="menu-row">
             <span>视图</span>
-            <div className="seg">
+            <div className="seg" ref={viewRef}>
               <button aria-pressed={view === "pdf"} disabled={!canPdf} title="保留 PDF 版式（1）" onClick={() => onView("pdf")}>原版</button>
               <button aria-pressed={view === "flow"} disabled={!canFlow} title="重排文字，适合小屏（2）" onClick={() => onView("flow")}>段落</button>
             </div>
@@ -64,6 +66,7 @@ export function ReaderHeader(props: {
   onTranslateAll: () => void; progress: string | null; // 后台整篇翻译的进度
 }) {
   const { paper, view, canPdf, canFlow, costs, mode, canTranslate, onMode, toc, panel, onView, onPure, onHelp, onTranslateAll, progress } = props;
+  const modeRef = useIndicator<HTMLDivElement>();
   const small = [paper.venue, paper.published_at?.slice(0, 4), paper.has_pdf ? null : "只有摘要"].filter(Boolean).join(" · ");
   return (
     <header className="bar">
@@ -73,7 +76,7 @@ export function ReaderHeader(props: {
       )}
       <div className="title" title={paper.title}>{paper.title}{small && <small>{small}</small>}</div>
       {canTranslate && (
-        <div className="seg" role="group" aria-label="翻译">
+        <div className="seg" role="group" aria-label="翻译" ref={modeRef}>
           <button aria-pressed={mode === "off"} onClick={() => onMode("off")}>原文</button>
           {view === "pdf" && (
             <button aria-pressed={mode === "overlay"} title="译文盖在原文位置上，保留版式；鼠标移到段落上看原文" onClick={() => onMode("overlay")}>覆盖</button>

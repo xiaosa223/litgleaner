@@ -1,9 +1,11 @@
 // 课题调研：先预览（请求来源、不调用模型）→ 看清候选数和费用后确认 → 后台逐轮执行（第 7.5 节，docs/SURVEY.md）。
+import { Telescope } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
 import { Modal, useToast } from "../ui";
 import { useAsync } from "../useAsync";
+import { useRolling } from "../useMotion";
 import { gapText, jobText, money, sourceLabel, pct, surveyAdvice, surveyEstimate, surveyTotals, type SurveyPreview, type SurveyRound, type SurveyStatus } from "../topicView";
 
 const POLL_MS = 5000;
@@ -78,12 +80,15 @@ function Summary({ rounds, running, onStart, starting }: { rounds: SurveyRound[]
   const totals = surveyTotals(rounds);
   const advice = surveyAdvice(rounds);
   const last = rounds[rounds.length - 1];
+  const candidates = useRolling(totals.candidates);
+  const fresh = useRolling(totals.fresh);
+  const relevant = useRolling(totals.relevant);
   return (
     <>
       <div className="stats">
-        <div className="stat"><b>{totals.candidates}</b><span>检索到的候选论文</span></div>
-        <div className="stat"><b>{totals.fresh}</b><span>新加入的论文</span></div>
-        <div className="stat"><b>{totals.relevant}</b><span>其中与课题相关</span></div>
+        <div className="stat"><b>{candidates}</b><span>检索到的候选论文</span></div>
+        <div className="stat"><b>{fresh}</b><span>新加入的论文</span></div>
+        <div className="stat"><b>{relevant}</b><span>其中与课题相关</span></div>
         <div className={`stat${advice?.covered ? " good" : ""}`}><b>{last.coverage === null ? "—" : pct(last.coverage)}</b><span>最近一轮里新的相关论文</span></div>
       </div>
       {advice && (
@@ -167,6 +172,7 @@ export function SurveyTab({ topicId }: { topicId: string }) {
       {run && !running && run.status === "dead" && <div className="degraded" role="alert">{jobText(run.status, run.last_error)}</div>}
       {rounds.length === 0 ? (
         <div className="empty">
+          <span className="ico"><Telescope size={20} aria-hidden /></span>
           <h2>还没有调研过这个课题</h2>
           <p>调研会按你写的研究背景和目标，从各个学术来源找这个方向的综述、高被引论文和近两年的论文，再顺着引用扩展。开始前会先告诉你找到多少篇、大概花多少钱，确认后才调用模型。</p>
           <button className="primary" disabled={running || phase !== "idle"} onClick={() => void preview()}>
