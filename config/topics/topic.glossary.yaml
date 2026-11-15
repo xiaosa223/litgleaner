@@ -1,0 +1,72 @@
+target_lang: zh-CN
+terms:
+- forms:
+  - EEG foundation model
+  translation: 脑电基础模型
+  definition: 在大量脑电数据上预训练，并能够适配多个下游任务的通用模型。
+  source: null
+- forms:
+  - self-supervised learning
+  translation: 自监督学习
+  definition: 利用数据自身构造监督信号来学习表示，而不依赖每个训练样本的人工标签。
+  source: null
+- forms:
+  - cross-subject generalization
+  translation: 跨被试泛化
+  definition: 模型在训练阶段未见过的被试数据上仍能保持有效性能的能力。
+  source: null
+- forms:
+  - cross-dataset generalization
+  translation: 跨数据集泛化
+  definition: 模型在不同于训练数据集的数据来源或采集条件下仍能有效工作的能力。
+  source: null
+- forms:
+  - downstream task
+  translation: 下游任务
+  definition: 使用预训练模型或其表示完成的具体目标任务，例如睡眠分期或运动想象分类。
+  source: null
+- forms:
+  - fine-tuning
+  translation: 微调
+  definition: 在预训练模型基础上使用下游任务数据继续训练，以适配具体任务。
+  source: null
+- forms:
+  - linear probing
+  translation: 线性探测
+  definition: 冻结模型的预训练表示，仅训练线性分类器或回归器来评估表示质量的方法。
+  source: null
+- forms:
+  - adapter
+  translation: 适配器
+  definition: 插入预训练模型中的轻量模块，用于调整模型以适应下游任务。
+  source: null
+- forms:
+  - subject-independent evaluation
+  translation: 被试独立评测
+  definition: 确保测试被试与训练被试相互隔离，以评估模型对未见个体的泛化能力。
+  source: null
+- forms:
+  - balanced accuracy
+  translation: 平衡准确率
+  definition: 各类别召回率的平均值，可降低类别样本数量不均衡对准确率评估的影响。
+  source: null
+- forms:
+  - ablation study
+  translation: 消融实验
+  definition: 通过移除或替换模型组件、训练策略等因素，检验它们对实验结果的作用。
+  source: null
+- forms:
+  - motor imagery
+  translation: 运动想象
+  definition: 通过脑电信号识别受试者想象进行特定身体运动时产生的神经活动模式。
+  source: null
+- forms:
+  - steady-state visually evoked potential
+  translation: 稳态视觉诱发电位
+  definition: 由周期性视觉刺激诱发、在脑电中表现出相应频率成分的神经反应。
+  source: null
+- forms:
+  - OpenNeuro
+  translation: OpenNeuro
+  definition: 提供开放神经影像与神经科学研究数据集的公开数据平台。
+  source: null

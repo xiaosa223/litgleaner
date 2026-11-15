@@ -1,0 +1,131 @@
+topic_id: topic
+plan_hash: 382c94d27de9792a
+profile_hash: d644c229f5606685
+model: labs/gpt-6-luna
+created_at: '2026-11-15T02:46:06.382203+00:00'
+reading_language: zh-CN
+include:
+- term: EEG foundation model
+  reason: 对应研究的核心对象：以脑电信号为基础构建、并面向多任务应用的基础模型。该写法已用于描述预训练后可适配多种下游任务的模型；当前检索词为空，因此将其作为核心词补入。
+  synonyms:
+  - EEG foundation models
+  - foundation model for EEG
+  - electroencephalography foundation model
+- term: EEG pretraining
+  reason: 对应从随机初始化开始、利用公开脑电数据训练自研模型的决赛内容。预训练是检索大规模脑电模型训练方法和数据策略的常见学术表述；当前检索词为空，故新增。
+  synonyms:
+  - electroencephalography pretraining
+  - self-supervised EEG pretraining
+  - large-scale EEG pretraining
+- term: cross-subject generalization
+  reason: 对应研究希望模型能够跨被试泛化，以及评测中按被试隔离划分数据的设计。该术语用于描述模型在未见过的个体上保持性能的能力；当前检索词为空，故新增。
+  synonyms:
+  - cross-subject transfer
+  - subject-independent EEG
+- term: cross-dataset generalization
+  reason: 对应跨数据集评估和统一比较不同数据集上方法表现的目标。该术语能帮助检索数据集迁移、分布差异与泛化评测相关研究；当前检索词为空，故新增。
+  synonyms:
+  - cross-dataset transfer
+  - cross-corpus generalization
+- term: EEG benchmark
+  reason: 对应建立统一评测框架、使用多个公开数据集和标准化指标比较模型的研究内容。Benchmark 是学术论文中描述标准化数据集、任务和评测协议的通行表述；当前检索词为空，故新增。
+  synonyms:
+  - EEG benchmarking
+  - electroencephalography benchmark
+  - EEG evaluation benchmark
+- term: downstream task adaptation
+  reason: 对应在复赛数据集上进行微调、线性探测或适配器实验，考察预训练模型在下游任务上的适用性。该术语概括从预训练表示到具体任务的适配过程；当前检索词为空，故新增。
+  synonyms:
+  - downstream adaptation
+  - task adaptation
+  - EEG transfer learning
+- term: EEG classification
+  reason: 对应研究覆盖的疾病诊断、睡眠分期、认知与情绪识别、运动想象及SSVEP等分类型下游任务。该词可作为跨具体任务检索模型与评测方法的宽口径术语；当前检索词为空，故新增。
+  synonyms:
+  - brain signal classification
+  - electroencephalogram classification
+- term: linear probing
+  reason: 对应复赛允许采用的线性探测方案，可用于评估预训练表示的质量，而无需全面微调模型。该术语是基础模型下游评估中通行的方法名称；当前检索词为空，故新增。
+  synonyms:
+  - linear probe
+  - linear evaluation
+- term: adapter tuning
+  reason: 对应复赛允许使用适配器进行下游适配的实验设置。该术语指通过加入轻量模块调整预训练模型，适合检索参数高效适配及其与微调、线性探测的比较；当前检索词为空，故新增。
+  synonyms:
+  - adapter-based tuning
+  - parameter-efficient adaptation
+  - adapter-based adaptation
+exclude: []
+glossary:
+- forms:
+  - EEG foundation model
+  translation: 脑电基础模型
+  definition: 在大量脑电数据上预训练，并能够适配多个下游任务的通用模型。
+  source: null
+- forms:
+  - self-supervised learning
+  translation: 自监督学习
+  definition: 利用数据自身构造监督信号来学习表示，而不依赖每个训练样本的人工标签。
+  source: null
+- forms:
+  - cross-subject generalization
+  translation: 跨被试泛化
+  definition: 模型在训练阶段未见过的被试数据上仍能保持有效性能的能力。
+  source: null
+- forms:
+  - cross-dataset generalization
+  translation: 跨数据集泛化
+  definition: 模型在不同于训练数据集的数据来源或采集条件下仍能有效工作的能力。
+  source: null
+- forms:
+  - downstream task
+  translation: 下游任务
+  definition: 使用预训练模型或其表示完成的具体目标任务，例如睡眠分期或运动想象分类。
+  source: null
+- forms:
+  - fine-tuning
+  translation: 微调
+  definition: 在预训练模型基础上使用下游任务数据继续训练，以适配具体任务。
+  source: null
+- forms:
+  - linear probing
+  translation: 线性探测
+  definition: 冻结模型的预训练表示，仅训练线性分类器或回归器来评估表示质量的方法。
+  source: null
+- forms:
+  - adapter
+  translation: 适配器
+  definition: 插入预训练模型中的轻量模块，用于调整模型以适应下游任务。
+  source: null
+- forms:
+  - subject-independent evaluation
+  translation: 被试独立评测
+  definition: 确保测试被试与训练被试相互隔离，以评估模型对未见个体的泛化能力。
+  source: null
+- forms:
+  - balanced accuracy
+  translation: 平衡准确率
+  definition: 各类别召回率的平均值，可降低类别样本数量不均衡对准确率评估的影响。
+  source: null
+- forms:
+  - ablation study
+  translation: 消融实验
+  definition: 通过移除或替换模型组件、训练策略等因素，检验它们对实验结果的作用。
+  source: null
+- forms:
+  - motor imagery
+  translation: 运动想象
+  definition: 通过脑电信号识别受试者想象进行特定身体运动时产生的神经活动模式。
+  source: null
+- forms:
+  - steady-state visually evoked potential
+  translation: 稳态视觉诱发电位
+  definition: 由周期性视觉刺激诱发、在脑电中表现出相应频率成分的神经反应。
+  source: null
+- forms:
+  - OpenNeuro
+  translation: OpenNeuro
+  definition: 提供开放神经影像与神经科学研究数据集的公开数据平台。
+  source: null
+seed_titles: []
+warnings: []

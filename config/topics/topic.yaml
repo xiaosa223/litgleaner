@@ -1,0 +1,64 @@
+id: topic
+name: 非侵入式脑电基础模型跨任务泛化研究
+background: 非侵入式脑机接口主要以脑电（EEG）为信号模态，构建具备跨被试、跨数据集和跨任务泛化能力的基础模型，是人工智能与神经科学交叉领域的重要问题。现有研究缺乏统一评测标准，公开EEG数据分散且格式不统一，增加了数据整理成本，也使不同方法的结果难以横向比较。已有脑机接口竞赛多聚焦单一数据集或任务调优，难以系统考察基础模型架构设计与大规模预训练能力。建立基于真实脑电数据的统一评测框架，有助于比较模型的跨任务通用能力并推动相关研究。
+content: 研究围绕EEG基础模型的调研、方案设计、下游适配和预训练评测展开，覆盖信号可靠性、疾病诊断、睡眠分期、认知与情绪识别、自然刺激解码、运动想象及SSVEP七类任务。复赛在14个下游数据集上开展微调、线性探测或适配器实验，可使用规则允许的公开预训练权重；决赛使用21个OpenNeuro公开数据集从随机初始化开始训练自研模型，不得加载预训练权重。评测采用被试隔离划分、8:1:1比例和三个指定随机种子，主要指标为平衡准确率，并报告pr_auc、roc_auc和f1等辅助指标。初赛侧重相关工作、方法论证及实验与消融计划，不要求提交已完成实验、代码或权重；比赛禁止使用未披露的私有权重、私有数据和测试集标签。
+goals:
+- id: g1
+  text: 形成有代表性文献依据的研究方案，说明所选任务的研究动机、方法比较和拟解决的问题。
+- id: g2
+  text: 设计可实施的模型训练与下游适配流程，并提出能检验关键模块或策略作用的实验及消融方案。
+- id: g3
+  text: 在复赛统一评测的14个数据集上完成下游评测，并按三个指定种子的测试结果均值报告平衡准确率及辅助指标。
+- id: g4
+  text: 在决赛使用规定的21个OpenNeuro数据集从随机初始化预训练自研基础模型，并提交可复现的模型、权重和方法报告。
+query:
+  include:
+  - EEG foundation model
+  - EEG pretraining
+  - cross-subject generalization
+  - cross-dataset generalization
+  - EEG benchmark
+  - downstream task adaptation
+  - EEG classification
+  - linear probing
+  - adapter tuning
+  synonyms:
+    EEG foundation model:
+    - EEG foundation models
+    - foundation model for EEG
+    - electroencephalography foundation model
+    EEG pretraining:
+    - electroencephalography pretraining
+    - self-supervised EEG pretraining
+    - large-scale EEG pretraining
+    cross-subject generalization:
+    - cross-subject transfer
+    - subject-independent EEG
+    cross-dataset generalization:
+    - cross-dataset transfer
+    - cross-corpus generalization
+    EEG benchmark:
+    - EEG benchmarking
+    - electroencephalography benchmark
+    - EEG evaluation benchmark
+    downstream task adaptation:
+    - downstream adaptation
+    - task adaptation
+    - EEG transfer learning
+    EEG classification:
+    - brain signal classification
+    - electroencephalogram classification
+    linear probing:
+    - linear probe
+    - linear evaluation
+    adapter tuning:
+    - adapter-based tuning
+    - parameter-efficient adaptation
+    - adapter-based adaptation
+  exclude: []
+journal_sets: []
+seeds:
+  dois: []
+  authors: []
+rubric: default
+public: false
