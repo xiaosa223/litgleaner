@@ -46,3 +46,15 @@ test("首页末尾的官方 arXiv 页边戳也能认出，参考文献里的松�
   assert.deepEqual(findIdentifier(`Title\n${body}\narXiv:1602.04938v3  [cs.LG]  9 Aug 2016`), { kind: "arxiv", value: "1602.04938" });
   assert.equal(findIdentifier(`Title\n${body}\n[3] arXiv preprint arXiv:1705.07874, 2017.`), null);
 });
+
+test("首页底部脚注里单独一行的 DOI 链接也能认出，参考文献标题之后的不算", () => {
+  const body = "abstract text ".repeat(350);
+  assert.deepEqual(findIdentifier(`Title\r\n${body}\r\nhttps://doi.org/10.1016/j.eswa.2022.119073\r\nReceived 18 July 2022`), { kind: "doi", value: "10.1016/j.eswa.2022.119073" });
+  assert.equal(findIdentifier(`Title\n${body}\nReferences\nhttps://doi.org/10.1000/other\n`), null);
+});
+
+test("IEEE 的 Digital Object Identifier 和 MDPI 页脚刊名后的 DOI 链接也算", () => {
+  const body = "body text ".repeat(600);
+  assert.deepEqual(findIdentifier(`Title\n${body}\nDigital Object Identifier 10.1109/TNSRE.2022.3230250\nmore`), { kind: "doi", value: "10.1109/TNSRE.2022.3230250" });
+  assert.deepEqual(findIdentifier(`Title\n${body}\nSensors 2026, 26, 4045 https://doi.org/10.3390/s26134045`), { kind: "doi", value: "10.3390/s26134045" });
+});

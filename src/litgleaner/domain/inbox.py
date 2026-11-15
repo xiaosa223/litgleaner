@@ -22,6 +22,16 @@ _ARXIV_STAMP = re.compile(r"arxiv:\s*(\d{4}\.\d{4,5})(?:v\d+)?", re.IGNORECASE)
 # arXiv 官方页边戳“arXiv:编号v版本 [分类] 日期”：文字层常排在首页最后，按全页查找
 _ARXIV_MARGIN = re.compile(r"arxiv:(\d{4}\.\d{4,5})v\d+\s+\[[a-z][a-z.\-]*\]", re.IGNORECASE)
 _URL = re.compile(r"^https?://\S+$", re.IGNORECASE)
+# 本文 DOI 常印在首页脚注或页脚，文字层排在前段之后，按全页逐行查找：行尾是带标注的 DOI
+# （doi.org 链接、DOI:、IEEE 的 Digital Object Identifier），如 Elsevier 首页底部、MDPI 页脚
+# “Sensors 2026, 26, 4045 https://doi.org/…”。参考文献标题之后、[n] 开头的条目不算。
+_DOI_LABELLED = re.compile(
+    r"(?:(?:https?://)?(?:dx\.)?doi\.org/|\bdoi:?\s*|digital object identifier:?\s*)"
+    r"(10\.\d{4,9}/\S+)\s*$",
+    re.IGNORECASE,
+)
+_REFERENCES = re.compile(r"\s*(?:references|bibliography)\s*$", re.IGNORECASE)
+_CITATION = re.compile(r"\s*\[\d+\]")
 FIRST_PAGE_CHARS = 3000  # 首页前段：标题、作者、摘要、页眉页脚里的 DOI 和 arXiv 戳
 
 
@@ -59,10 +69,22 @@ def identify(text: str) -> Identified | None:
     return Identified("url", stripped) if _URL.match(stripped) else None
 
 
+def _labelled_doi(first_page: str) -> Identified | None:
+    for line in first_page.splitlines():
+        if _REFERENCES.match(line):
+            return None
+        found = None if _CITATION.match(line) else _DOI_LABELLED.search(line)
+        if found and (doi := _doi(found.group(1))):
+            return doi
+    return None
+
+
 def find_identifier(first_page: str) -> Identified | None:
     """从 PDF 首页文字里找本文的标识符。"""
     head = first_page[:FIRST_PAGE_CHARS]
     if doi := _doi(head):
+        return doi
+    if doi := _labelled_doi(first_page):
         return doi
     stamp = _ARXIV_STAMP.search(head) or _ARXIV_MARGIN.search(first_page)
     return _arxiv(stamp.group(1)) if stamp else None

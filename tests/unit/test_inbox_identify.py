@@ -53,3 +53,32 @@ def test_official_arxiv_margin_stamp_found_anywhere_on_first_page():
 def test_loose_arxiv_mentions_beyond_head_are_ignored():
     page = "Title\n" + "body text " * 600 + "\n[3] Someone. arXiv preprint arXiv:1705.07874, 2017."
     assert find_identifier(page) is None
+
+
+def test_doi_link_line_in_first_page_footer_found_beyond_head():
+    # Elsevier 等出版社把本文 DOI 链接单独一行印在首页底部脚注，文字层排在 3000 字之后
+    page = (
+        "Expert Systems With Applications 213 (2023) 119073\nTitle\n"
+        + "abstract text " * 350
+        + "\r\nyang.wang@uts.edu.au (Y. Wang).\r\nhttps://doi.org/10.1016/j.eswa.2022.119073\r\n"
+        + "Received 18 July 2022"
+    )
+    assert find_identifier(page) == Identified("doi", "10.1016/j.eswa.2022.119073")
+
+
+def test_doi_line_after_references_heading_is_ignored():
+    page = "Title\n" + "body text " * 600 + "\nReferences\nhttps://doi.org/10.1000/other\n"
+    assert find_identifier(page) is None
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("Digital Object Identifier 10.1109/TNSRE.2022.3230250", "10.1109/tnsre.2022.3230250"),
+        ("Sensors 2026, 26, 4045 https://doi.org/10.3390/s26134045", "10.3390/s26134045"),
+    ],
+)
+def test_labelled_doi_at_line_end_found_beyond_head(line: str, expected: str):
+    # IEEE 首页脚注的“Digital Object Identifier”、MDPI 页脚“刊名 年, 卷, 号 链接”
+    page = "Title\n" + "body text " * 600 + f"\n{line}\nmore body"
+    assert find_identifier(page) == Identified("doi", expected)
