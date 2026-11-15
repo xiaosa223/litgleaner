@@ -9,6 +9,7 @@ import type { Theme } from "../theme";
 import { Modal, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { useIndicator } from "../useMotion";
+import { Wait } from "../Wait";
 
 
 function Seg<T extends string>({ value, options, onChange, label }: {
@@ -50,7 +51,7 @@ function ExportData() {
           <input type="checkbox" checked={pdfs} onChange={(e) => setPdfs(e.target.checked)} />一并导出 PDF（文件会大很多）
         </label>
       </div>
-      <button className="ghost" onClick={() => void run()} disabled={busy}>{busy ? "正在打包…" : "导出 zip"}</button>
+      <button className="ghost" onClick={() => void run()} disabled={busy}>{busy ? <Wait inButton>正在打包…</Wait> : "导出 zip"}</button>
     </div>
   );
 }
@@ -131,7 +132,7 @@ export function Settings() {
       <div className="setting">
         <div><b>本月累计</b><span className="d">翻译、讲解、提问等用到模型的操作</span></div>
         <span style={{ fontVariantNumeric: "tabular-nums" }}>
-          {costs.state === "ready" ? `$${costs.data.month_usd.toFixed(2)}` : costs.state === "error" ? "读取失败" : "…"}
+          {costs.state === "ready" ? `$${costs.data.month_usd.toFixed(2)}` : costs.state === "error" ? "读取失败" : <Wait timer={false}>读取中</Wait>}
         </span>
       </div>
       </div>

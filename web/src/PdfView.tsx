@@ -16,6 +16,7 @@ import type { PdfState } from "./pdf";
 import { COLUMN_GAP, DOC_ID, PdfPage, hitBlock, type BlockAction, type Focus } from "./PdfPage";
 import { pdfSelection, type TextSelection } from "./selection";
 import type { Annotation, Block } from "./types";
+import { Wait } from "./Wait";
 
 export { hitBlock, isBody, type BlockAction, type Focus } from "./PdfPage";
 
@@ -143,7 +144,7 @@ export function PdfView(props: ViewProps) {
         {({ activeDocumentId }) => activeDocumentId && (
           <DocumentContent documentId={activeDocumentId}>
             {({ isLoaded, isError }) => isError ? <div className="view-msg">PDF 打开失败</div>
-              : isLoaded ? <Pages {...props} page={page} gutter={gutter} hovered={hovered} onHover={setHovered} /> : <div className="view-msg">正在打开 PDF…</div>}
+              : isLoaded ? <Pages {...props} page={page} gutter={gutter} hovered={hovered} onHover={setHovered} /> : <div className="view-msg"><Wait>正在打开 PDF…</Wait></div>}
           </DocumentContent>
         )}
       </EmbedPDF>

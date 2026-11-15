@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { rich } from "./text";
 import type { Translations } from "./translations";
 import type { BlockTranslation } from "./types";
+import { Wait } from "./Wait";
 
 export interface Pairing {
   hover: string | null;
@@ -65,7 +66,7 @@ export function ZhText({ index, translations, pairing, idle, quiet = false }: {
   const retry = () => translations.translate(index);
   if (live !== undefined) {
     const waiting = translations.thinking ? "模型思考中…" : "正在翻译…";
-    return <>{live || waiting}<span className="tag">正在翻译 · 按课题术语表统一译名</span></>;
+    return <>{live || <Wait>{waiting}</Wait>}<span className="tag">{live ? <Wait timer={false}>正在翻译 · 按课题术语表统一译名</Wait> : "按课题术语表统一译名"}</span></>;
   }
   if (error) {
     return <span className="tag" style={{ color: "var(--warn)" }}>{error} <button className="linkbtn" onClick={retry}>重试</button></span>;

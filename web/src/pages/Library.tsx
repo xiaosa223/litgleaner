@@ -5,6 +5,7 @@ import { api } from "../api";
 import type { StatusFilter } from "../library";
 import { PaperRow, STATUS_LABEL } from "../PaperCard";
 import type { LibraryItem, LibraryPage } from "../types";
+import { Wait } from "../Wait";
 
 const FILTERS: StatusFilter[] = ["all", "reading", "queued", "new", "read", "abandoned"];
 const label = (status: StatusFilter) => (status === "all" ? "全部" : STATUS_LABEL[status]);
@@ -66,7 +67,7 @@ export function Library({ onAdd }: { onAdd: () => void }) {
           value={filters.q} onChange={(e) => change({ q: e.target.value })} />
       </div>
       {error && <div className="view-msg" role="alert">{error} <button onClick={() => setVersion((v) => v + 1)}>重试</button></div>}
-      {loading && items.length === 0 && <div className="view-msg" role="status">正在加载…</div>}
+      {loading && items.length === 0 && <div className="view-msg"><Wait>正在加载…</Wait></div>}
       {!loading && !error && items.length === 0 && (
         <div className="empty">
           <span className="ico"><LibraryIcon size={20} aria-hidden /></span>
@@ -79,7 +80,7 @@ export function Library({ onAdd }: { onAdd: () => void }) {
       {page && items.length > 0 && <p className="quiet">已显示 {items.length} / {page.total} 篇</p>}
       {page && items.length < page.total && !error && (
         <button className="ghost" disabled={loading} onClick={() => setOffset((value) => value + PAGE_SIZE)}>
-          {loading ? "正在加载…" : "加载更多"}
+          {loading ? <Wait inButton>正在加载…</Wait> : "加载更多"}
         </button>
       )}
     </div>

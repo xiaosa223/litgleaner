@@ -8,6 +8,7 @@ import {
 import type { useGuide } from "../useGuide";
 import { AuthorQuote, UserText, useToast } from "../ui";
 import { SourcedText, type JumpQuote } from "./PersonalGuide";
+import { Wait } from "../Wait";
 
 type GuideState = ReturnType<typeof useGuide>;
 
@@ -101,7 +102,7 @@ function Card({ question, view, state, names, paperId, onJump }: {
         </>
       )}
       {waiting(view.evaluation_state) && (
-        <div className="gen-wait" role="status"><span className="dots" aria-hidden><i /><i /><i /></span>正在对照原文看你的回答…</div>
+        <div className="gen-wait"><Wait>正在对照原文看你的回答…</Wait></div>
       )}
       {view.evaluation_state === "failed" && <div className="warnbox">评价没有成功，可以点“看评价”再试。</div>}
       {view.evaluation_state === "budget_exceeded" && <div className="warnbox">今天的模型预算用完了，回答已保存，明天再看评价。</div>}

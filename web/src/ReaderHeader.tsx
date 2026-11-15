@@ -5,6 +5,7 @@ import type { TranslateMode } from "./prefs";
 import { goBack, paths } from "./router";
 import type { PaperView } from "./types";
 import { useIndicator } from "./useMotion";
+import { Wait } from "./Wait";
 
 export type View = "pdf" | "flow";
 export interface Costs { month_usd: number; paper_usd: number | null }
@@ -84,7 +85,7 @@ export function ReaderHeader(props: {
           <button aria-pressed={mode === "column"} title="原文和译文逐段对照（T）；选中句子也可以单独翻译" onClick={() => onMode("column")}>对照</button>
         </div>
       )}
-      {progress && <span className="tag" role="status" title="后台整篇翻译">{progress}</span>}
+      {progress && <span className="tag" title="后台整篇翻译"><Wait timer={false}>{progress}</Wait></span>}
       <DisplayMenu view={view} canPdf={canPdf} canFlow={canFlow} costs={costs} onView={onView} onPure={onPure}
         onTranslateAll={canTranslate ? onTranslateAll : null} />
       <button className="ghost iconbtn" aria-pressed={panel.open} onClick={panel.toggle} title="侧栏（]）" aria-label="侧栏"><PanelRight size={16} aria-hidden /></button>

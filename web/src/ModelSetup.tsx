@@ -7,6 +7,7 @@ import {
   type CatalogModel, type ModelForm, type ModelSettingsView, type ModelTask, type PresetId,
 } from "./modelForm";
 import { Modal } from "./ui";
+import { Wait } from "./Wait";
 
 const message = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
@@ -61,7 +62,7 @@ export function ModelSetupForm({ focusTask, onSaved, onCancel }: {
   }, []);
 
   if (loadError) return <><p className="hint-line bad" role="alert">{loadError}</p><div className="dialog-actions"><button className="ghost" onClick={onCancel}>关闭</button></div></>;
-  if (!form) return <p role="status" className="tag">正在读取当前设置…</p>;
+  if (!form) return <p className="tag"><Wait>正在读取当前设置…</Wait></p>;
 
   const item = preset(form.preset);
   const update = (patch: Partial<ModelForm>) => {
@@ -121,7 +122,7 @@ export function ModelSetupForm({ focusTask, onSaved, onCancel }: {
           placeholder={form.keySaved ? "••••（已保存）" : ""} onChange={(e) => update({ apiKey: e.target.value })} />
       </Field>
       <Field id="ms-model" label="模型" hint={
-        catalog.state === "loading" ? "正在读取可用模型…" :
+        catalog.state === "loading" ? <Wait>正在读取可用模型…</Wait> :
         catalog.state === "ok" ? `已读到 ${catalog.models.length} 个可用模型，点输入框选择，也可以输入名字搜索` :
         catalog.state === "failed" ? `没读到模型列表，请手动填写模型名。${item.modelHint}` :
         `填好${item.id === "custom" ? "接口地址和 " : ""}API key 后会自动列出可用模型。${item.modelHint}`}>
@@ -186,12 +187,12 @@ export function ModelSetupForm({ focusTask, onSaved, onCancel }: {
       {focusTask && !form.tasks.includes(focusTask as ModelTask) && (
         <p className="hint-line bad">没有勾选“{taskLabel(focusTask)}”，保存后刚才的操作仍然不能用。</p>
       )}
-      <div className={`hint-line ${status?.bad ? "bad" : status ? "ok" : ""}`} role={status?.bad ? "alert" : "status"}>{status?.text}</div>
+      <div className={`hint-line ${status?.bad ? "bad" : status ? "ok" : ""}`} role={status?.bad ? "alert" : "status"}>{busy === "test" && status && !status.bad ? <Wait noRole>{status.text}</Wait> : status?.text}</div>
       <div className="dialog-actions">
         <button className="ghost" onClick={onCancel} disabled={busy !== null}>取消</button>
         {failedProbe && <button className="ghost" disabled={busy !== null} onClick={() => void save(true)}>仍然保存</button>}
         <button className="primary" disabled={busy !== null} onClick={() => void save(false)}>
-          {busy === "test" ? "正在测试…" : busy === "save" ? "正在保存…" : "测试并保存"}
+          {busy === "test" ? <Wait inButton>正在测试…</Wait> : busy === "save" ? <Wait inButton>正在保存…</Wait> : "测试并保存"}
         </button>
       </div>
       <div className="tag">

@@ -1,6 +1,6 @@
 /* 动效和交互反馈。交互模式参照 cult-ui（MIT，见 THIRD_PARTY.md），用 CSS 实现，不引入动画库。
    原则：只给状态变化加反馈（选中、打开、按下、数值变化），时长不超过 300 毫秒，不做装饰性动画；
-   阅读区（PDF、译文、段落）不加动效。 */
+   阅读区（PDF、译文、段落）不加动效；等待指示（Wait.tsx）是状态反馈，例外。 */
 :root { --ease-out: cubic-bezier(.22, 1, .36, 1); --dur-fast: .12s; --dur: .2s; --dur-slow: .28s; }
 
 /* ---------- 滑动指示条：标签下划线、分段按钮的底色（useIndicator） ---------- */
@@ -43,10 +43,28 @@
 /* 换页面时内容轻轻淡入 */
 .screen-in { animation: fade-in var(--dur) ease; }
 
+/* ---------- 等待指示（Wait.tsx）：图标循环、文字扫光、等久了显示用时 ----------
+   属于状态反馈：凡是用户在等的地方都要有，阅读区里的“正在翻译”也用它（只动图标和文字颜色，不动排版）。 */
+.wait { display: inline-flex; align-items: baseline; gap: 6px; color: var(--muted); }
+.wait-glyph { display: inline-block; width: 1em; text-align: center; color: var(--accent); font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Segoe UI Symbol", monospace; }
+.wait-text {
+  background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 40%, var(--text) 50%, var(--muted) 60%, var(--muted) 100%);
+  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: wait-shine 2.2s linear infinite;
+}
+.wait-time { color: var(--faint); font-size: .92em; font-variant-numeric: tabular-nums; }
+.wait-time::before { content: "· "; }
+.wait-btn { color: inherit; gap: 5px; }
+.wait-btn .wait-glyph, .wait-btn .wait-time { color: inherit; opacity: .8; }
+.wait-btn .wait-text { background: none; color: inherit; animation: none; }
+.wait-block { display: flex; justify-content: center; }
+@keyframes wait-shine { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+
 @media (prefers-reduced-motion: reduce) {
   [data-ind-anim]::after, .subtabs button, .tabs button, .seg button, .switch, .switch::after,
   .ghost, .primary, .filter, .chip, .preset, .choice, .nav-btn, .nav-item, .menu-item, .pal-item, .concept, nav.toc a { transition: none; }
   .modal, .modal .box, .menu, .selbar, .selpop, .tip, .screen-in { animation: none; }
+  .wait-text { animation: none; background: none; color: inherit; }
   .toast { animation: none; transform: translateX(-50%); }
   .primary:active:not(:disabled), .ghost:active:not(:disabled), .filter:active, .chip:active:not(:disabled), .nav-btn:active, .preset:active, .choice:hover { transform: none; }
 }

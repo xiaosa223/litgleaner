@@ -6,9 +6,26 @@ import { navigate, paths } from "../router";
 import { Modal, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { jobText, money, routeGroups, type MapPreview, type MapStatus, type ReadingRoute, type RoutePaper } from "../topicView";
+import { Wait } from "../Wait";
 
 const POLL_MS = 4000;
 const NO_PAPERS = "这个课题下还没有通过初筛的论文。先在“调研进度”里开始一轮调研，或者等每天的新论文推送。";
+
+function Quotes({ links }: { links: RoutePaper["goal_links"] }) {
+  // 只有核验通过的才作为作者原话显示
+  const quotes = links.filter((link) => link.verified && link.quote);
+  if (quotes.length === 0) return null;
+  return (
+    <details className="route-quotes">
+      <summary><span className="badge b-author">作者原话</span> {quotes.length} 段，展开看依据</summary>
+      {quotes.map((link) => (
+        <blockquote className="author" key={`${link.goal_id}-${link.page}-${link.quote}`}>
+          <span className="goal">{link.goal_id}</span> “{link.quote}”{link.page !== null && <span className="tag"> · 第 {link.page + 1} 页</span>}
+        </blockquote>
+      ))}
+    </details>
+  );
+}
 
 function RouteItem({ paper, no }: { paper: RoutePaper; no: number }) {
   const year = paper.published_at?.slice(0, 4);
@@ -20,15 +37,17 @@ function RouteItem({ paper, no }: { paper: RoutePaper; no: number }) {
         <div className="pcard-by">
           {[year, paper.reading_value !== null ? `阅读价值 ${paper.reading_value}/100${paper.provisional ? "（只读了摘要，暂定）" : ""}` : null].filter(Boolean).join(" · ")}
         </div>
-        {paper.goal_links.map((link) => (
-          <div className="why" key={`${link.goal_id}-${link.reuse}`}>
-            <span className="goal">{link.goal_id}</span> <span className="badge b-model">模型概括</span> {link.reuse}
-            {/* 只有核验通过的才作为作者原话显示 */}
-            {link.verified && link.quote && (
-              <blockquote className="author"><span className="badge b-author">作者原话</span> “{link.quote}”{link.page !== null && <span className="tag"> · 第 {link.page + 1} 页</span>}</blockquote>
-            )}
+        {paper.goal_links.length > 0 && (
+          <div className="route-why">
+            <span className="badge b-model">模型概括</span>
+            <ul>
+              {paper.goal_links.map((link) => (
+                <li key={`${link.goal_id}-${link.reuse}`} title={link.reuse}><span className="goal">{link.goal_id}</span> <span className="why-text">{link.reuse}</span></li>
+              ))}
+            </ul>
           </div>
-        ))}
+        )}
+        <Quotes links={paper.goal_links} />
       </div>
       {paper.topic_citations > 0 && <span className="cited">课题内被引 {paper.topic_citations} 次</span>}
     </div>
@@ -37,7 +56,7 @@ function RouteItem({ paper, no }: { paper: RoutePaper; no: number }) {
 
 export function RouteTab({ topicId }: { topicId: string }) {
   const [state] = useAsync(() => topicApi.route(topicId), [topicId]);
-  if (state.state === "loading") return <div className="view-msg">正在排阅读路线…</div>;
+  if (state.state === "loading") return <div className="view-msg"><Wait>正在排阅读路线…</Wait></div>;
   if (state.state === "error") return <div className="view-msg">{state.message}</div>;
   const route = state.data;
   if (route.total === 0) return <div className="empty"><p>{NO_PAPERS}</p></div>;
@@ -47,7 +66,7 @@ export function RouteTab({ topicId }: { topicId: string }) {
       <p className="tag">按下面的顺序读：先综述建立全貌，再读被引最多的奠基工作，然后是评分最高的代表作和近两年的进展。排序不调用模型。</p>
       {groups.map((group) => (
         <section key={group.kind}>
-          <div className="route-head"><b>{group.label}</b><span>{group.note}</span></div>
+          <div className="route-head"><b>{group.label}</b><span className="route-count">{group.papers.length} 篇</span><span>{group.note}</span></div>
           {group.papers.map((paper, i) => <RouteItem key={paper.paper_id} paper={paper} no={i + 1} />)}
         </section>
       ))}
@@ -80,7 +99,7 @@ function ConfirmMap({ plan, busy, error, onStart, onClose }: {
       <div className={`hint-line${error ? " bad" : ""}`} role="alert">{error}</div>
       <div className="dialog-actions">
         <button className="ghost" onClick={onClose}>取消</button>
-        <button className="primary" disabled={busy || plan.input_paper_ids.length === 0} onClick={onStart}>{busy ? "正在提交…" : "生成"}</button>
+        <button className="primary" disabled={busy || plan.input_paper_ids.length === 0} onClick={onStart}>{busy ? <Wait inButton>正在提交…</Wait> : "生成"}</button>
       </div>
     </Modal>
   );
@@ -154,17 +173,17 @@ export function MapTab({ topicId }: { topicId: string }) {
     } finally { setBusy(null); }
   };
 
-  if (viewState.state === "loading") return <div className="view-msg">正在读取课题地图…</div>;
+  if (viewState.state === "loading") return <div className="view-msg"><Wait>正在读取课题地图…</Wait></div>;
   if (viewState.state === "error") return <div className="view-msg">{viewState.message}</div>;
   const view = viewState.data;
   const action = (label: string) => (
     <button className={view.result ? "ghost" : "primary"} disabled={busy !== null || generating || view.total_papers === 0} onClick={() => void preview()}>
-      {busy === "preview" ? "正在准备…" : generating ? "正在生成…" : label}
+      {busy === "preview" ? <Wait inButton>正在准备…</Wait> : generating ? <Wait inButton>正在生成…</Wait> : label}
     </button>
   );
   return (
     <>
-      {generating && <div className="pcard" role="status" style={{ marginBottom: 12 }}>{jobText("pending", null)}</div>}
+      {generating && <div className="pcard" role="status" style={{ marginBottom: 12 }}><Wait noRole>{jobText("pending", null)}</Wait></div>}
       {!generating && job?.status === "dead" && <div className="degraded" role="alert" style={{ marginBottom: 12 }}>{jobText(job.status, job.last_error)}</div>}
       {!view.result ? (
         <div className="empty">
@@ -192,7 +211,7 @@ export function MapTab({ topicId }: { topicId: string }) {
                 <h4>{group.name}<span>{group.paper_ids.length} 篇</span></h4>
                 <p><span className="badge b-model">模型概括</span> {group.description}</p>
                 <ul>{group.paper_ids.map((id) => (
-                  <li key={id}><a href={paths.paper(id)} onClick={(e) => { e.preventDefault(); navigate(paths.paper(id)); }}>{titles.get(id) ?? (routeState.state === "loading" ? "正在读取标题…" : "（标题暂时读不到，点开查看）")}</a></li>
+                  <li key={id}><a href={paths.paper(id)} onClick={(e) => { e.preventDefault(); navigate(paths.paper(id)); }}>{titles.get(id) ?? (routeState.state === "loading" ? <Wait timer={false}>正在读取标题…</Wait> : "（标题暂时读不到，点开查看）")}</a></li>
                 ))}</ul>
               </div>
             ))}

@@ -7,6 +7,7 @@ import { useQa } from "../useQa";
 import { useToast } from "../ui";
 import { useModelSetup } from "../ModelSetup";
 import { QaAnswer } from "./QaAnswer";
+import { Wait } from "../Wait";
 
 export function QaTab({ paperId, selected, onSelection, onJump, onChange, onAnswered, savedQuestions }: {
   paperId: string; selected: QaSelection | null; onSelection: (value: QaSelection | null) => void;
@@ -70,7 +71,7 @@ export function QaTab({ paperId, selected, onSelection, onJump, onChange, onAnsw
     <>
       <div className="tabbody">
         <div className="qa-toolbar"><span className="tag">最近 200 个问题 · 回答附原文出处</span><button className="linkbtn" onClick={reload}>刷新状态</button></div>
-        {loading && <div role="status" className="tag">正在读取问答记录…</div>}
+        {loading && <div className="tag"><Wait>正在读取问答记录…</Wait></div>}
         {!loading && !views.length && <p className="tag">选中文字点“问”，或针对整篇提问。有原文依据的回答附页码；证据不足的判断标为模型推断。</p>}
         {error && <div className="msg system" role="alert">{error}</div>}
         {needsModel && (
@@ -89,9 +90,9 @@ export function QaTab({ paperId, selected, onSelection, onJump, onChange, onAnsw
               {view.answer ? <>
                 <QaAnswer answer={view.answer} paperId={paperId} onJump={onJump} />
                 <button className="ghost" disabled={saving !== null || saved.has(view.question.id) || savedQuestions.includes(view.question.id)} onClick={() => void save(view.question.id)}>
-                  {saved.has(view.question.id) || savedQuestions.includes(view.question.id) ? "已保存关联笔记" : saving === view.question.id ? "正在保存…" : "保存关联笔记"}
+                  {saved.has(view.question.id) || savedQuestions.includes(view.question.id) ? "已保存关联笔记" : saving === view.question.id ? <Wait inButton>正在保存…</Wait> : "保存关联笔记"}
                 </button>
-              </> : <div className={`msg ${view.state === "failed" ? "system" : "bot"}`} role="status">{qaStatus(view)}</div>}
+              </> : <div className={`msg ${view.state === "failed" ? "system" : "bot"}`} role="status">{view.state === "queued" || view.state === "retrying" ? <Wait noRole>{qaStatus(view)}</Wait> : qaStatus(view)}</div>}
             </section>
           ))}
           <div ref={end} />
@@ -103,7 +104,7 @@ export function QaTab({ paperId, selected, onSelection, onJump, onChange, onAnsw
           <textarea ref={input} aria-label="提问" value={draft} disabled={sending} maxLength={4000} placeholder={selected ? "针对这段提问" : "针对整篇提问"}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(); } }} />
-          <button className="primary" disabled={!draft.trim() || sending} onClick={() => void ask()}>{sending ? "提交中…" : "问"}</button>
+          <button className="primary" disabled={!draft.trim() || sending} onClick={() => void ask()}>{sending ? <Wait inButton timer={false}>提交中…</Wait> : "问"}</button>
         </div>
         <div className="tag">提问会使用模型额度；刷新记录和查看引用不调用模型。</div>
       </div>

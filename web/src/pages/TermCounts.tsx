@@ -3,6 +3,7 @@ import { useState } from "react";
 import { topicApi } from "../api";
 import { countBody, countFor, hitsText, rowKey, tooLong, type TermHits } from "../termCounts";
 import type { Editor } from "../topicQuery";
+import { Wait } from "../Wait";
 
 const COUNT_ERRORS: Record<string, string> = {
   term_count_unavailable: "没有启用能查篇数的来源（目前只有 OpenAlex）。在 config/sources.yaml 里启用 OpenAlex 后再查。",
@@ -42,7 +43,7 @@ export const Hits = ({ item }: { item: TermHits | null }) =>
 export function CountButton({ state, editor }: { state: TermCountState; editor: Editor }) {
   return (
     <div className="query-count">
-      <button className="ghost sm" disabled={state.busy} onClick={() => void state.run(editor)}>{state.busy ? "正在查篇数…" : "查每个词能搜到多少篇"}</button>
+      <button className="ghost sm" disabled={state.busy} onClick={() => void state.run(editor)}>{state.busy ? <Wait inButton>正在查篇数…</Wait> : "查每个词能搜到多少篇"}</button>
       <span className="tag">按当前排除词统计近一年的篇数，不同检索词搜到的论文会有重叠。不花模型费用；每个词向{state.source ? ` ${state.source} ` : "论文数据库"}发一次检索，通常不到一分钟。</span>
       {state.error && <div className="hint-line bad" role="alert">{state.error}</div>}
     </div>

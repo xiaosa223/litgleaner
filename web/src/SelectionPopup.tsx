@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { rich } from "./text";
 import type { Translations } from "./translations";
 import type { TextSelection } from "./selection";
+import { Wait } from "./Wait";
 
 const POP_WIDTH = 380;
 const norm = (s: string) => s.normalize("NFKC").replace(/\$[^$]*\$/g, " ").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -36,7 +37,7 @@ export function SelectionPopup({ selection, translations, onClose, onOpenBlock, 
   let body;
   if (!block) body = <div className="tag">没能定位到所在段落。</div>;
   else if (!block.translatable) body = <div className="tag">这段不需要翻译（标题、公式、表格或中文段落）。</div>;
-  else if (live !== undefined) body = <div className="zhs">{live || "正在翻译…"}</div>;
+  else if (live !== undefined) body = <div className="zhs">{live || <Wait>正在翻译…</Wait>}</div>;
   else if (error) body = <div className="tag" style={{ color: "var(--warn)" }}>{error}</div>;
   else if (!tr) {
     body = (

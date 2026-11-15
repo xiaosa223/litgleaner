@@ -8,6 +8,7 @@ import { draftEditor, editorFrom, queryBody, queryError, reasonFor, type DraftPr
 import { Modal, useToast } from "../ui";
 import { CountButton, Hits, useTermCounts, type TermCountState } from "./TermCounts";
 import { useAsync } from "../useAsync";
+import { Wait } from "../Wait";
 
 const POLL_MS = 3000;
 const jobKey = (topicId: string) => `draft-job:${topicId}`;
@@ -66,7 +67,7 @@ function ConfirmDraft({ plan, busy, error, onStart, onClose }: {
       <div className={`hint-line${error ? " bad" : ""}`} role="alert">{error}</div>
       <div className="dialog-actions">
         <button className="ghost" onClick={onClose}>取消</button>
-        <button className="primary" disabled={busy} onClick={onStart}>{busy ? "正在提交…" : "起草"}</button>
+        <button className="primary" disabled={busy} onClick={onStart}>{busy ? <Wait inButton>正在提交…</Wait> : "起草"}</button>
       </div>
     </Modal>
   );
@@ -207,14 +208,14 @@ export function QueryTab({ topicId, active, onSaved }: { topicId: string; active
     } finally { setBusy(null); }
   };
 
-  if (viewState.state === "loading" || (viewState.state === "ready" && editor === null)) return <div className="view-msg">正在读取检索词…</div>;
+  if (viewState.state === "loading" || (viewState.state === "ready" && editor === null)) return <div className="view-msg"><Wait>正在读取检索词…</Wait></div>;
   if (viewState.state === "error") return <div className="view-msg">{viewState.message}</div>;
   const view = viewState.data;
   const draft = view.draft && !view.stale ? view.draft : null;
   const empty = view.current.include.length === 0;
   return (
     <>
-      {drafting && <div className="pcard" role="status" style={{ marginBottom: 12 }}>{lost ? "暂时查不到起草进度，检查拾穗是否还在运行；恢复后会自动继续。" : `正在起草检索词。${jobText("pending", null)}`}</div>}
+      {drafting && <div className="pcard" role="status" style={{ marginBottom: 12 }}>{lost ? "暂时查不到起草进度，检查拾穗是否还在运行；恢复后会自动继续。" : <Wait noRole>{`正在起草检索词。${jobText("pending", null)}`}</Wait>}</div>}
       {!drafting && job?.status === "dead" && <div className="degraded" role="alert" style={{ marginBottom: 12 }}>{jobText(job.status, job.last_error)}</div>}
       <div className="pcard" style={{ marginBottom: 16 }}>
         <div className="pcard-top">
@@ -225,7 +226,7 @@ export function QueryTab({ topicId, active, onSaved }: { topicId: string; active
           </div>
           {draft && (!empty || dirty) && <button className="ghost sm" onClick={() => { setEditor(draftEditor(draft)); setDirty(true); }}>用草稿替换</button>}
           <button className={empty && !draft ? "primary" : "ghost"} disabled={busy !== null || drafting} onClick={() => void preview()}>
-            {busy === "preview" ? "正在准备…" : drafting ? "正在起草…" : empty && !draft ? "让模型起草" : "重新起草"}
+            {busy === "preview" ? <Wait inButton>正在准备…</Wait> : drafting ? <Wait inButton>正在起草…</Wait> : empty && !draft ? "让模型起草" : "重新起草"}
           </button>
         </div>
         {draft?.warnings.map((w) => <p key={w} className="tag">{w}</p>)}
@@ -234,7 +235,7 @@ export function QueryTab({ topicId, active, onSaved }: { topicId: string; active
       {editor && <GlossaryRows editor={editor} onChange={edit} />}
       <div ref={errorLine} className={`hint-line${error ? " bad" : ""}`} role="alert">{error}</div>
       <div className="dialog-actions" style={{ justifyContent: "flex-start" }}>
-        <button className="primary" disabled={busy !== null || !editor} onClick={() => void save()}>{busy === "save" ? "正在保存…" : active ? "保存" : "保存并启用"}</button>
+        <button className="primary" disabled={busy !== null || !editor} onClick={() => void save()}>{busy === "save" ? <Wait inButton>正在保存…</Wait> : active ? "保存" : "保存并启用"}</button>
         {!active && <span className="tag">启用后每天检索这个课题的新论文，初筛按你配置的模型计费，受每日预算限制。</span>}
       </div>
       {plan && <ConfirmDraft plan={plan} busy={busy === "start"} error={startError} onStart={() => void start(plan)} onClose={() => { setPlan(null); setStartError(null); }} />}

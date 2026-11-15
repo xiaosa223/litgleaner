@@ -7,6 +7,7 @@ import type { TopicSummary } from "../topicView";
 import { backfillText, formFrom, isDirty, LIMITS, profileBody, settingsError, type BackfillPlan, type ProfileForm, type TopicDetail } from "../topicSettings";
 import { useToast } from "../ui";
 import { useAsync } from "../useAsync";
+import { Wait } from "../Wait";
 
 const message = (cause: unknown, fallback: string) => (cause instanceof Error ? settingsError(cause.message) : fallback);
 
@@ -97,7 +98,7 @@ function Profile({ detail, onSaved }: { detail: TopicDetail; onSaved: (saved: To
       </fieldset>
       <div ref={errorLine}><Note text={error} bad /></div>
       <div className="dialog-actions" style={{ justifyContent: "flex-start" }}>
-        <button className="primary" disabled={busy || !dirty} onClick={() => void save()}>{busy ? "正在保存…" : "保存描述"}</button>
+        <button className="primary" disabled={busy || !dirty} onClick={() => void save()}>{busy ? <Wait inButton>正在保存…</Wait> : "保存描述"}</button>
         {dirty && <button className="ghost" disabled={busy} onClick={() => { setForm(formFrom(detail)); setError(null); }}>放弃修改</button>}
       </div>
     </section>
@@ -136,9 +137,9 @@ function Backfill({ topicId, changed }: { topicId: string; changed: boolean }) {
       <Note text={note?.text ?? null} bad={note?.bad} />
       <div className="dialog-actions" style={{ justifyContent: "flex-start" }}>
         {plan && plan.papers > 0
-          ? <><button className="primary" disabled={busy !== null} onClick={() => void start(plan)}>{busy === "start" ? "正在提交…" : `确认重新筛选 ${plan.papers} 篇`}</button>
+          ? <><button className="primary" disabled={busy !== null} onClick={() => void start(plan)}>{busy === "start" ? <Wait inButton>正在提交…</Wait> : `确认重新筛选 ${plan.papers} 篇`}</button>
             <button className="ghost" disabled={busy !== null} onClick={() => setPlan(null)}>取消</button></>
-          : <button className="ghost" disabled={busy !== null} onClick={() => void preview()}>{busy === "preview" ? "正在统计…" : "看看有多少篇要筛"}</button>}
+          : <button className="ghost" disabled={busy !== null} onClick={() => void preview()}>{busy === "preview" ? <Wait inButton>正在统计…</Wait> : "看看有多少篇要筛"}</button>}
       </div>
     </section>
   );
@@ -148,7 +149,7 @@ export function SettingsTab({ topic, onChanged, goQuery }: { topic: TopicSummary
   const [loaded, retry] = useAsync(() => topicApi.detail(topic.id), [topic.id]);
   // 保存后直接用服务端返回的定义，不再请求一次；version 让编辑表和回填预览随之重建
   const [saved, setSaved] = useState<{ detail: TopicDetail; version: number; changed: boolean } | null>(null);
-  if (loaded.state === "loading" && !saved) return <div className="view-msg">正在读取课题…</div>;
+  if (loaded.state === "loading" && !saved) return <div className="view-msg"><Wait>正在读取课题…</Wait></div>;
   if (loaded.state === "error" && !saved) {
     return <div className="view-msg">{loaded.message} <button className="ghost sm" onClick={retry}>重试</button></div>;
   }

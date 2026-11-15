@@ -29,3 +29,23 @@ test("数字滚动：先快后慢，进度越界时夹住，减小也适用", ()
   assert.equal(rollValue(100, 0, 1), 0);
   assert.ok(rollValue(100, 0, 0.5) < 50);
 });
+
+test("等待图标来回循环：先变大再变小，不在两端重复", async () => {
+  const { WAIT_FRAMES, waitFrame } = await import("./motion.ts");
+  const n = WAIT_FRAMES.length;
+  const seq = Array.from({ length: 2 * n - 2 }, (_, i) => waitFrame(i));
+  assert.deepEqual(seq.slice(0, n), [...WAIT_FRAMES]);
+  assert.deepEqual(seq.slice(n), [...WAIT_FRAMES].reverse().slice(1, n - 1));
+  assert.equal(waitFrame(2 * n - 2), WAIT_FRAMES[0]);
+  assert.equal(waitFrame(-1), WAIT_FRAMES[0]);
+});
+
+test("等待不到 3 秒不显示用时，之后按秒、分显示", async () => {
+  const { elapsedLabel } = await import("./motion.ts");
+  assert.equal(elapsedLabel(0), null);
+  assert.equal(elapsedLabel(2999), null);
+  assert.equal(elapsedLabel(3000), "3 秒");
+  assert.equal(elapsedLabel(59_999), "59 秒");
+  assert.equal(elapsedLabel(60_000), "1 分 0 秒");
+  assert.equal(elapsedLabel(125_400), "2 分 5 秒");
+});

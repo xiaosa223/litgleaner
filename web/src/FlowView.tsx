@@ -6,6 +6,7 @@ import { headingLevel, isReferencesHeading, rich, safeTable, tex } from "./text"
 import type { Translations } from "./translations";
 import { EnText, ZhText, type Pairing } from "./TranslationView";
 import type { Annotation, Block, DocumentView, PaperView } from "./types";
+import { Wait } from "./Wait";
 
 export interface FlowTranslation {
   translations: Translations;
@@ -118,7 +119,7 @@ function BlockView(props: {
     <div className={`blk${focused ? " focus" : ""}`} id={id} data-b={b.index} data-page={b.page}>
       {side}
       <div className="en">{en}</div>
-      {tr.open.has(b.index) && <div className="zh-inline">{zh("正在翻译…")}</div>}
+      {tr.open.has(b.index) && <div className="zh-inline">{zh(<Wait>正在翻译…</Wait>)}</div>}
     </div>
   );
 }

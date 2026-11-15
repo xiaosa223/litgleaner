@@ -5,6 +5,7 @@ import { api } from "./api";
 import { navigate, paths } from "./router";
 import { paletteHits, type PaletteHit } from "./search";
 import { Modal } from "./ui";
+import { Wait } from "./Wait";
 
 const PAGES: PaletteHit[] = [
   ["今天", paths.today], ["课题", paths.topics], ["文库", paths.library], ["知识库", paths.knowledge], ["设置", paths.settings],
@@ -57,7 +58,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
       <input autoFocus type="search" aria-label="搜索" placeholder="搜论文、全文、笔记，或输入页面名" maxLength={300} value={query}
         onChange={(e) => { setQuery(e.target.value); setActive(0); }} onKeyDown={onKey} /></div>
       <div className="pal-list" role="listbox" aria-label="搜索结果" aria-busy={loading}>
-        {loading && <div className="empty" role="status" style={{ padding: 24 }}><p>正在检索…</p></div>}
+        {loading && <div className="empty" style={{ padding: 24 }}><p><Wait>正在检索…</Wait></p></div>}
         {current?.state === "error" && <div className="empty" role="alert" style={{ padding: 24 }}><p>{current.message}</p></div>}
         {!loading && current?.state !== "error" && hits.length === 0 && <div className="empty" style={{ padding: 24 }}><p>没有找到“{q}”。</p></div>}
         {hits.map((hit, i) => (

@@ -4,6 +4,7 @@ import { api, missingModel } from "./api";
 import { useModelSetup } from "./ModelSetup";
 import type { TranslationPlan } from "./types";
 import { Modal } from "./ui";
+import { Wait } from "./Wait";
 
 const POLL_MS = 3000;
 const running = (plan: TranslationPlan | null) => plan?.state === "queued" || plan?.state === "retrying";
@@ -83,10 +84,11 @@ export function WholeTranslationDialog({ plan, failure, onConfirm, onRefresh, on
         </p>
       ) : !plan && failure ? (
         <p style={{ color: "var(--warn)" }}>{failure.message}</p>
-      ) : !plan ? <p>正在估算…</p> : plan.pending === 0 ? (
+      ) : !plan ? <p><Wait>正在估算…</Wait></p> : plan.pending === 0 ? (
         <p>全文 {plan.paragraphs} 段都已经有当前版本的译文。</p>
       ) : running(plan) ? (
-        <p>后台正在翻译：还剩 {plan.pending} / {plan.paragraphs} 段。可以关掉这个窗口继续阅读，译文会陆续出现。</p>
+        <><p><Wait>后台正在翻译：还剩 {plan.pending} / {plan.paragraphs} 段</Wait></p>
+        <p className="d">可以关掉这个窗口继续阅读，译文会陆续出现。</p></>
       ) : (
         <>
           <p>还有 {plan.pending} / {plan.paragraphs} 段没有译文，约 {plan.characters.toLocaleString()} 字。</p>

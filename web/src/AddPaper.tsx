@@ -5,6 +5,7 @@ import { findIdentifier, identify } from "./identify";
 import { usePdfEngine } from "./pdf/EngineProvider";
 import { navigate, paths } from "./router";
 import { Modal, useToast } from "./ui";
+import { Wait } from "./Wait";
 
 const MAX_BYTES = 100 * 1024 * 1024;
 const KIND = { doi: "DOI", arxiv: "arXiv 编号", url: "链接" } as const;
@@ -114,7 +115,7 @@ export function AddPaper({ onClose }: { onClose: () => void }) {
       <div className="tag">标题、作者、期刊只从学术数据源查，不由模型填写。</div>
       <div className="dialog-actions">
         <button className="ghost" onClick={onClose}>取消</button>
-        <button className="primary" disabled={busy || (!file && !found)} onClick={() => void submit()}>{busy ? "正在添加…" : "添加并打开"}</button>
+        <button className="primary" disabled={busy || (!file && !found)} onClick={() => void submit()}>{busy ? <Wait inButton>正在添加…</Wait> : "添加并打开"}</button>
       </div>
     </Modal>
   );

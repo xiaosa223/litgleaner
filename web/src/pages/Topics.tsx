@@ -16,6 +16,7 @@ import { QueryTab } from "./TopicQuery";
 import { SettingsTab } from "./TopicSettings";
 import { MapTab, RouteTab } from "./TopicRoute";
 import { SurveyTab } from "./TopicSurvey";
+import { Wait } from "../Wait";
 
 function createError(error: unknown): string {
   if (error instanceof ApiError && error.message === "topic_save_failed") return "课题没有保存成功：数据目录可能不可写，检查后再试。";
@@ -49,7 +50,7 @@ function DocumentDrop({ onGuess }: { onGuess: (form: ReturnType<typeof profileFo
       <label htmlFor="t-doc" className={`drop${over ? " over" : ""}`} style={{ display: "block", border: "1px dashed var(--line, #ccc)", borderRadius: 8, padding: "14px 12px", textAlign: "center", cursor: state.busy ? "progress" : "pointer" }}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files); }}>
-        <b>{state.busy ? "正在读取…" : "把任务书、开题报告或比赛文档拖到这里"}</b>
+        <b>{state.busy ? <Wait>正在读取…</Wait> : "把任务书、开题报告或比赛文档拖到这里"}</b>
         <div className="tag">也可以点这里选择文件。支持 PDF、Word（.docx）、Markdown、纯文本，不超过 20 MB；会调用一次模型。</div>
       </label>
       <input id="t-doc" type="file" accept={DOCUMENT_ACCEPT} hidden disabled={state.busy} onChange={(e) => { pick(e.target.files); e.target.value = ""; }} />
@@ -95,7 +96,7 @@ function NewTopic({ onClose }: { onClose: () => void }) {
       <div className={`hint-line${message ? " bad" : ""}`} role="status">{message}</div>
       <div className="dialog-actions">
         <button className="ghost" onClick={onClose}>取消</button>
-        <button className="primary" disabled={!ready || busy} onClick={() => void submit()}>{busy ? "正在创建…" : fromDocument ? "创建并起草检索词" : "创建课题"}</button>
+        <button className="primary" disabled={!ready || busy} onClick={() => void submit()}>{busy ? <Wait inButton>正在创建…</Wait> : fromDocument ? "创建并起草检索词" : "创建课题"}</button>
       </div>
     </Modal>
   );
@@ -128,7 +129,7 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
     if (window.location.hash) window.history.replaceState(window.history.state, "", paths.topics);
   };
   const dialog = creating && <NewTopic onClose={close} />;
-  if (list.state === "loading") return <div className="screen-in">{head}<div className="view-msg">正在加载…</div>{dialog}</div>;
+  if (list.state === "loading") return <div className="screen-in">{head}<div className="view-msg"><Wait>正在加载…</Wait></div>{dialog}</div>;
   if (list.state === "error") return <div className="screen-in">{head}<div className="view-msg">{list.message}</div>{dialog}</div>;
   const papers = inbox.state === "ready" ? mergeLibrary(inbox.data) : [];
   return (
@@ -163,8 +164,16 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
 type Tab = "query" | "survey" | "route" | "map" | "papers" | "settings";
 const TAB_ORDER: Tab[] = ["survey", "route", "map", "query", "papers", "settings"];
 
+/** 从别的页面直接打开某个标签：/topics/<id>#route（首页“课题调研”用）。读完就从地址里去掉。 */
+function tabFromHash(): Tab | null {
+  const hash = window.location.hash.slice(1);
+  if (!(TAB_ORDER as string[]).includes(hash)) return null;
+  window.history.replaceState(window.history.state, "", window.location.pathname);
+  return hash as Tab;
+}
+
 export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: Async<Inbox>; reload: () => void }) {
-  const [chosen, setTab] = useState<Tab | null>(null);
+  const [chosen, setTab] = useState<Tab | null>(tabFromHash);
   const [list, reloadList] = useAsync(() => topicApi.list(), [topicId]);
   const tabsRef = useIndicator<HTMLDivElement>();
   const panesRef = usePaneSlide<HTMLDivElement>(TAB_ORDER, chosen);
@@ -172,7 +181,7 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
   // 第一次读到课题时定下默认标签：新课题先起草检索词（调研要用它），之后不随数据刷新跳动
   useEffect(() => { if (chosen === null && loaded) setTab(loaded.terms === 0 ? "query" : "survey"); }, [chosen, loaded]);
   const crumb = <div className="crumb"><a href={paths.topics} onClick={(e) => { e.preventDefault(); navigate(paths.topics); }}><ChevronLeft size={14} aria-hidden />课题</a></div>;
-  if (list.state === "loading") return <div className="screen-in">{crumb}<div className="view-msg">正在加载…</div></div>;
+  if (list.state === "loading") return <div className="screen-in">{crumb}<div className="view-msg"><Wait>正在加载…</Wait></div></div>;
   if (list.state === "error") return <div className="screen-in">{crumb}<div className="view-msg">{list.message}</div></div>;
   const topic = list.data.find((t) => t.id === topicId);
   if (!topic) {
@@ -192,7 +201,7 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
         {tabs.map(([key, text]) => <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{text}</button>)}
       </div>
       <div ref={panesRef}>
-      {tab === "survey" && <SurveyTab topicId={topic.id} />}
+      {tab === "survey" && <SurveyTab topicId={topic.id} onRoute={() => setTab("route")} />}
       {tab === "route" && <RouteTab topicId={topic.id} />}
       {tab === "map" && <MapTab topicId={topic.id} />}
       {/* 一直挂着，切到别的标签再回来时没保存的修改还在 */}

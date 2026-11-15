@@ -23,6 +23,7 @@ import { Modal, useToast } from "./ui";
 import { useColumn } from "./useColumn";
 import { useAsync } from "./useAsync";
 import { currentPage, useReadingPosition } from "./useReadingPosition";
+import { Wait } from "./Wait";
 
 const KEYS: [string, string][] = [
   ["选中文字", "翻译、高亮、记笔记"],
@@ -242,7 +243,7 @@ export function Reader({ paperId }: { paperId: string }) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  if (paperState.state === "loading") return <div className="view-msg">正在加载…</div>;
+  if (paperState.state === "loading") return <div className="view-msg"><Wait>正在加载…</Wait></div>;
   if (paperState.state === "error") return <div className="view-msg">{paperState.message}</div>;
   const data = paperState.data;
   function pure() {
@@ -272,7 +273,7 @@ export function Reader({ paperId }: { paperId: string }) {
           )}
           {parsing && <div className="degraded parse-note" role="status">{parsing.text}</div>}
           {view === "pdf" && pdfError && <div className="view-msg">{pdfError}</div>}
-          {view === "pdf" && canPdf && !pdf && <div className="view-msg">正在打开 PDF…</div>}
+          {view === "pdf" && canPdf && !pdf && <div className="view-msg"><Wait>正在打开 PDF…</Wait></div>}
           {view === "pdf" && pdf && <PdfView pdf={pdf} blocks={blocks} annotations={data.annotations} focus={focus} onAction={onBlockAction}
             translation={translation} onPage={savePosition} onSelect={onSelected} canAsk={canAsk} />}
           {view === "flow" && doc && <FlowView paper={data} document={doc} pdf={pdf} annotations={data.annotations} focus={focus} scroller={scroller}

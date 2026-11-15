@@ -6,6 +6,7 @@ import { fitFontSize, overlayBaseSize } from "./fit";
 import type { FlowTranslation } from "./FlowView";
 import { rich } from "./text";
 import type { Block } from "./types";
+import { Wait } from "./Wait";
 
 const MIN_RATIO = 0.55; // 再小就看不清了，宁可让译文往下多占一点
 const pct = (v: number) => `${(v / 10).toFixed(2)}%`;
@@ -71,7 +72,7 @@ export function OverlayLayer({ blocks, pageWidth, tr, hovered }: {
               <button className={`ovl-mark ${state.mark}`} style={{ left: pct(x1), top: pct(y0) }}
                 title={state.mark === "running" ? "正在翻译" : t.errors.get(b.index) ?? "译文没有通过核验，保留原文。点击重试"}
                 disabled={state.mark === "running"} onClick={() => t.translate(b.index)}>
-                {state.mark === "running" ? "译…" : "!"}
+                {state.mark === "running" ? <Wait inButton timer={false}>{null}</Wait> : "!"}
               </button>
             )}
             {/* 有译文但未通过核验或是旧版本：译文照常覆盖（虚线框），角上可以重译 */}

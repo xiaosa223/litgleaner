@@ -6,6 +6,7 @@ import { api } from "../api";
 import { costHint, KIND_HINT, KIND_LABEL, TREATMENT_LABEL, type GuideConcept, type Quote, type Sourced } from "../guidance";
 import type { useGuide } from "../useGuide";
 import { AuthorQuote, ModelText, UserText, useToast } from "../ui";
+import { Wait } from "../Wait";
 
 type GuideState = ReturnType<typeof useGuide>;
 export type JumpQuote = (quote: Quote) => void;
@@ -90,9 +91,8 @@ function Generate({ state }: { state: GuideState }) {
   const job = page?.view.job ?? "none";
   if (job === "queued" || job === "retrying") {
     return (
-      <div className="gen-wait" role="status">
-        <span className="dots" aria-hidden><i /><i /><i /></span>
-        正在对照你的知识库准备导读{job === "retrying" ? "（上次没成功，正在重试）" : ""}…
+      <div className="gen-wait">
+        <Wait>正在对照你的知识库准备导读{job === "retrying" ? "（上次没成功，正在重试）" : ""}…</Wait>
       </div>
     );
   }
