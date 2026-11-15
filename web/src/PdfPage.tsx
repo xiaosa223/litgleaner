@@ -7,9 +7,12 @@ import { TilingLayer } from "@embedpdf/plugin-tiling/react";
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import type { FlowTranslation } from "./FlowView";
+import { fitFontSize } from "./fit";
 import { OverlayLayer } from "./OverlayLayer";
+import { stackBlocks } from "./stack";
 import { ZhText } from "./TranslationView";
 import type { Annotation, Block } from "./types";
+import { Wait } from "./Wait";
 
 export type BlockAction = "ask" | "note";
 export type Focus = { block: number | null; page: number; nonce: number };
@@ -28,20 +31,35 @@ export function hitBlock(blocks: Block[], page: number, x: number, y: number): B
   });
 }
 
+const TB_GAP = 10;
+const TB_SIZE = 13.5; // 与 styles.css 中 .trans-col .tb 的默认字号一致
+const TB_MIN_SIZE = 11.5;
+
+/** 排好一页的译文栏：先对齐原文高度，放不下就缩小字号，仍放不下就在栏内滚动，不伸进下一页。 */
+function layoutColumn(column: HTMLElement, height: number): void {
+  const button = column.querySelector<HTMLElement>(".trans-page"); // 顶部的“翻译本页”按钮不能被译文盖住
+  const start = button ? button.offsetHeight + TB_GAP : 0;
+  const items = [...column.querySelectorAll<HTMLElement>(".tb")];
+  const wants = items.map((element) => (Number(element.dataset.y) / 1000) * height);
+  const place = () => stackBlocks(wants, items.map((element) => element.offsetHeight), start, height, TB_GAP);
+  const fits = (size: number) => {
+    column.style.setProperty("--tb-size", `${size}px`);
+    return place().fits;
+  };
+  fits(fitFontSize(fits, TB_SIZE, TB_MIN_SIZE));
+  const { tops, fits: ok } = place();
+  items.forEach((element, i) => { element.style.top = `${tops[i]}px`; });
+  column.style.height = `${height}px`;
+  column.classList.toggle("overflow", !ok);
+}
+
 /** 双语对照：译文按段落在页面上的高度排在右侧，重叠时依次下移。 */
 function TransColumn({ blocks, height, width, left, tr, onHover }: {
   blocks: Block[]; height: number; width: number; left: number; tr: FlowTranslation; onHover: (index: number | null) => void;
 }) {
   const column = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    // 顶部的“翻译本页”按钮占住的高度不能被译文盖住
-    let bottom = column.current?.querySelector<HTMLElement>(".trans-page")?.offsetHeight ?? -10;
-    column.current?.querySelectorAll<HTMLElement>(".tb").forEach((element) => {
-      const top = Math.max((Number(element.dataset.y) / 1000) * height, bottom + 10);
-      element.style.top = `${top}px`;
-      bottom = top + element.offsetHeight;
-    });
-    if (column.current) column.current.style.minHeight = `${Math.max(height, bottom)}px`;
+    if (column.current) layoutColumn(column.current, height);
   });
   const t = tr.translations;
   const shown = blocks.filter((b) => t.done.has(b.index) || t.live.has(b.index) || t.errors.has(b.index));
@@ -97,7 +115,7 @@ export function PdfPage(props: {
               <div className="pop" style={{ top: "calc(100% + 8px)" }}>
                 <button className="x iconx" aria-label="关闭" onClick={() => tr.onToggle(b.index)}><X size={15} aria-hidden /></button>
                 <div style={{ fontSize: 14.5, lineHeight: 1.75 }}>
-                  <ZhText index={b.index} translations={tr.translations} pairing={tr.pairing} idle="正在翻译…" />
+                  <ZhText index={b.index} translations={tr.translations} pairing={tr.pairing} idle={<Wait>正在翻译…</Wait>} />
                 </div>
               </div>
             )}
