@@ -11,6 +11,7 @@ class Stage:
     name: str = ""
     # plan 只在输出和期望不一致时才给出任务，所以已完成的同名任务也要重新执行
     reopen_when_planned: bool = False
+    concurrent: bool = False
 
     def plan(self, ctx: AppContext) -> Iterable[JobSpec]:
         raise NotImplementedError

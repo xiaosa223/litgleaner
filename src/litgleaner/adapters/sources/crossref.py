@@ -30,7 +30,7 @@ class CrossrefOptions(SourceOptions):
     base_url: str = "https://api.crossref.org"
     rows: int = Field(default=200, gt=0, le=1000)
     rows_per_term: int = Field(default=200, gt=0, le=1000)
-    min_interval_seconds: float = Field(default=0.2, ge=0)
+    min_interval_seconds: float = Field(default=1.0, ge=0)  # Crossref 公共池对 0.2 秒间隔返回 429
 
 
 class CrossrefSource:

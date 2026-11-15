@@ -60,9 +60,10 @@ def test_failed_completion_attributes_reported_cost_to_scope_without_fabricating
         llm.complete.side_effect = error
     with pytest.raises((LLMOutputInvalid, TransientError)):
         scoped.call("triage", {}, "paper", schema)
-    expected = {"schema": 0.2, "known-usage": 0.3, "unknown-usage": 0}[failure]
-    assert store.runs.llm_cost_for_scope("run:1") == expected
-    assert store.runs.llm_call_count() == (0 if failure == "unknown-usage" else 1)
+    expected = {"schema": 0.4, "known-usage": 0.3, "unknown-usage": 0}[failure]
+    assert store.runs.llm_cost_for_scope("run:1") == pytest.approx(expected)
+    calls = {"schema": 2, "known-usage": 1, "unknown-usage": 0}[failure]
+    assert store.runs.llm_call_count() == calls
     assert all(row.ok is False for row in store._db.fetch(select(llm_call)))
 
 

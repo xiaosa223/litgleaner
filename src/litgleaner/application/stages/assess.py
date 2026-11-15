@@ -200,6 +200,7 @@ def _skip_processing(
 
 class AssessStage(Stage):
     name = "assess"
+    concurrent = True
 
     def plan(self, ctx: AppContext) -> Iterable[JobSpec]:
         for topic in active_topics(ctx).values():

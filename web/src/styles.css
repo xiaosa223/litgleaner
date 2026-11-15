@@ -97,7 +97,8 @@ main.doc.pdf-mode { overflow: hidden; padding: 0; display: flex; }
 .ovl-mark:disabled { opacity: .85; cursor: default; }
 .ovl-page { position: absolute; top: 6px; right: 6px; z-index: 5; font-size: 12px; background: var(--surface); }
 .trans-col { position: absolute; top: 0; }
-.trans-col .tb { position: absolute; left: 0; right: 0; padding: 2px 0 2px 12px; border-left: 2px solid var(--line); font-size: 13.5px; line-height: 1.65; color: var(--text); }
+.trans-col.overflow { overflow-y: auto; overscroll-behavior: contain; } /* 缩小字号仍放不下：栏内滚动，不压住下一页的译文 */
+.trans-col .tb { position: absolute; left: 0; right: 0; padding: 2px 0 2px 12px; border-left: 2px solid var(--line); font-size: var(--tb-size, 13.5px); line-height: 1.65; color: var(--text); }
 .trans-col .tb.pair, .trans-col .tb:hover { border-left-color: var(--accent); }
 .trans-col .tb.missing { color: var(--faint); font-size: 12px; }
 
@@ -299,3 +300,43 @@ main.doc.pdf-mode .parse-note { position: absolute; top: 12px; left: 50%; transf
 .zhcol .tag, .pop .tag, .trans-col .tb .tag { display: block; margin-top: 2px; }
 .zhcol .ghost, .annot-actions .ghost, .ovl-page { min-height: 24px; padding: 1px 8px; font-size: 12px; }
 .trans-col .trans-page { position: relative; z-index: 1; font-size: 12px; margin-bottom: 4px; }
+
+/* 首页“课题调研”（ADR 0015 决定 7） */
+.sh-row { display: flex; align-items: center; gap: 14px; padding: 14px 18px; }
+.sh-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sh-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-ico { color: var(--muted); display: inline-flex; flex: none; }
+.sh-doing { font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.sh-round { color: var(--muted); font-size: 12px; }
+.sh-found { font-size: 13px; font-variant-numeric: tabular-nums; }
+.sh-row .sflow-bar { margin-top: 4px; max-width: 420px; }
+.sh-row > button { flex: none; }
+@media (max-width: 640px) {
+  .sh-row { flex-wrap: wrap; }
+  .sh-main { flex-basis: calc(100% - 40px); }
+}
+
+/* 调研结果：来源回执按“来源 × 方式”合并（ADR 0015 决定 8） */
+.rcpt + .rcpt { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.rcpt-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 2px 0; }
+.rcpt-row .num { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.rcpt-row .num.bad { color: var(--warn); }
+.rcpt-src { font-weight: 600; }
+.rcpt-item .rcpt-row > span:first-child { padding-left: 12px; }
+.rcpt-note { font-size: 12px; color: var(--muted); padding: 0 0 2px 12px; }
+.gap-list li + li { margin-top: 4px; }
+.survey-next { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 12px 0 4px; }
+
+/* 阅读路线：每篇只露出各目标的模型概括（每条一行，展开原话时显示全文），作者原话收进折叠 */
+.route-head .route-count { color: var(--text); font-variant-numeric: tabular-nums; }
+.route-why { font-size: 13px; margin-top: 6px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; align-items: start; }
+.route-why > .badge { margin-top: 5px; }
+.route-why ul { list-style: none; margin: 0; padding: 0; }
+.route-why li { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.route-why li + li { margin-top: 2px; }
+.route-why .goal { flex: none; }
+.route-why .why-text { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; color: var(--text); line-height: 1.5; }
+.route-item:has(.route-quotes[open]) .why-text { -webkit-line-clamp: unset; display: block; }
+.route-quotes { margin-top: 6px; font-size: 12px; }
+.route-quotes summary { cursor: pointer; color: var(--muted); padding: 2px 0; width: fit-content; }
+.route-quotes blockquote.author { font-size: 13px; }

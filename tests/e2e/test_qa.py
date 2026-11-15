@@ -216,7 +216,7 @@ def test_schema_rejection_is_also_billed_to_the_paper(harness: Harness, paper_id
     harness.llm.overrides["ask"] = {"statements": [{"text": "No citations field"}]}
     question = qa.queue(harness.ctx, paper_id, "Explain", request_id="bad-schema")
     assert not run_on_demand(harness.ctx).ok
-    assert harness.ctx.store.runs.llm_cost_for_paper(paper_id) == pytest.approx(before_cost + 0.001)
+    assert harness.ctx.store.runs.llm_cost_for_paper(paper_id) == pytest.approx(before_cost + 0.002)
     assert qa.answer(harness.ctx, question.id) is None
 
 

@@ -218,10 +218,11 @@ def test_parser_raw_output_is_stored_compressed(harness: Harness):
 
 
 def test_rate_limit_stops_the_stage_instead_of_hammering_the_api(harness: Harness):
-    harness.write_papers([paper(f"Paper {i}", 5) for i in range(4)])
+    harness.write_papers([paper(f"Paper {i}", 5) for i in range(6)])
     harness.ctx.parser.fail_next.append(RateLimited("额度用完", retry_after_seconds=3600))
     harness.run()
-    assert harness.ctx.parser.calls == 1, "第一次限频后，本轮不应再调用解析器"
+    workers = harness.ctx.settings.job_concurrency
+    assert harness.ctx.parser.calls <= workers < 6, "第一次限频后，本轮不应再调用解析器"
 
 
 def test_endless_deferral_is_eventually_buried(harness: Harness):

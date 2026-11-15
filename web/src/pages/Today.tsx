@@ -1,11 +1,13 @@
-// 今天：现在该做什么。继续读 → 今日复习 → 新推荐 → 待读；什么都没有时给出两个入口（第 12.8、15.5 节）。
+// 今天：现在该做什么。课题调研 → 继续读 → 今日复习 → 新推荐 → 待读；什么都没有时给出两个入口（第 12.8、15.5 节）。
 import { CloudOff, Coffee, Compass, FileText, RotateCw } from "lucide-react";
+import { HomeSurvey } from "../HomeSurvey";
 import { PaperCard } from "../PaperCard";
 import { api } from "../api";
 import { translationOf } from "../guidance";
 import { navigate, paths } from "../router";
 import type { Inbox } from "../types";
 import { useAsync, type Async } from "../useAsync";
+import { Wait } from "../Wait";
 
 const NEW_LIMIT = 5;
 const QUEUE_LIMIT = 3;
@@ -35,7 +37,7 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
   const now = new Date();
   const date = `${now.toLocaleDateString("zh-CN", { month: "long", day: "numeric" })} · ${now.toLocaleDateString("zh-CN", { weekday: "long" })}`;
   const head = <div className="screen-head"><h1>今天</h1><span className="sub">{date}</span></div>;
-  if (inbox.state === "loading") return <div className="screen-in">{head}<div className="view-msg">正在加载…</div></div>;
+  if (inbox.state === "loading") return <div className="screen-in">{head}<div className="view-msg"><Wait>正在加载…</Wait></div></div>;
   if (inbox.state === "error") {
     return (
       <div className="screen-in">{head}
@@ -56,6 +58,7 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
   return (
     <div className="screen-in">
       {head}
+      <HomeSurvey hideEmpty={nothing} />
       {nothing && <Welcome onAdd={onAdd} />}
       {reading.length > 0 && (
         <section>

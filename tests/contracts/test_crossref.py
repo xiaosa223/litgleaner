@@ -162,3 +162,9 @@ def test_identifier_lookup_unknown_doi_returns_nothing():
 
 def test_identifier_lookup_without_doi_returns_nothing():
     assert source(Router()).fetch(IdentifierLookup(arxiv_id="1706.03762"), None).records == ()
+
+
+def test_default_interval_is_one_request_per_second():
+    """2026-11-15 实测：0.2 秒间隔被 Crossref 公共池 429。"""
+    adapter = CrossrefSource("crossref", {}, contact_email=None)
+    assert adapter._http.min_interval >= 1.0

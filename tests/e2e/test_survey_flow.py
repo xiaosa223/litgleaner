@@ -160,7 +160,11 @@ def test_pause_waits_without_failure_then_resumes(harness: Harness):
 
 def test_daily_budget_resumes_without_duplicate_paid_calls(harness: Harness):
     ctx, _ = setup(harness, rounds=1)
-    ctx = replace(ctx, llm=replace(ctx.llm, daily_budget_usd=0.001))
+    ctx = replace(
+        ctx,
+        llm=replace(ctx.llm, daily_budget_usd=0.001),
+        settings=replace(ctx.settings, job_concurrency=1),
+    )
     run = queue(ctx, TOPIC, preview(ctx, TOPIC).id)
     assert run_on_demand(ctx).budget_stopped
     assert harness.llm_calls() == 1
@@ -195,7 +199,11 @@ def test_dead_triage_keeps_coverage_unknown(harness: Harness):
 
 def test_config_change_mid_run_cancels_without_using_new_model(harness: Harness):
     ctx, _ = setup(harness, rounds=1)
-    ctx = replace(ctx, llm=replace(ctx.llm, daily_budget_usd=0.001))
+    ctx = replace(
+        ctx,
+        llm=replace(ctx.llm, daily_budget_usd=0.001),
+        settings=replace(ctx.settings, job_concurrency=1),
+    )
     run = queue(ctx, TOPIC, preview(ctx, TOPIC).id)
     assert run_on_demand(ctx).budget_stopped
     ctx = replace(ctx, settings=replace(ctx.settings, reading_language="en"))

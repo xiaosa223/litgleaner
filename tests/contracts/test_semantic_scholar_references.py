@@ -115,6 +115,35 @@ def test_empty_list_and_empty_query_finish_without_an_extra_page():
     assert not empty.requests
 
 
+ELIDED = {
+    "data": None,
+    "citingPaperInfo": {
+        "openAccessPdf": {
+            "url": "",
+            "status": "CLOSED",
+            "disclaimer": "Notice: The following paper fields have been elided by the "
+            "publisher: {'references'}. Paper or abstract available at https://doi.org/x",
+        },
+        "title": "A closed paper",
+    },
+}
+
+
+def test_publisher_elided_references_are_a_warning_not_a_failure():
+    """2026-11-15 实测：Elsevier 论文的参考文献被出版方隐藏，S2 返回 data: null 并附说明。"""
+    router = Router().reply("/references", json_body=ELIDED)
+    result = source(router).fetch(ReferenceList(dois=(DOI, "10.1000/second")), None)
+    assert not result.references and not result.truncated
+    assert any(DOI in warning and "出版方" in warning for warning in result.warnings)
+    assert len(router.requests) == 2
+
+
+def test_null_data_without_publisher_notice_is_still_a_schema_change():
+    adapter = source(Router().reply("/references", json_body={"data": None}))
+    with pytest.raises(SchemaChanged):
+        adapter.fetch(ReferenceList(dois=(DOI,)), None)
+
+
 @pytest.mark.parametrize(
     "body",
     [

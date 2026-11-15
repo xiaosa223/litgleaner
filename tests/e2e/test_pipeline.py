@@ -195,6 +195,7 @@ def test_crash_during_send_is_not_resent_automatically(harness: Harness):
 
 def test_budget_stops_llm_without_counting_failures_and_resumes_next_day(harness: Harness):
     harness.edit_yaml("llm.yaml", lambda d: d["budget"].update(daily_usd=0.0025))
+    harness.edit_yaml("app.yaml", lambda d: d.setdefault("jobs", {}).update(concurrency=1))
     harness.rebuild()
     harness.write_papers([paper(f"Paper {i}", 5) for i in range(5)])
     report = harness.run()

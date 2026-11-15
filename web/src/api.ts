@@ -275,6 +275,8 @@ export const topicApi = {
   previewSurvey: (id: string) => send<SurveyPreview>("POST", `${topicPath(id)}/survey/preview`, {}),
   startSurvey: (id: string, planId: string) => send<SurveyStatus>("POST", `${topicPath(id)}/survey`, { plan_id: planId }),
   survey: (id: string, runId: string) => get<SurveyStatus>(`${topicPath(id)}/survey/runs/${encodeURIComponent(runId)}`),
+  /** 首页用：哪些课题有进行中的调研（ADR 0015 决定 7），只读 */
+  activeSurveys: () => get<{ topic_id: string; run_id: string }[]>("/api/surveys/active"),
   map: (id: string) => get<MapView>(`${topicPath(id)}/map`),
   previewMap: (id: string) => send<MapPreview>("POST", `${topicPath(id)}/map/preview`, {}),
   startMap: (id: string, planHash: string) => send<MapStatus>("POST", `${topicPath(id)}/map`, { plan_hash: planHash }),

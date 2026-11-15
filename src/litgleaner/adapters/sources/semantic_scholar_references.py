@@ -68,6 +68,9 @@ class SemanticScholarReferences:
             if body is None:
                 self.builder.note(f"Semantic Scholar 找不到 DOI {doi}，已跳过")
                 return False
+            if _elided(body):
+                self.builder.note(f"Semantic Scholar：DOI {doi} 的参考文献被出版方隐藏")
+                return False
             items, following = _page(body, offset)
             for index, item in enumerate(items[:room]):
                 references.append(self._reference(doi, offset + index, item))
@@ -105,6 +108,18 @@ class SemanticScholarReferences:
             intents=_strings(item, "intents"),
             influential=influential,
         )
+
+
+def _elided(body: Any) -> bool:
+    """S2 对出版方隐藏的参考文献返回 data: null，并在 citingPaperInfo 中说明。"""
+    if not isinstance(body, Mapping) or body.get("data") is not None:
+        return False
+    info = body.get("citingPaperInfo")
+    pdf = info.get("openAccessPdf") if isinstance(info, Mapping) else None
+    notice = pdf.get("disclaimer") if isinstance(pdf, Mapping) else None
+    if not isinstance(notice, str):
+        return False
+    return "elided by the publisher" in notice and "references" in notice
 
 
 def _page(body: Any, offset: int) -> tuple[list[Mapping[str, Any]], int | None]:

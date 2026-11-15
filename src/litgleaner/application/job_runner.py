@@ -1,7 +1,9 @@
 """共享任务执行器：规划入队、重试、预算和失败隔离，也支持显式任务范围。"""
 
+import contextvars
 import logging
 from collections.abc import Mapping
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -126,6 +128,84 @@ def _clear_external_waits(
                 ctx.store.jobs.clear_external_wait(key)
 
 
+_STOP_CONFIG, _STOP_BUDGET, _STOP_RATE = "configuration", "budget", "rate"
+
+
+@dataclass
+class _Tally:
+    errors: list[str]
+    done: int = 0
+    retried: int = 0
+    dead: int = 0
+
+
+def _attempt(ctx: AppContext, stage: Stage, job: Job) -> Exception | None:
+    try:
+        stage.process(ctx, job.payload)
+    except Exception as error:
+        return error
+    return None
+
+
+def _settle(
+    ctx: AppContext, stage: Stage, job: Job, error: Exception | None, tally: _Tally
+) -> str | None:
+    if error is None:
+        ctx.store.jobs.mark_done(job.key, ctx.now_iso())
+        tally.done += 1
+        return None
+    if isinstance(error, ModelConfigurationRequired):
+        logger.info("%s", error)
+        return _STOP_CONFIG
+    if isinstance(error, BudgetExceeded):
+        logger.warning("%s", error)
+        return _STOP_BUDGET
+    logger.warning("任务失败 %s", job.key, exc_info=not isinstance(error, PermanentError))
+    is_dead, message = _fail(ctx, stage, job, error)
+    tally.dead += is_dead
+    tally.retried += not is_dead
+    tally.errors.append(f"{stage.name} [{job.key}]：{message}")
+    if isinstance(error, RateLimited):
+        tally.errors.append(f"{stage.name} 触发限频或额度用完，本轮剩余任务稍后再处理")
+        return _STOP_RATE
+    return None
+
+
+def _run_serial(
+    ctx: AppContext, stage: Stage, jobs: list[Job], tally: _Tally
+) -> tuple[str | None, list[Job]]:
+    for index, job in enumerate(jobs):
+        if stop := _settle(ctx, stage, job, _attempt(ctx, stage, job), tally):
+            return stop, jobs[index:]
+    return None, []
+
+
+def _run_parallel(
+    ctx: AppContext, stage: Stage, jobs: list[Job], workers: int, tally: _Tally
+) -> tuple[str | None, list[Job]]:
+    queue, stop, unfinished = iter(jobs), None, []
+    with ThreadPoolExecutor(workers, thread_name_prefix=f"stage-{stage.name}") as pool:
+        running: dict[Future[Exception | None], Job] = {}
+
+        def submit() -> None:
+            if (job := next(queue, None)) is not None:
+                future = pool.submit(contextvars.copy_context().run, _attempt, ctx, stage, job)
+                running[future] = job
+
+        for _ in range(workers):
+            submit()
+        while running:
+            finished, _ = wait(running, return_when=FIRST_COMPLETED)
+            for future in finished:
+                job = running.pop(future)
+                if signal := _settle(ctx, stage, job, future.result(), tally):
+                    stop = stop or signal
+                    unfinished += [job] if signal != _STOP_RATE else []
+                if stop is None:
+                    submit()
+    return stop, [*unfinished, *queue]
+
+
 def run_stage(
     ctx: AppContext,
     stage: Stage,
@@ -138,36 +218,25 @@ def run_stage(
     held = (
         ctx.store.surveys.held_paper_ids() if stage.name in _AUTOMATIC_PAPER_STAGES else frozenset()
     )
-    errors = _enqueue(ctx, stage, now, specs, held)
-    done = retried = dead = 0
-    due = ctx.store.jobs.due(stage.name, now)
-    for index, job in enumerate(due):
-        if allowed_keys is not None and job.key not in allowed_keys:
-            continue
-        if not _available(ctx, job.payload, held):
-            continue
-        try:
-            stage.process(ctx, job.payload)
-        except ModelConfigurationRequired as error:
-            logger.info("%s", error)
-            _clear_external_waits(ctx, due[index:], allowed_keys, held)
-            return StageReport(
-                stage.name, done, retried, dead, tuple(errors), configuration_required=True
-            )
-        except BudgetExceeded as error:
-            logger.warning("%s", error)
-            _clear_external_waits(ctx, due[index:], allowed_keys, held)
-            return StageReport(stage.name, done, retried, dead, tuple(errors), budget_stopped=True)
-        except Exception as error:
-            logger.warning("任务失败 %s", job.key, exc_info=not isinstance(error, PermanentError))
-            is_dead, message = _fail(ctx, stage, job, error)
-            dead += is_dead
-            retried += not is_dead
-            errors.append(f"{stage.name} [{job.key}]：{message}")
-            if isinstance(error, RateLimited):
-                errors.append(f"{stage.name} 触发限频或额度用完，本轮剩余任务稍后再处理")
-                break
-        else:
-            ctx.store.jobs.mark_done(job.key, ctx.now_iso())
-            done += 1
-    return StageReport(stage.name, done, retried, dead, tuple(errors))
+    tally = _Tally(_enqueue(ctx, stage, now, specs, held))
+    jobs = [
+        job
+        for job in ctx.store.jobs.due(stage.name, now)
+        if (allowed_keys is None or job.key in allowed_keys) and _available(ctx, job.payload, held)
+    ]
+    workers = ctx.settings.job_concurrency if stage.concurrent else 1
+    if workers > 1 and len(jobs) > 1:
+        stop, rest = _run_parallel(ctx, stage, jobs, min(workers, len(jobs)), tally)
+    else:
+        stop, rest = _run_serial(ctx, stage, jobs, tally)
+    if stop in {_STOP_CONFIG, _STOP_BUDGET}:
+        _clear_external_waits(ctx, tuple(rest), allowed_keys, held)
+    return StageReport(
+        stage.name,
+        tally.done,
+        tally.retried,
+        tally.dead,
+        tuple(tally.errors),
+        budget_stopped=stop == _STOP_BUDGET,
+        configuration_required=stop == _STOP_CONFIG,
+    )

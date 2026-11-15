@@ -36,6 +36,8 @@ class OpenReviewOptions(SourceOptions):
     page_size: int = Field(default=200, gt=0, le=1000)
     max_pages_per_term: int = Field(default=3, gt=0, le=10)  # 检索最多翻到第 10000 条
     timeout_seconds: float = Field(default=90, gt=0)
+    # OpenReview 免费额度：超过 20 次请求后要求等约 30 秒
+    min_interval_seconds: float = Field(default=4.0, ge=0)
 
 
 class OpenReviewSource:

@@ -1,12 +1,15 @@
 // 课题调研：先预览（请求来源、不调用模型）→ 看清候选数和费用后确认 → 后台逐轮执行（第 7.5 节，docs/SURVEY.md）。
-import { Telescope } from "lucide-react";
+import { ArrowRight, Telescope } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
 import { Modal, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { useRolling } from "../useMotion";
-import { gapText, jobText, money, sourceLabel, pct, surveyAdvice, surveyEstimate, surveyTotals, type SurveyPreview, type SurveyRound, type SurveyStatus } from "../topicView";
+import { jobText, money, pct, surveyAdvice, surveyEstimate, surveyTotals, type SurveyPreview, type SurveyRound, type SurveyStatus } from "../topicView";
+import { Wait } from "../Wait";
+import { SurveyFlow } from "../SurveyFlow";
+import { allFailed, receiptGroups, receiptNote, uncoveredLines } from "../surveyReceipts";
 
 const POLL_MS = 5000;
 const runKey = (topicId: string) => `survey-run:${topicId}`;
@@ -26,7 +29,7 @@ function ConfirmSurvey({ plan, busy, error, onStart, onClose }: {
         <div className="panel-card" style={{ marginTop: 8 }}>
           <h4>这次没有覆盖到的</h4>
           <ul>
-                        {plan.uncovered.map((gap) => <li key={gap}>{gapText(gap)}</li>)}
+            {uncoveredLines(plan.uncovered).map((line) => <li key={line}>{line}</li>)}
           </ul>
         </div>
       )}
@@ -34,15 +37,41 @@ function ConfirmSurvey({ plan, busy, error, onStart, onClose }: {
       <div className="dialog-actions">
         <button className="ghost" onClick={onClose}>取消</button>
         <button className="primary" disabled={busy || plan.candidates.length === 0} onClick={onStart}>
-          {busy ? "正在提交…" : plan.candidates.length === 0 ? "没有候选论文" : "开始调研"}
+          {busy ? <Wait inButton>正在提交…</Wait> : plan.candidates.length === 0 ? "没有候选论文" : "开始调研"}
         </button>
       </div>
     </Modal>
   );
 }
 
+function Receipts({ sources }: { sources: SurveyRound["sources"] }) {
+  const groups = receiptGroups(sources);
+  return (
+    <div className="panel-card">
+      <h4>最近一轮检索的来源</h4>
+      {groups.length === 0 && <div className="tag">没有记录来源回执。</div>}
+      {groups.map((group) => (
+        <div className="rcpt" key={group.source}>
+          <div className="rcpt-row rcpt-src"><span>{group.label}</span><span className="num">{group.fetched} 篇</span></div>
+          {group.rows.map((row) => {
+            const note = receiptNote(row);
+            return (
+              <div className="rcpt-item" key={row.mode}>
+                <div className="rcpt-row"><span>{row.modeLabel}</span><span className={`num${allFailed(row) ? " bad" : ""}`}>{allFailed(row) ? "失败" : `${row.fetched} 篇`}</span></div>
+                {note && <div className="rcpt-note">{note}</div>}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+      {groups.length > 0 && <div className="tag" style={{ marginTop: 6 }}>篇数是各次查询取回的条目相加，同一篇论文可能被不同来源或不同查询重复取回。</div>}
+    </div>
+  );
+}
+
 function Rounds({ rounds }: { rounds: SurveyRound[] }) {
   const last = rounds[rounds.length - 1];
+  const gaps = uncoveredLines(last.uncovered);
   return (
     <>
       <h2 className="block-title">每一轮</h2>
@@ -59,16 +88,10 @@ function Rounds({ rounds }: { rounds: SurveyRound[] }) {
         </tbody>
       </table>
       <div className="two" style={{ marginTop: 20 }}>
-        <div className="panel-card">
-          <h4>最近一轮检索的来源</h4>
-          {last.sources.length === 0 && <div className="tag">没有记录来源回执。</div>}
-          {last.sources.map((s) => (
-            <div className="src-row" key={`${s.source}-${s.mode}`}><span>{sourceLabel(s)}</span><span>{s.error ? "失败" : `${s.fetched} 篇${s.truncated ? "（有截断）" : ""}`}</span></div>
-          ))}
-        </div>
+        <Receipts sources={last.sources} />
         <div className="panel-card">
           <h4>没有覆盖的范围</h4>
-          {last.uncovered.length === 0 ? <div className="tag">没有记录到明显的缺口。</div> : <ul>{last.uncovered.map((gap) => <li key={gap}>{gapText(gap)}</li>)}</ul>}
+          {gaps.length === 0 ? <div className="tag">没有记录到明显的缺口。</div> : <ul className="gap-list">{gaps.map((line) => <li key={line}>{line}</li>)}</ul>}
           <div className="tag" style={{ marginTop: 6 }}>覆盖度只说明在上面这些来源里还能找到多少新论文，不代表“全了”。</div>
         </div>
       </div>
@@ -76,7 +99,9 @@ function Rounds({ rounds }: { rounds: SurveyRound[] }) {
   );
 }
 
-function Summary({ rounds, running, onStart, starting }: { rounds: SurveyRound[]; running: boolean; onStart: () => void; starting: boolean }) {
+function Summary({ rounds, running, onStart, starting, onRoute }: {
+  rounds: SurveyRound[]; running: boolean; onStart: () => void; starting: boolean; onRoute?: () => void;
+}) {
   const totals = surveyTotals(rounds);
   const advice = surveyAdvice(rounds);
   const last = rounds[rounds.length - 1];
@@ -96,12 +121,17 @@ function Summary({ rounds, running, onStart, starting }: { rounds: SurveyRound[]
           <div className="pcard-top">
             <div style={{ flex: 1 }}><b>{advice.title}</b><div className="pcard-by">{advice.text}</div></div>
             <button className="ghost" disabled={running || starting} onClick={onStart} title="执行前会先显示预计篇数和费用">
-              {starting ? "正在检索来源…" : "再扩展一轮"}
+              {starting ? <Wait inButton>正在检索来源…</Wait> : "再扩展一轮"}
             </button>
           </div>
         </div>
       )}
-      <p className="tag">累计费用 {money(totals.cost)}。</p>
+      <div className="survey-next">
+        {onRoute && totals.relevant > 0 && (
+          <button className="primary sm" onClick={onRoute}>按阅读路线开始读<ArrowRight size={14} aria-hidden /></button>
+        )}
+        <span className="tag">累计费用 {money(totals.cost)}。</span>
+      </div>
     </>
   );
 }
@@ -124,11 +154,21 @@ function useSurveyRun(topicId: string, onFinished: (status: SurveyStatus) => voi
     const timer = window.setInterval(() => void check(), POLL_MS);
     return () => { alive = false; window.clearInterval(timer); };
   }, [topicId, runId, onFinished]);
+  // 本机没记着运行编号（换了浏览器、从命令行启动）时，问一次服务端有没有进行中的调研
+  useEffect(() => {
+    if (runId) return;
+    let alive = true;
+    topicApi.activeSurveys().then((list) => {
+      const hit = list.find((item) => item.topic_id === topicId);
+      if (alive && hit) { saveRun(topicId, hit.run_id); setRunId(hit.run_id); }
+    }, () => { /* 只是补充；查不到时和以前一样只看本机记录，调研记录照常显示 */ });
+    return () => { alive = false; };
+  }, [topicId, runId]);
   const track = useCallback((status: SurveyStatus) => { saveRun(topicId, status.run_id); setRun(status); setRunId(status.run_id); }, [topicId]);
   return { run, running: runId !== null, track };
 }
 
-export function SurveyTab({ topicId }: { topicId: string }) {
+export function SurveyTab({ topicId, onRoute }: { topicId: string; onRoute?: () => void }) {
   const toast = useToast();
   const requireModel = useModelSetup();
   const [roundsState, reloadRounds] = useAsync(() => topicApi.rounds(topicId), [topicId]);
@@ -158,16 +198,13 @@ export function SurveyTab({ topicId }: { topicId: string }) {
     } finally { setPhase("idle"); }
   };
 
-  if (roundsState.state === "loading") return <div className="view-msg">正在读取调研记录…</div>;
+  if (roundsState.state === "loading") return <div className="view-msg"><Wait>正在读取调研记录…</Wait></div>;
   if (roundsState.state === "error") return <div className="view-msg">{roundsState.message}</div>;
   const rounds = roundsState.data;
   return (
     <>
       {running && (
-        <div className="pcard" role="status" style={{ marginBottom: 12 }}>
-          <b>调研进行中</b>
-          <div className="pcard-by">{jobText(run?.status ?? "pending", run?.last_error ?? null)}已完成 {run?.rounds.length ?? 0} 轮。新论文会陆续出现在“论文”和“阅读路线”里。</div>
-        </div>
+        <SurveyFlow run={run} note={`${jobText(run?.status ?? "pending", run?.last_error ?? null)}已完成 ${run?.rounds.length ?? 0} 轮。新论文会陆续出现在“每日推荐”和“阅读路线”里。`} />
       )}
       {run && !running && run.status === "dead" && <div className="degraded" role="alert">{jobText(run.status, run.last_error)}</div>}
       {rounds.length === 0 ? (
@@ -176,12 +213,12 @@ export function SurveyTab({ topicId }: { topicId: string }) {
           <h2>还没有调研过这个课题</h2>
           <p>调研会按你写的研究背景和目标，从各个学术来源找这个方向的综述、高被引论文和近两年的论文，再顺着引用扩展。开始前会先告诉你找到多少篇、大概花多少钱，确认后才调用模型。</p>
           <button className="primary" disabled={running || phase !== "idle"} onClick={() => void preview()}>
-            {phase === "previewing" ? "正在检索各个来源，可能要一两分钟…" : "开始调研"}
+            {phase === "previewing" ? <Wait inButton>正在检索各个来源，可能要一两分钟…</Wait> : "开始调研"}
           </button>
         </div>
       ) : (
         <>
-          <Summary rounds={rounds} running={running} starting={phase === "previewing"} onStart={() => void preview()} />
+          <Summary rounds={rounds} running={running} starting={phase === "previewing"} onStart={() => void preview()} onRoute={onRoute} />
           <Rounds rounds={rounds} />
         </>
       )}

@@ -1,12 +1,13 @@
 """所有 LLM 调用的唯一入口：预算、提示词、不可信隔离、输出校验、费用记录。"""
 
+import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from math import ceil
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 
 from litgleaner.domain.errors import (
     BudgetExceeded,
@@ -105,6 +106,13 @@ class LLMOutputInvalid(TransientError):
 
 
 @dataclass(frozen=True)
+class _CallInputs:
+    untrusted: str
+    schema: Mapping[str, Any]
+    paper_id: str | None
+
+
+@dataclass(frozen=True)
 class LLMGateway:
     routes: Mapping[str, TaskRoute]
     runs: RunRepo
@@ -134,33 +142,50 @@ class LLMGateway:
     ) -> LLMResult:
         route = self.require_route(task)
         self.check_budget(task)
-        try:
-            response = route.llm.complete(
-                LLMRequest(
-                    task=task,
-                    model=route.model,
-                    system=route.prompt.render(variables),
-                    user=wrap_untrusted(untrusted),
-                    schema=schema,
-                )
+        system = route.prompt.render(variables)
+        inputs = _CallInputs(untrusted, schema, paper_id)
+        response, problem = self._attempt(task, route, system, inputs)
+        if problem is not None:
+            try:
+                self.check_budget(task)
+            except BudgetExceeded:
+                raise LLMOutputInvalid(f"{task} 输出不符合结构：{problem}") from None
+            repair = (
+                f"{system}\n\n上一次输出不符合要求的 JSON 结构（{problem}），请严格按结构重新输出。"
             )
+            response, problem = self._attempt(task, route, repair, inputs)
+        if problem is not None:
+            raise LLMOutputInvalid(f"{task} 输出不符合结构：{problem}")
+        return LLMResult(response.data, response.model, route.prompt.version)
+
+    def _attempt(
+        self,
+        task: str,
+        route: TaskRoute,
+        system: str,
+        inputs: _CallInputs,
+    ) -> tuple[LLMResponse, str | None]:
+        request = LLMRequest(
+            task=task,
+            model=route.model,
+            system=system,
+            user=wrap_untrusted(inputs.untrusted),
+            schema=inputs.schema,
+        )
+        try:
+            response = route.llm.complete(request)
         except LitGleanerError as error:
             if (usage := error.model_usage) is not None:
-                self._record(
-                    task,
-                    route,
-                    LLMResponse(
-                        {}, usage.model, usage.input_tokens, usage.output_tokens, usage.cost_usd
-                    ),
-                    ok=False,
-                    paper_id=paper_id,
+                failed = LLMResponse(
+                    {}, usage.model, usage.input_tokens, usage.output_tokens, usage.cost_usd
                 )
+                self._record(task, route, failed, ok=False, paper_id=inputs.paper_id)
             raise
-        errors = sorted(Draft202012Validator(schema).iter_errors(response.data), key=str)
-        self._record(task, route, response, ok=not errors, paper_id=paper_id)
-        if errors:
-            raise LLMOutputInvalid(f"{task} 输出不符合结构：{errors[0].message[:200]}")
-        return LLMResult(response.data, response.model, route.prompt.version)
+        errors = sorted(Draft202012Validator(inputs.schema).iter_errors(response.data), key=str)
+        self._record(task, route, response, ok=not errors, paper_id=inputs.paper_id)
+        if not errors:
+            return response, None
+        return response, _problem(errors[0])
 
     def stream(
         self,
@@ -233,3 +258,12 @@ class LLMGateway:
             ),
             self.clock().astimezone(UTC).isoformat(),
         )
+
+
+def _problem(error: ValidationError) -> str:
+    """路径里的键名来自不可信的模型输出，进修复提示词前只保留安全字符。"""
+    path = re.sub(r"[^A-Za-z0-9_$.\[\]]", "", error.json_path)[:80]
+    rule = re.sub(r"[^A-Za-z0-9_]", "", str(error.validator))[:40]
+    value = error.validator_value
+    limit = f"={value}" if isinstance(value, int | float) and not isinstance(value, bool) else ""
+    return f"{path} 违反 {rule}{limit}"

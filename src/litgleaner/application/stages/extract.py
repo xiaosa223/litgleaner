@@ -108,6 +108,7 @@ def persist_extraction(
 
 class ExtractStage(Stage):
     name = "extract"
+    concurrent = True
 
     def plan(self, ctx: AppContext) -> Iterable[JobSpec]:
         for paper_id in ctx.store.papers.parsed_without_extraction():

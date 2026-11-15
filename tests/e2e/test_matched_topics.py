@@ -39,7 +39,11 @@ def names(data):
 
 
 def fresh(ctx, data):
-    scored = ctx.store.judgments.scored_for_paper(data["paper_id"])[0]
+    scored = next(
+        item
+        for item in ctx.store.judgments.scored_for_paper(data["paper_id"])
+        if item.assessment.topic_id == "alpha-topic"
+    )
     topic = ctx.topics[scored.assessment.topic_id]
     return build_card(ctx, scored, ctx.rubrics[topic.rubric])
 

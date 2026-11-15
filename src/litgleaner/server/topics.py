@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from litgleaner.application.reading_route import ReadingRoute, reading_route
 from litgleaner.application.survey import SurveyStatus, get_preview, preview, queue, status
+from litgleaner.application.survey_active import ActiveSurvey, active_surveys
 from litgleaner.application.survey_plan import require_topic
 from litgleaner.application.topic_profile import ProfileGuess, infer_profile
 from litgleaner.application.topic_setup import MAX_GOALS, MAX_NAME, TopicSummary, topic_summaries
@@ -68,8 +69,16 @@ def _install_document_route(app: FastAPI) -> None:
         return await run_in_threadpool(infer_profile, ctx, name, content)
 
 
+def _install_active_route(app: FastAPI) -> None:
+    @app.get("/api/surveys/active")
+    def surveys_active(ctx: Context) -> tuple[ActiveSurvey, ...]:
+        """首页“课题调研”用：哪些课题有进行中的调研，进度再按运行编号查。"""
+        return active_surveys(ctx)
+
+
 def install_topic_routes(app: FastAPI) -> None:
     _install_document_route(app)
+    _install_active_route(app)
     install_topic_map_routes(app)
     install_topic_draft_routes(app)
     install_topic_settings_routes(app)

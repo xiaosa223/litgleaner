@@ -44,6 +44,7 @@ def first_available(
 
 class AcquireStage(Stage):
     name = "acquire"
+    concurrent = True
 
     def plan(self, ctx: AppContext) -> Iterable[JobSpec]:
         papers = {
@@ -108,6 +109,7 @@ class AcquireStage(Stage):
 
 class ParseStage(Stage):
     name = "parse"
+    concurrent = True
 
     def plan(self, ctx: AppContext) -> Iterable[JobSpec]:
         for paper_id in ctx.store.papers.papers_with_fulltext_status("available"):

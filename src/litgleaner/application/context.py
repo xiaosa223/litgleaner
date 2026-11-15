@@ -56,6 +56,7 @@ class RuntimeSettings:
     embedding: EmbeddingSettings = field(default_factory=EmbeddingSettings)
     memory_policy: MemoryPolicy = field(default_factory=MemoryPolicy)
     relate: RelateSettings = field(default_factory=RelateSettings)
+    job_concurrency: int = 1
 
 
 @dataclass(frozen=True)

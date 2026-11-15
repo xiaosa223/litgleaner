@@ -23,8 +23,9 @@ uv run litgleaner run --stage survey
 | `POST /api/topics/{topic_id}/survey/preview` | 获取来源结果并保存预览 |
 | `GET /api/topics/{topic_id}/survey/plans/{plan_id}` | 读取保存的预览 |
 | `POST /api/topics/{topic_id}/survey`，`{"plan_id":"..."}` | 幂等确认并排队 |
-| `GET /api/topics/{topic_id}/survey/runs/{run_id}` | 任务状态及各轮结果 |
+| `GET /api/topics/{topic_id}/survey/runs/{run_id}` | 任务状态及各轮结果；进行中时附 `progress`：当前第几轮/共几轮、本轮候选数、候选是否已收录，以及初筛到评分六个子阶段各自的完成、排队、失败任务数（只读任务计数，零模型调用） |
 | `GET /api/topics/{topic_id}/survey/rounds?limit=100` | 最近若干轮事实，按轮号正序返回；上限 1000 |
+| `GET /api/surveys/active` | 有进行中调研的课题及其运行编号（每个课题取最新一条），供首页“课题调研”显示状态；只读任务表（ADR 0015 决定 7） |
 
 预览包含候选、来源回执、原始响应位置、未覆盖范围、本地拒绝数、已知论文数，以及首轮的 `triage_calls`、`fulltext_candidates`、`extract_calls` 和 `assess_calls`。全文候选数表示预计进入全文路径的论文总数，含已解析且可复用的论文。后续步骤数量按待初筛论文全部通过、未知全文能够取得的条件估算；已保存的负初筛、提取和评估会复用。
 

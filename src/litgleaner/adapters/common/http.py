@@ -1,6 +1,7 @@
 """学术 API 共用的 HTTP 客户端：限速、错误分类、密钥脱敏、原始响应留档。
 
-重试和退避由任务调度负责：这里只把失败归类成统一的错误类型，不在请求内反复重试。
+失败归类成统一的错误类型，重试和退避由任务调度负责。唯一例外是 HTTP 429：
+等待时间短时在请求内按 Retry-After 等一下再试（ADR 0015），长的仍交给调度推迟。
 """
 
 import json
@@ -29,6 +30,9 @@ from litgleaner.domain.errors import (
 )
 
 DEFAULT_RETRY_SECONDS = 900
+RATE_RETRIES = 2
+MAX_RATE_WAIT_SECONDS = 30
+_RATE_BACKOFF_SECONDS = 5
 _MESSAGE_LIMIT = 200
 _ERROR_STATUS = 400
 _MISSING = frozenset({404, 410})
@@ -45,6 +49,20 @@ def user_agent(contact_email: str | None) -> str:
     """多数学术 API 要求客户端可识别，带上联系邮箱会进入更稳定的“礼貌通道”。"""
     contact = f"; mailto:{contact_email}" if contact_email else ""
     return f"litgleaner/{_client_version()} (literature monitor{contact})"
+
+
+def _pause(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def _rate_wait(response: httpx.Response, attempt: int) -> float | None:
+    if response.status_code != 429 or attempt >= RATE_RETRIES:
+        return None
+    header = response.headers.get("Retry-After") or response.headers.get("X-RateLimit-Retry-After")
+    if not header:
+        return float(_RATE_BACKOFF_SECONDS * (attempt + 1))
+    seconds = retry_after_seconds(header)
+    return float(seconds) if seconds <= MAX_RATE_WAIT_SECONDS else None
 
 
 def retry_after_seconds(value: str | None, now: float | None = None) -> int:
@@ -103,6 +121,7 @@ class HttpClient:
         self._monotonic = monotonic
         self._sleep = sleep
         self._last: float | None = None
+        self._turn = threading.Lock()
         self._raw_local = threading.local()
 
     @property
@@ -133,11 +152,27 @@ class HttpClient:
             capture_http(response, self.scrub, self._secrets)
 
     def _wait_turn(self) -> None:
-        if self._last is not None and self._min_interval > 0:
-            remaining = self._min_interval - (self._monotonic() - self._last)
-            if remaining > 0:
-                self._sleep(remaining)
-        self._last = self._monotonic()
+        with self._turn:
+            if self._last is not None and self._min_interval > 0:
+                remaining = self._min_interval - (self._monotonic() - self._last)
+                if remaining > 0:
+                    self._sleep(remaining)
+            self._last = self._monotonic()
+
+    def _send(self, call: Callable[[], httpx.Response]) -> httpx.Response:
+        attempt = 0
+        while True:
+            self._wait_turn()
+            try:
+                response = call()
+            except httpx.HTTPError as error:
+                raise TransientError(f"连接 {self.service} 失败：{type(error).__name__}") from error
+            self._remember(response)
+            wait = _rate_wait(response, attempt)
+            if wait is None:
+                return response
+            _pause(wait)
+            attempt += 1
 
     def get(
         self,
@@ -148,12 +183,7 @@ class HttpClient:
         allow_missing: bool = False,
     ) -> httpx.Response | None:
         """返回成功的响应；allow_missing 时 404/410 返回 None。其余失败抛统一错误。"""
-        self._wait_turn()
-        try:
-            response = self._client.get(path, params=params, headers=headers)
-        except httpx.HTTPError as error:
-            raise TransientError(f"连接 {self.service} 失败：{type(error).__name__}") from error
-        self._remember(response)
+        response = self._send(lambda: self._client.get(path, params=params, headers=headers))
         if allow_missing and response.status_code in _MISSING:
             return None
         self._raise_for_status(response)
@@ -181,12 +211,7 @@ class HttpClient:
     ) -> Any:
         """POST JSON 并解析 JSON 响应。错误分类与 get 相同。"""
         with capture_format("json"):
-            self._wait_turn()
-            try:
-                response = self._client.post(path, json=body, headers=headers)
-            except httpx.HTTPError as error:
-                raise TransientError(f"连接 {self.service} 失败：{type(error).__name__}") from error
-            self._remember(response)
+            response = self._send(lambda: self._client.post(path, json=body, headers=headers))
             self._raise_for_status(response)
             try:
                 return response.json()

@@ -120,11 +120,24 @@ def run_stages(ctx: AppContext, names: Sequence[str]) -> RunReport:
     return RunReport(reports, warnings)
 
 
+_YIELD_TO_SURVEY = frozenset({"triage", "acquire", "parse", "extract", "assess", "score"})
+
+
+def survey_running(ctx: AppContext) -> bool:
+    return ctx.store.jobs.count_by_prefix("survey:").get("pending", 0) > 0
+
+
 def run_pipeline(ctx: AppContext, only: str | None = None) -> RunReport:
     names = (*ON_DEMAND_NAMES, *STAGE_NAMES)
     if only is not None and only not in names:
         raise ConfigError(f"未知阶段：{only}，可选：{', '.join(names)}")
-    return run_stages(ctx, (only,) if only else names)
+    if only is not None:
+        return run_stages(ctx, (only,))
+    if not survey_running(ctx):
+        return run_stages(ctx, names)
+    report = run_stages(ctx, tuple(name for name in names if name not in _YIELD_TO_SURVEY))
+    note = "课题调研进行中，日常的初筛到评分暂缓，调研结束后自动继续"
+    return RunReport(report.stages, (*report.warnings, note))
 
 
 def has_on_demand_work(ctx: AppContext) -> bool:

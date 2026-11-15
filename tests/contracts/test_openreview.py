@@ -20,7 +20,7 @@ TODAY = date(2026, 10, 6)
 def source(router: Router, **options) -> OpenReviewSource:
     return OpenReviewSource(
         "openreview",
-        options,
+        {"min_interval_seconds": 0, **options},
         contact_email="contact@example.org",
         transport=router.transport,
         today=lambda: TODAY,
@@ -74,7 +74,7 @@ def test_published_paper_keeps_authors_and_publication_date():
     router = Router().reply("/notes/search", json_body=body)
     old = OpenReviewSource(
         "openreview",
-        {},
+        {"min_interval_seconds": 0},
         contact_email=None,
         transport=router.transport,
         today=lambda: date(2024, 11, 8),
@@ -89,7 +89,7 @@ def test_structured_authors_use_full_name():
     router = Router().reply("/notes/search", json_body=SEARCH)
     recent = OpenReviewSource(
         "openreview",
-        {},
+        {"min_interval_seconds": 0},
         contact_email=None,
         transport=router.transport,
         today=lambda: date(2026, 11, 5),
@@ -140,3 +140,9 @@ def test_rate_limit_and_schema_errors():
 def test_invalid_options_are_config_errors():
     with pytest.raises(ConfigError):
         source(Router(), page_size=5000)
+
+
+def test_default_interval_stays_under_the_free_rate_limit():
+    """2026-11-15 实测：超过 20 次请求就 429 并要求等 26 秒，1 秒间隔每次都撞上。"""
+    adapter = OpenReviewSource("openreview", {}, contact_email=None)
+    assert adapter._http.min_interval >= 3.0

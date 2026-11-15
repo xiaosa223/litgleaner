@@ -18,12 +18,27 @@ from litgleaner.domain.keyword_filter import filter_keywords
 from litgleaner.domain.survey import SurveyWork
 from litgleaner.ports.store import JobSpec
 
+CHILD_STAGES: tuple[type[Stage], ...] = (
+    TriageStage,
+    AcquireStage,
+    ParseStage,
+    ExtractStage,
+    AssessStage,
+    ScoreStage,
+)
+
+
+def child_prefix(run_id: str, iteration: int | None = None, stage: str | None = None) -> str:
+    scope = (str(part) for part in (run_id, iteration, stage) if part is not None)
+    return f"survey_child:{':'.join(scope)}:"
+
 
 class SurveyChild(Stage):
     name = "survey_child"
 
     def __init__(self, delegate: Stage) -> None:
         self.delegate = delegate
+        self.concurrent = delegate.concurrent
 
     def process(self, ctx: AppContext, payload: Mapping[str, Any]) -> None:
         if self.delegate.name != "triage" and (paper_id := payload.get("paper_id")):
@@ -69,15 +84,8 @@ def run_children(ctx: AppContext, work: SurveyWork) -> None:
         topics={work.topic_id: ctx.topics[work.topic_id]},
         llm=replace(ctx.llm, scope_id=work.scope_id),
     )
-    for stage in (
-        TriageStage(),
-        AcquireStage(),
-        ParseStage(),
-        ExtractStage(),
-        AssessStage(),
-        ScoreStage(),
-    ):
-        prefix = f"survey_child:{work.run_id}:{work.iteration}:{stage.name}:"
+    for stage in (stage_type() for stage_type in CHILD_STAGES):
+        prefix = child_prefix(work.run_id, work.iteration, stage.name)
         specs = {
             prefix + spec.key: JobSpec(
                 prefix + spec.key,
@@ -111,7 +119,7 @@ def run_children(ctx: AppContext, work: SurveyWork) -> None:
 
 
 def failed(ctx: AppContext, work: SurveyWork) -> tuple[str, ...]:
-    prefix = f"survey_child:{work.run_id}:{work.iteration}:"
+    prefix = child_prefix(work.run_id, work.iteration)
     return tuple(
         job.key for job in ctx.store.jobs.list_by_status("dead") if job.key.startswith(prefix)
     )
@@ -119,7 +127,7 @@ def failed(ctx: AppContext, work: SurveyWork) -> tuple[str, ...]:
 
 def cancel_children(ctx: AppContext, run_id: str) -> None:
     """取消的父任务不再执行子任务；结束 pending，保留既有 dead 原因。"""
-    prefix = f"survey_child:{run_id}:"
+    prefix = child_prefix(run_id)
     for job in ctx.store.jobs.list_by_status("pending"):
         if job.key.startswith(prefix):
             ctx.store.jobs.mark_done(job.key, ctx.now_iso())

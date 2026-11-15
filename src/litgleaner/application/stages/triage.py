@@ -39,6 +39,7 @@ def _current_topic(ctx: AppContext, payload: Mapping[str, Any]) -> Topic | None:
 
 class TriageStage(Stage):
     name = "triage"
+    concurrent = True
     # 暂停时跳过的任务没有结果，恢复后可重新计划；已有结果仍由查询排除。
     reopen_when_planned = True
 

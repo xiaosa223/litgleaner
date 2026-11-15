@@ -1,5 +1,7 @@
 """适配器共享层：HTTP 错误分类、限速、增量窗口、查询拼装、记录校验、PDF 安全下载。"""
 
+import itertools
+import threading
 from datetime import date
 
 import httpx
@@ -65,6 +67,80 @@ def test_retry_after_header_sets_defer_time():
     with pytest.raises(RateLimited) as caught:
         http.get_json("/x")
     assert caught.value.retry_after_seconds == 120
+
+
+def _limited_then(status: int, retry_after: str | None, *, times: int = 1) -> Router:
+    calls = {"n": 0}
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] <= times:
+            headers = {"Retry-After": retry_after} if retry_after else None
+            return httpx.Response(429, json={}, headers=headers)
+        return httpx.Response(status, json={"ok": 1})
+
+    return Router().on("/x", handler)
+
+
+def test_short_retry_after_waits_inside_the_request_then_succeeds(
+    instant_rate_limit_waits: list[float],
+):
+    router = _limited_then(200, "7")
+    assert client(router).get_json("/x") == {"ok": 1}
+    assert len(router.requests) == 2
+    assert instant_rate_limit_waits == [7]
+
+
+def test_rate_limit_without_header_backs_off_twice_then_raises(
+    instant_rate_limit_waits: list[float],
+):
+    router = _limited_then(200, None, times=3)
+    with pytest.raises(RateLimited):
+        client(router).get_json("/x")
+    assert len(router.requests) == 3
+    assert instant_rate_limit_waits == [5, 10]
+
+
+def test_long_retry_after_is_left_to_the_scheduler(instant_rate_limit_waits: list[float]):
+    router = _limited_then(200, "45")
+    with pytest.raises(RateLimited) as caught:
+        client(router).get_json("/x")
+    assert caught.value.retry_after_seconds == 45
+    assert len(router.requests) == 1
+    assert instant_rate_limit_waits == []
+
+
+def test_post_json_also_waits_on_short_rate_limit(instant_rate_limit_waits: list[float]):
+    router = _limited_then(200, "3")
+    assert client(router).post_json("/x", {"a": 1}) == {"ok": 1}
+    assert instant_rate_limit_waits == [3]
+
+
+def test_min_interval_is_shared_across_threads():
+    moments: list[float] = []
+    clock = {"now": 0.0}
+    lock = threading.Lock()
+
+    def monotonic() -> float:
+        with lock:
+            return clock["now"]
+
+    def sleep(seconds: float) -> None:
+        with lock:
+            clock["now"] += seconds
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        moments.append(monotonic())
+        return httpx.Response(200, json={})
+
+    http = client(Router().on("/x", handler), min_interval=2.0, monotonic=monotonic, sleep=sleep)
+    threads = [threading.Thread(target=http.get_json, args=("/x",)) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    ordered = sorted(moments)
+    assert all(b - a >= 2.0 for a, b in itertools.pairwise(ordered))
 
 
 def test_not_found_can_be_treated_as_missing():
