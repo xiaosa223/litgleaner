@@ -15,6 +15,7 @@ from litgleaner.domain.paper import SourceRecord
 from litgleaner.domain.query import HistoricalCitations, HistoricalSearch, ReferenceList
 from litgleaner.domain.survey import SurveySettings
 from litgleaner.ports.source import FetchResult
+from litgleaner.ports.store import JobSpec
 from litgleaner.server.app import create_app
 from litgleaner.server.security import LocalSecurity
 from tests.e2e.conftest import Harness
@@ -357,3 +358,31 @@ def test_cli_rejects_stale_latest_plan_and_requires_new_preview(survey_cli, chan
     assert fresh["id"] != plan["id"] and len(source.calls) == 10
     assert _json_output(_cli(survey_cli, "--execute"))["status"] == "pending"
     assert len(source.calls) == 10 and harness.llm_calls() == 0
+
+
+def test_running_status_reports_stage_progress_without_model_calls(survey_ui):
+    harness, _, client, csrf = survey_ui
+    plan = _preview(client, csrf)
+    queued = _confirm(client, csrf, plan["id"]).json()
+    progress = queued["progress"]
+    assert progress["iteration"] == 1 and progress["rounds"] == 1
+    assert progress["candidates"] == 1 and progress["collected"] is False
+    assert [s["name"] for s in progress["stages"]] == [
+        "triage",
+        "acquire",
+        "parse",
+        "extract",
+        "assess",
+        "score",
+    ]
+    assert all(s["done"] == s["pending"] == s["dead"] == 0 for s in progress["stages"])
+    prefix = f"survey_child:{queued['run_id']}:1:"
+    jobs = harness.ctx.store.jobs
+    jobs.enqueue(JobSpec(prefix + "triage:a", "survey_child", {}), "t")
+    jobs.enqueue(JobSpec(prefix + "triage:b", "survey_child", {}), "t")
+    jobs.enqueue(JobSpec(prefix + "parse:a", "survey_child", {}), "t")
+    jobs.mark_done(prefix + "triage:a", "t")
+    stages = client.get(f"{BASE}/runs/{queued['run_id']}").json()["progress"]["stages"]
+    assert stages[0] == {"name": "triage", "done": 1, "pending": 1, "dead": 0}
+    assert stages[2] == {"name": "parse", "done": 0, "pending": 1, "dead": 0}
+    assert harness.llm_calls() == 0

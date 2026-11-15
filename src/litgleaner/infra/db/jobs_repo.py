@@ -156,6 +156,15 @@ class SqlJobRepo:
         rows = self._db.fetch(select(job).where(job.c.status == status).order_by(job.c.key))
         return tuple(_to_job(row) for row in rows)
 
+    def count_by_prefix(self, prefix: str) -> dict[str, int]:
+        """LIKE 会把下划线当通配符，所以按键的范围比较精确匹配前缀。"""
+        rows = self._db.fetch(
+            select(job.c.status, func.count().label("n"))
+            .where(job.c.key >= prefix, job.c.key < prefix + "\U0010ffff")
+            .group_by(job.c.status)
+        )
+        return {str(row.status): int(row.n) for row in rows}
+
     def retry_dead(self, now: str) -> int:
         # 固定更新前的 eligible，父任务本次复活不能反过来使终态 child 变为可重试。
         return len(self._db.fetch(text(_RETRY_DEAD).bindparams(now=now)))

@@ -11,6 +11,7 @@ from litgleaner.application.survey_plan import (
     fingerprint,
     require_topic,
 )
+from litgleaner.application.survey_progress import SurveyProgress, survey_progress
 from litgleaner.application.survey_sources import collect
 from litgleaner.application.topics import sync_topics
 from litgleaner.domain.errors import InvalidRequest, NotFound
@@ -24,6 +25,7 @@ class SurveyStatus:
     status: str
     rounds: tuple[SurveyRound, ...]
     last_error: str | None = None
+    progress: SurveyProgress | None = None
 
 
 def preview(
@@ -124,4 +126,5 @@ def status(ctx: AppContext, topic_id: str, run_id: str) -> SurveyStatus:
         for iteration in range(1, plan.settings.rounds + 1)
         if (item := ctx.store.surveys.round_for(run_id, iteration)) is not None
     )
-    return SurveyStatus(run_id, job.status, rounds, job.last_error)
+    progress = survey_progress(ctx, plan, run_id, rounds) if job.status == "pending" else None
+    return SurveyStatus(run_id, job.status, rounds, job.last_error, progress)
