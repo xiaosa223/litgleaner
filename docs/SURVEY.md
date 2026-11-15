@@ -23,7 +23,7 @@ uv run litgleaner run --stage survey
 | `POST /api/topics/{topic_id}/survey/preview` | 获取来源结果并保存预览 |
 | `GET /api/topics/{topic_id}/survey/plans/{plan_id}` | 读取保存的预览 |
 | `POST /api/topics/{topic_id}/survey`，`{"plan_id":"..."}` | 幂等确认并排队 |
-| `GET /api/topics/{topic_id}/survey/runs/{run_id}` | 任务状态及各轮结果；进行中时附 `progress`：当前第几轮/共几轮、本轮候选数、候选是否已收录，以及初筛到评分六个子阶段各自的完成、排队、失败任务数（只读任务计数，零模型调用） |
+| `GET /api/topics/{topic_id}/survey/runs/{run_id}` | 任务状态及各轮结果；进行中时附 `progress`：当前第几轮/共几轮、本轮候选数、候选是否已收录，以及初筛到评分六个子阶段各自的完成、排队、失败任务数和同时处理的任务数上限 `workers`（并发阶段为 `jobs.concurrency`，其余为 1；只读任务计数和配置，零模型调用，ADR 0016） |
 | `GET /api/topics/{topic_id}/survey/rounds?limit=100` | 最近若干轮事实，按轮号正序返回；上限 1000 |
 | `GET /api/surveys/active` | 有进行中调研的课题及其运行编号（每个课题取最新一条），供首页“课题调研”显示状态；只读任务表（ADR 0015 决定 7） |
 

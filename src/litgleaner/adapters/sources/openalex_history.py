@@ -63,7 +63,7 @@ class OpenAlexHistory:
         }
         if isinstance(query, HistoricalSearch):
             params["search.title_abstract_keywords"] = boolean_query(
-                KeywordSearch(terms=query.terms, exclude=query.exclude)
+                KeywordSearch(terms=query.terms, required=query.required, exclude=query.exclude)
             )
         else:
             seeds = self._seeds(query)

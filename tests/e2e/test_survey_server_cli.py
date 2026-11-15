@@ -382,7 +382,9 @@ def test_running_status_reports_stage_progress_without_model_calls(survey_ui):
     jobs.enqueue(JobSpec(prefix + "triage:b", "survey_child", {}), "t")
     jobs.enqueue(JobSpec(prefix + "parse:a", "survey_child", {}), "t")
     jobs.mark_done(prefix + "triage:a", "t")
+    harness.ctx = replace(harness.ctx, settings=replace(harness.ctx.settings, job_concurrency=3))
     stages = client.get(f"{BASE}/runs/{queued['run_id']}").json()["progress"]["stages"]
-    assert stages[0] == {"name": "triage", "done": 1, "pending": 1, "dead": 0}
-    assert stages[2] == {"name": "parse", "done": 0, "pending": 1, "dead": 0}
+    assert stages[0] == {"name": "triage", "done": 1, "pending": 1, "dead": 0, "workers": 3}
+    assert stages[2] == {"name": "parse", "done": 0, "pending": 1, "dead": 0, "workers": 3}
+    assert stages[5] == {"name": "score", "done": 0, "pending": 0, "dead": 0, "workers": 1}
     assert harness.llm_calls() == 0

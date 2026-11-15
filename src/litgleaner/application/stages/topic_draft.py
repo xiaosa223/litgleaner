@@ -7,6 +7,7 @@ from typing import Any
 from litgleaner.application.context import AppContext
 from litgleaner.application.stages.base import Stage
 from litgleaner.application.topic_draft import STAGE, current_plan_hash, producer_version
+from litgleaner.application.topic_draft_anchors import resolve_anchor_works
 from litgleaner.domain.errors import NotFound, PermanentError
 from litgleaner.domain.language import language_name
 from litgleaner.domain.topic_draft import (
@@ -40,19 +41,21 @@ def _items(properties: Mapping[str, Any], most: int) -> Mapping[str, Any]:
 DRAFT_SCHEMA: Mapping[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["include", "exclude", "glossary"],
+    "required": ["include", "exclude", "glossary", "anchor_works"],
     "properties": {
         "include": {
             **_items(
                 {
                     "term": _text(120),
                     "reason": _text(600),
+                    "anchor": {"type": "boolean"},
                     "synonyms": {"type": "array", "maxItems": MAX_SYNONYMS, "items": _text(120)},
                 },
                 MAX_INCLUDE,
             ),
             "minItems": 1,
         },
+        "anchor_works": _items({"title": _text(500), "reason": _text(600)}, 3),
         "exclude": _items({"term": _text(120), "reason": _text(600)}, MAX_EXCLUDE),
         "glossary": _items(
             {"term": _text(120), "translation": _text(120), "definition": _text(300)},
@@ -108,4 +111,4 @@ class TopicDraftStage(Stage):
             seed_titles=tuple(p["seed_titles"]),
         )
         assert ctx.topic_drafts is not None  # _guard 已检查
-        ctx.topic_drafts.save(draft)
+        ctx.topic_drafts.save(resolve_anchor_works(ctx, draft))

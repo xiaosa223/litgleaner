@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from litgleaner.application.context import AppContext
 from litgleaner.application.survey_plan import require_topic
+from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.errors import InvalidRequest, NotFound
 from litgleaner.domain.glossary import GlossaryTerm
 from litgleaner.domain.hashing import stable_hash
@@ -22,6 +23,15 @@ ABSTRACT_CHARS = 1500
 TITLE_CHARS = 300
 
 
+class AnchorPaper(FrozenModel):
+    doi: str
+    title: str | None
+
+
+class CurrentQuery(TopicQuery):
+    anchor_papers: tuple[AnchorPaper, ...] = ()
+
+
 @dataclass(frozen=True)
 class DraftPreview:
     topic_id: str
@@ -30,7 +40,7 @@ class DraftPreview:
     cached: bool
     seed_titles: tuple[str, ...]
     seeds_missing: tuple[str, ...]  # 种子 DOI 还不在文库里，这次不会发给模型
-    current: TopicQuery
+    current: CurrentQuery
 
 
 @dataclass(frozen=True)
@@ -47,7 +57,7 @@ class DraftView:
     topic_id: str
     draft: TopicDraft | None
     stale: bool  # 草稿依据的背景、内容、目标或阅读语言已经改了
-    current: TopicQuery
+    current: CurrentQuery
     glossary: tuple[GlossaryTerm, ...]
 
 
@@ -65,7 +75,7 @@ def producer_version(ctx: AppContext) -> str | None:
         return None
     return stable_hash(
         {
-            "version": "topic-draft-v1",
+            "version": "topic-draft-v2",
             "model": route.model,
             "prompt": route.prompt.version,
             "provider": route.provider_version,
@@ -115,7 +125,13 @@ def _plan(ctx: AppContext, topic_id: str) -> _Plan:
     cached = saved is not None and saved.plan_hash == plan_hash
     cost = 0.0 if cached else ctx.store.runs.average_llm_cost(STAGE)
     preview = DraftPreview(
-        topic.id, plan_hash, cost, cached, tuple(s["title"] for s in seeds), missing, topic.query
+        topic.id,
+        plan_hash,
+        cost,
+        cached,
+        tuple(s["title"] for s in seeds),
+        missing,
+        _current(ctx, topic, saved),
     )
     return _Plan(preview, basis, producer, inputs)
 
@@ -173,4 +189,16 @@ def view(ctx: AppContext, topic_id: str) -> DraftView:
         or draft.reading_language != ctx.settings.reading_language
     )
     glossary = ctx.glossaries.get(topic.id)
-    return DraftView(topic.id, draft, stale, topic.query, glossary.terms if glossary else ())
+    return DraftView(
+        topic.id, draft, stale, _current(ctx, topic, draft), glossary.terms if glossary else ()
+    )
+
+
+def _current(ctx: AppContext, topic: Topic, draft: TopicDraft | None) -> CurrentQuery:
+    titles = {work.doi: work.title for work in draft.anchor_works} if draft else {}
+    papers = []
+    for doi in topic.seeds.anchor_dois:
+        ids = ctx.store.papers.find_ids_by_aliases((Alias("doi", doi),))
+        paper = ctx.store.papers.get(next(iter(ids))) if len(ids) == 1 else None
+        papers.append(AnchorPaper(doi=doi, title=paper.title if paper else titles.get(doi)))
+    return CurrentQuery(**topic.query.model_dump(), anchor_papers=tuple(papers))

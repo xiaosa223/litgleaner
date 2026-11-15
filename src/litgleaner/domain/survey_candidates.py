@@ -13,8 +13,10 @@ from litgleaner.domain.identity import (
     record_aliases,
     title_key,
 )
+from litgleaner.domain.keyword_filter import filter_keywords, scope_term_count
 from litgleaner.domain.paper import SourceRecord
-from litgleaner.domain.survey import SurveyCandidate, SurveyMode
+from litgleaner.domain.survey import SurveyCandidate, SurveyEdge, SurveyMode
+from litgleaner.domain.topic import TopicQuery
 
 
 def candidate_key(record: SourceRecord) -> str:
@@ -114,3 +116,37 @@ class CandidatePool:
         ordinal = seen.get(key, 0)
         seen[key] = ordinal + 1
         return f"{key}:{ordinal}" if ordinal else key
+
+
+def select_candidates(
+    candidates: tuple[SurveyCandidate, ...],
+    edges: tuple[SurveyEdge, ...],
+    query: TopicQuery,
+    anchor_dois: tuple[str, ...],
+) -> tuple[tuple[SurveyCandidate, ...], int]:
+    anchors = {Alias("doi", doi) for raw in anchor_dois if (doi := normalize_doi(raw))}
+    citing = {
+        alias
+        for edge in edges
+        if anchors.intersection(edge.cited_aliases)
+        for alias in edge.citing_aliases
+    }
+    accepted = []
+    for item in candidates:
+        record = item.record
+        result = filter_keywords(
+            record.title,
+            record.abstract,
+            query,
+            cites_anchor=bool(citing.intersection(record_aliases(record))),
+        )
+        if result.passed:
+            accepted.append(item.model_copy(update={"match": result.match}))
+    accepted.sort(
+        key=lambda item: (
+            -scope_term_count(item.record.title, item.record.abstract, query),
+            -len(item.referenced_by),
+            item.key,
+        )
+    )
+    return tuple(accepted), len(candidates) - len(accepted)

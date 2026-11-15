@@ -1,0 +1,51 @@
+id: topic-2
+name: rflymad数据集
+background: rflymad数据集是无人机故障诊断的开源数据集。
+content: 打算调研一下，有哪些论文在用rflymad进行研究。他们进行研究的方法是什么？重点关注特征提取。
+goals:
+- id: g1
+  text: 找适用于rflymad数据集的特征提取的方法。
+query:
+  include:
+  - RFlyMAD dataset
+  - UAV fault diagnosis
+  - unmanned aerial vehicle
+  - feature extraction
+  - fault diagnosis
+  - time-frequency analysis
+  - deep feature extraction
+  synonyms:
+    RFlyMAD dataset:
+    - RFlyMAD
+    - RFlyMAD data set
+    UAV fault diagnosis:
+    - unmanned aerial vehicle fault diagnosis
+    - drone fault diagnosis
+    - UAV fault detection and diagnosis
+    unmanned aerial vehicle:
+    - UAV
+    - unmanned aircraft
+    - drone
+    feature extraction:
+    - feature engineering
+    - feature representation
+    - feature learning
+    fault diagnosis:
+    - fault identification
+    - fault classification
+    - failure diagnosis
+    time-frequency analysis:
+    - time-frequency domain analysis
+    - time-frequency representation
+    - time-frequency transformation
+    deep feature extraction:
+    - deep feature learning
+    - learned feature extraction
+    - neural feature extraction
+  exclude: []
+journal_sets: []
+seeds:
+  dois: []
+  authors: []
+rubric: default
+public: false

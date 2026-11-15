@@ -24,8 +24,14 @@ _MARKER = re.compile(r"^\s*(\[\[\d+\]\])\s*(.*)$")
 
 _DRAFT: Mapping[str, Any] = {
     "include": [
-        {"term": "demo term", "reason": "演示理由：对应研究内容", "synonyms": ["demo synonym"]}
+        {
+            "term": "demo term",
+            "reason": "演示理由：对应研究内容",
+            "synonyms": ["demo synonym"],
+            "anchor": False,
+        }
     ],
+    "anchor_works": [],
     "exclude": [],
     "glossary": [{"term": "demo term", "translation": "演示术语", "definition": "演示释义"}],
 }

@@ -1,18 +1,19 @@
 // 检索词命中篇数（第 7.2 节）：近一年在来源里能搜到多少篇，帮助判断太宽或太窄。纯函数，可单测。
-import { splitList, type Editor } from "./topicQuery.ts";
+import { splitList } from "./topicQuery.ts";
 
 export interface TermHits { term: string; hits: number | null; error: string | null }
 export interface TermCounts { source: string; since: string; until: string; counts: TermHits[] }
 export interface CountBody { include: { term: string; synonyms: string[] }[]; exclude: string[] }
 
-type Row = Editor["include"][number];
+interface Row { term: string; synonyms: string }
+interface Terms { include: Row[]; exclude: string[] }
 
 const norm = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** 一行检索词连同同义词的指纹；改了任何一个，旧篇数就不再对应 */
 export const rowKey = (row: Row) => [norm(row.term), ...splitList(row.synonyms).map(norm)].join("|");
 
-export function countBody(editor: Editor): CountBody | null {
+export function countBody(editor: Terms): CountBody | null {
   const include = editor.include
     .filter((row) => row.term.trim())
     .map((row) => ({ term: row.term.trim(), synonyms: splitList(row.synonyms) }));
@@ -23,7 +24,7 @@ export function countBody(editor: Editor): CountBody | null {
 const MAX_TERM = 120; // 与服务端一致（server/topic_drafts.py）
 
 /** 有词超过服务端的长度上限：本地拦下，给出能照着改的话 */
-export const tooLong = (editor: Editor) =>
+export const tooLong = (editor: Terms) =>
   [...editor.include.flatMap((row) => [row.term, ...splitList(row.synonyms)]), ...editor.exclude].some((t) => t.trim().length > MAX_TERM);
 
 export const countFor = (counted: Map<string, TermHits>, row: Row) => counted.get(rowKey(row)) ?? null;

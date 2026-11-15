@@ -2,7 +2,8 @@
 
 import pytest
 
-from litgleaner.domain.topic_draft import build_query, draft_from_answer
+from litgleaner.application.stages.topic_draft import DRAFT_SCHEMA
+from litgleaner.domain.topic_draft import TopicDraft, build_query, draft_from_answer
 
 FIELDS = {
     "topic_id": "t", "plan_hash": "p", "profile_hash": "h", "model": "m",
@@ -44,3 +45,26 @@ def test_draft_from_answer_drops_duplicates_and_conflicting_exclusions_with_a_wa
     assert [(t.term, t.synonyms) for t in draft.include] == [("EEG", ("electroencephalography",))]
     assert draft.exclude == () and draft.warnings
     assert draft.glossary[0].forms == ("EEG",)
+
+
+def test_anchor_output_is_preserved_and_legacy_drafts_default_to_no_anchors():
+    data = {
+        "include": [{"term": "EEG", "reason": "r", "synonyms": [], "anchor": True}],
+        "anchor_works": [{"title": "Original EEG", "reason": "original method"}],
+        "exclude": [],
+        "glossary": [],
+    }
+    draft = draft_from_answer(data, **FIELDS)
+    assert draft.include[0].anchor is True
+    assert draft.anchor_works[0].doi is None
+    legacy = TopicDraft.model_validate({**FIELDS, "include": [{"term": "EEG", "reason": "r"}]})
+    assert legacy.include[0].anchor is False and legacy.anchor_works == ()
+
+
+def test_draft_schema_requires_anchor_and_original_titles_without_doi():
+    assert "anchor_works" in DRAFT_SCHEMA["required"]
+    term = DRAFT_SCHEMA["properties"]["include"]["items"]
+    assert term["properties"]["anchor"] == {"type": "boolean"}
+    works = DRAFT_SCHEMA["properties"]["anchor_works"]
+    assert works["maxItems"] == 3
+    assert set(works["items"]["properties"]) == {"title", "reason"}

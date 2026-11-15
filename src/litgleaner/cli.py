@@ -9,7 +9,7 @@ from typing import Annotated
 
 import typer
 
-from litgleaner import cli_library
+from litgleaner import cli_library, cli_shared
 from litgleaner.application.context import AppContext
 from litgleaner.application.delivery_ops import resolve_delivery, unresolved_deliveries
 from litgleaner.application.pipeline import ON_DEMAND_NAMES, STAGE_NAMES, run_pipeline
@@ -60,7 +60,7 @@ for name, group in (
     app.add_typer(group, name=name)
 app.command("stale")(stale_command)
 app.command("reextract")(cli_library.reextract_command)
-
+topic_app.command("draft")(cli_shared.topic_draft_command)
 SinceOption = Annotated[
     datetime | None, typer.Option(formats=["%Y-%m-%d"], help="只处理此日期之后的论文")
 ]
@@ -323,6 +323,7 @@ def topic_survey(
         typer.secho(str(error), fg="red", err=True)
         raise typer.Exit(2) from error
     _echo(result.model_dump_json(indent=2))
+    cli_shared.survey_matches(ctx, result)
     _echo("估算按历史单次费用；后续轮次按候选限额估算。null 表示暂无历史费用。")
     _echo(f"确认执行：topic survey {topic_id} --execute --plan {result.id}")
 

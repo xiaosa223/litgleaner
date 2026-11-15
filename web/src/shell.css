@@ -145,6 +145,13 @@ select.pick { border-color: transparent; background-color: var(--fill); }
 .panel-card { background: var(--surface); border-radius: 12px; box-shadow: var(--ring); padding: 12px 16px; }
 .panel-card h4 { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
 .panel-card ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.cand { margin-top: 10px; }
+.cand-group { border-top: 1px solid var(--line); }
+.cand-group summary { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 13px; cursor: pointer; }
+.cand-group summary .num { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.cand-group ol { margin: 0 0 8px; padding-left: 26px; font-size: 13px; color: var(--muted); max-height: 220px; overflow: auto; }
+.cand-group li { padding: 1px 0; }
+.cand-warn { color: var(--warn); }
 .src-row { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; }
 .route-head { display: flex; align-items: baseline; gap: 10px; margin: 22px 0 8px; }
 .route-head b { font-size: 15px; }
@@ -239,5 +246,11 @@ select.pick { border-color: transparent; background-color: var(--fill); }
 .query-count { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .query-count .hint-line { flex-basis: 100%; }
 .query-fields.two { grid-template-columns: minmax(0, 1fr) auto; }
+.query-fields.must { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto auto; }
+.query-must { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.query-must:has(input:checked) { color: var(--text); font-weight: 600; }
+.query-advice { margin-top: 10px; color: var(--warn); }
+.anchor-paper { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; }
+.anchor-add { margin-top: 8px; }
 .query-fields.glossary { grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 3fr) auto; }
-@media (max-width: 640px) { .query-fields, .query-fields.two, .query-fields.glossary { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .query-fields, .query-fields.two, .query-fields.must, .query-fields.glossary { grid-template-columns: 1fr; } }

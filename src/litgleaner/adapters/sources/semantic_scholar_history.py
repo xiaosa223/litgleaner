@@ -29,7 +29,9 @@ class SemanticScholarHistory:
     def fetch(self, query: HistoricalSearch) -> FetchResult:
         self.http.reset_raw_log()
         params = {
-            "query": self.bulk_query(KeywordSearch(terms=query.terms, exclude=query.exclude)),
+            "query": self.bulk_query(
+                KeywordSearch(terms=query.terms, required=query.required, exclude=query.exclude)
+            ),
             "fields": self.field_names,
             "publicationDateOrYear": f"{query.since.isoformat()}:{query.until.isoformat()}",
             "sort": "citationCount:desc"

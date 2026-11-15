@@ -1,4 +1,4 @@
-export interface StageProgress { name: string; done: number; pending: number; dead: number }
+export interface StageProgress { name: string; done: number; pending: number; dead: number; workers?: number }
 
 export interface SurveyProgress { iteration: number; rounds: number; candidates: number; collected: boolean; stages: StageProgress[] }
 
@@ -37,6 +37,15 @@ export function surveySteps(progress: SurveyProgress): SurveyStep[] {
     const state: StepState = index < active ? "done" : index === active ? "active" : "todo";
     return { key: step.key, label: step.label, hint: step.hint, state, ...counts };
   });
+}
+
+export function searchingSteps(candidates: number | null): SurveyStep[] {
+  return STEPS.map((step, index) => ({
+    key: step.key, label: step.label, hint: step.hint, dead: 0,
+    state: index > 0 ? "todo" : candidates === null ? "active" : "done",
+    done: index === 0 && candidates !== null ? candidates : 0,
+    total: index === 0 && candidates !== null ? candidates : 0,
+  }));
 }
 
 export function surveyDoing(steps: SurveyStep[]): string {

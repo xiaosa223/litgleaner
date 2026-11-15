@@ -3,10 +3,12 @@
 import re
 import unicodedata
 from dataclasses import dataclass
+from typing import Literal
 
+from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.topic import TopicQuery
 
-KEYWORD_FILTER_VERSION = "keyword-filter-v2"
+KEYWORD_FILTER_VERSION = "keyword-filter-v3"
 _ASCII_WORD = re.compile(r"[a-z0-9_]")
 _PLAIN = re.compile(r"[a-z0-9]+(?:[ -][a-z0-9]+)*")
 _STOPWORDS = frozenset({"a", "an", "and", "by", "for", "in", "of", "on", "the", "to", "with"})
@@ -31,10 +33,16 @@ _SUFFIXES = (
 )
 
 
+class KeywordMatch(FrozenModel):
+    kind: Literal["anchor", "cites_anchor", "term"]
+    terms: tuple[str, ...]
+
+
 @dataclass(frozen=True)
 class KeywordFilterResult:
     passed: bool
     reason: str
+    match: KeywordMatch | None = None
 
 
 def _normalize(value: str) -> str:
@@ -85,17 +93,53 @@ def _includes(term: str, texts: tuple[str, str]) -> bool:
     return _matches(term, texts)  # 短缩写、中文和含符号的词（C++）仍按原样精确匹配
 
 
-def filter_keywords(title: str, abstract: str | None, query: TopicQuery) -> KeywordFilterResult:
-    """使用 query.terms 已展开的同义词；排除优先，未配置包含词时交给模型。"""
+def _concept_matches(term: str, query: TopicQuery, texts: tuple[str, str]) -> bool:
+    return any(
+        normalized and _includes(normalized, texts)
+        for raw in (term, *query.synonyms.get(term, ()))
+        if (normalized := _normalize(raw))
+    )
+
+
+def scope_term_count(title: str, abstract: str | None, query: TopicQuery) -> int:
+    texts = (_normalize(title), _normalize(abstract or ""))
+    return sum(
+        _concept_matches(term, query, texts)
+        for term in dict.fromkeys(query.include)
+        if term not in query.anchors
+    )
+
+
+def filter_keywords(
+    title: str, abstract: str | None, query: TopicQuery, *, cites_anchor: bool = False
+) -> KeywordFilterResult:
     texts = (_normalize(title), _normalize(abstract or ""))
     for raw in query.exclude:
         term = _normalize(raw)
         if term and _matches(term, texts):
             return KeywordFilterResult(False, f"命中排除词：{raw.strip()[:200]}")
-    terms = tuple((raw, _normalize(raw)) for raw in query.terms if _normalize(raw))
-    if not terms:
+    if cites_anchor:
+        return KeywordFilterResult(
+            True, "引用锚点论文", KeywordMatch(kind="cites_anchor", terms=())
+        )
+    if query.anchors:
+        missing = tuple(term for term in query.anchors if not _concept_matches(term, query, texts))
+        if missing:
+            return KeywordFilterResult(False, f"标题和摘要未命中锚点词：{'、'.join(missing)}")
+        return KeywordFilterResult(
+            True,
+            "命中全部锚点词",
+            KeywordMatch(kind="anchor", terms=tuple(dict.fromkeys(query.anchors))),
+        )
+    return _filter_terms(query, texts)
+
+
+def _filter_terms(query: TopicQuery, texts: tuple[str, str]) -> KeywordFilterResult:
+    if not any(_normalize(raw) for raw in query.terms):
         return KeywordFilterResult(True, "未配置包含词，交由模型初筛")
-    for raw, term in terms:
-        if _includes(term, texts):
-            return KeywordFilterResult(True, f"命中包含词：{raw.strip()[:200]}")
+    for term in query.include:
+        if _concept_matches(term, query, texts):
+            return KeywordFilterResult(
+                True, f"命中包含词：{term.strip()[:200]}", KeywordMatch(kind="term", terms=(term,))
+            )
     return KeywordFilterResult(False, "标题和摘要未命中包含词或其同义词")

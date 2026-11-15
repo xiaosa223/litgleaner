@@ -4,7 +4,7 @@ import { ApiError, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
 import { takeAutoDraft } from "../topicProfile";
 import { money, jobText } from "../topicView";
-import { draftEditor, editorFrom, queryBody, queryError, reasonFor, type DraftPreview, type DraftStatus, type DraftView, type Editor, type QueryDraft } from "../topicQuery";
+import { addAnchorPaper, anchorAdvice, draftEditor, editorFrom, queryBody, queryError, reasonFor, unresolvedWorks, type DraftPreview, type DraftStatus, type DraftView, type Editor, type QueryDraft } from "../topicQuery";
 import { Modal, useToast } from "../ui";
 import { CountButton, Hits, useTermCounts, type TermCountState } from "./TermCounts";
 import { useAsync } from "../useAsync";
@@ -75,26 +75,67 @@ function ConfirmDraft({ plan, busy, error, onStart, onClose }: {
 
 const Reason = ({ text }: { text: string | null }) => (text ? <div className="why"><span className="badge b-model">模型说明</span> {text}</div> : null);
 
+function AnchorPapers({ editor, draft, onChange }: { editor: Editor; draft: QueryDraft | null; onChange: (e: Editor) => void }) {
+  const [text, setText] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const add = () => {
+    const added = addAnchorPaper(editor, text);
+    setProblem(added.error);
+    if (added.error) return;
+    onChange(added.editor);
+    setText("");
+  };
+  return (
+    <>
+      <h2 className="block-title">锚点论文</h2>
+      <p className="tag">课题围绕某个数据集、方法或某篇论文展开时，把提出它的那篇论文放在这里。引用它的论文都会被取回，即使标题和摘要里没有写它的名字。</p>
+      {editor.anchorPapers.map((paper) => (
+        <div className="query-row" key={paper.doi}>
+          <div className="query-fields two">
+            <div className="anchor-paper"><span>{paper.title ?? paper.doi}</span>{paper.title && <span className="tag">{paper.doi}</span>}</div>
+            <button className="ghost sm" aria-label={`删除锚点论文 ${paper.doi}`} onClick={() => onChange({ ...editor, anchorPapers: editor.anchorPapers.filter((p) => p.doi !== paper.doi) })}>删除</button>
+          </div>
+        </div>
+      ))}
+      {unresolvedWorks(draft).map((work) => (
+        <p key={work.title} className="tag">模型建议《{work.title}》，但在来源里没有查到标题完全一致的论文。确认有这篇论文的话，把它的 DOI 填在下面。</p>
+      ))}
+      <div className="query-fields two anchor-add">
+        <input className="field" aria-label="锚点论文的 DOI" value={text} onChange={(e) => { setText(e.target.value); setProblem(null); }}
+          onKeyDown={(e) => { if (e.key === "Enter") add(); }} placeholder="DOI，例如 10.1177/02783649241305153" />
+        <button className="ghost sm" disabled={!text.trim()} onClick={add}>添加</button>
+      </div>
+      <div className={`hint-line${problem ? " bad" : ""}`} role="alert">{problem}</div>
+    </>
+  );
+}
+
 function TermRows({ editor, draft, counts, onChange }: { editor: Editor; draft: QueryDraft | null; counts: TermCountState; onChange: (e: Editor) => void }) {
   const setInclude = (i: number, field: "term" | "synonyms", value: string) =>
     onChange({ ...editor, include: editor.include.map((row, j) => (j === i ? { ...row, [field]: value } : row)) });
+  const setAnchor = (i: number, anchor: boolean) =>
+    onChange({ ...editor, include: editor.include.map((row, j) => (j === i ? { ...row, anchor } : row)) });
+  const advice = anchorAdvice(editor);
   return (
     <section className="query-block">
       <h2 className="block-title">检索词</h2>
-      <p className="tag">每天按这些词在标题和摘要里检索新论文，调研时也用它们找已有论文。同义词用逗号分隔。</p>
+      <p className="tag">每天按这些词在标题和摘要里检索新论文，调研时也用它们找已有论文。同义词用逗号分隔。标了“必须出现”的词，论文里必须有它（或它的同义词）才会被取回，其余的词只用来把更贴题的排在前面；一个都不标时，任意一个词命中就会取回。</p>
       {editor.include.map((row, i) => (
         <div className="query-row" key={i}>
-          <div className="query-fields">
+          <div className="query-fields must">
             <input className="field" aria-label={`检索词 ${i + 1}`} value={row.term} onChange={(e) => setInclude(i, "term", e.target.value)} placeholder="英文检索词" />
             <input className="field" aria-label={`检索词 ${i + 1} 的同义词`} value={row.synonyms} onChange={(e) => setInclude(i, "synonyms", e.target.value)} placeholder="同义词、缩写（可不填）" />
+            <label className="query-must"><input type="checkbox" checked={row.anchor} onChange={(e) => setAnchor(i, e.target.checked)} />必须出现</label>
             <button className="ghost sm" aria-label={`删除检索词 ${i + 1}`} onClick={() => onChange({ ...editor, include: editor.include.filter((_, j) => j !== i) })}>删除</button>
           </div>
           <Reason text={reasonFor(draft, "include", row.term)} />
           <Hits item={counts.hitsFor(editor, row)} />
         </div>
       ))}
-      <button className="ghost sm" onClick={() => onChange({ ...editor, include: [...editor.include, { term: "", synonyms: "" }] })}>添加检索词</button>
+      <button className="ghost sm" onClick={() => onChange({ ...editor, include: [...editor.include, { term: "", synonyms: "", anchor: false }] })}>添加检索词</button>
       <CountButton state={counts} editor={editor} />
+      {advice && <p className="tag query-advice" role="note">{advice}</p>}
+      <AnchorPapers editor={editor} draft={draft} onChange={onChange} />
       <h2 className="block-title">排除词</h2>
       <p className="tag">标题或摘要含这些词的论文直接跳过，不花初筛费用。拿不准就不要加，漏掉论文比多看几篇更糟。</p>
       {editor.exclude.map((term, i) => (

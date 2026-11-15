@@ -8,8 +8,9 @@ import { useAsync } from "../useAsync";
 import { useRolling } from "../useMotion";
 import { jobText, money, pct, surveyAdvice, surveyEstimate, surveyTotals, type SurveyPreview, type SurveyRound, type SurveyStatus } from "../topicView";
 import { Wait } from "../Wait";
-import { SurveyFlow } from "../SurveyFlow";
+import { SurveyFlow, type SurveyFlowState } from "../SurveyFlow";
 import { allFailed, receiptGroups, receiptNote, uncoveredLines } from "../surveyReceipts";
+import { candidateGroups, rejectedNote, unanchored } from "../surveyCandidates";
 
 const POLL_MS = 5000;
 const runKey = (topicId: string) => `survey-run:${topicId}`;
@@ -22,9 +23,25 @@ const saveRun = (topicId: string, runId: string | null) => {
 function ConfirmSurvey({ plan, busy, error, onStart, onClose }: {
   plan: SurveyPreview; busy: boolean; error: string | null; onStart: () => void; onClose: () => void;
 }) {
+  const groups = candidateGroups(plan.candidates);
+  const rejected = rejectedNote(plan.locally_rejected ?? 0);
   return (
-    <Modal title="确认开始调研" onClose={onClose} width={560}>
+    <Modal title="确认开始调研" onClose={onClose} width={640}>
       {surveyEstimate(plan).map((line) => <p key={line} className="d">{line}</p>)}
+      {groups.length > 0 && (
+        <div className="panel-card cand">
+          <h4>找到的候选论文</h4>
+          <p className="tag">先看一眼是不是你要的。不对的话取消，到“检索词”里改完再来，这一步还没有调用模型。</p>
+          {groups.map((group) => (
+            <details key={group.key} className="cand-group" open={groups.length === 1}>
+              <summary><span>{group.label}</span><span className="num">{group.titles.length} 篇</span></summary>
+              <ol>{group.titles.map((title, i) => <li key={`${i}:${title}`}>{title}</li>)}</ol>
+            </details>
+          ))}
+          {rejected && <p className="tag">{rejected}</p>}
+          {unanchored(plan.candidates) && <p className="tag cand-warn">这个课题没有标“必须出现”的词，任意一个检索词命中的论文都会取回。结果太杂时，到“检索词”里把你限定的对象（数据集、方法、模型）标为必须出现。</p>}
+        </div>
+      )}
       {plan.uncovered.length > 0 && (
         <div className="panel-card" style={{ marginTop: 8 }}>
           <h4>这次没有覆盖到的</h4>
@@ -99,8 +116,8 @@ function Rounds({ rounds }: { rounds: SurveyRound[] }) {
   );
 }
 
-function Summary({ rounds, running, onStart, starting, onRoute }: {
-  rounds: SurveyRound[]; running: boolean; onStart: () => void; starting: boolean; onRoute?: () => void;
+function Summary({ rounds, busy, onStart, onRoute }: {
+  rounds: SurveyRound[]; busy: boolean; onStart: () => void; onRoute?: () => void;
 }) {
   const totals = surveyTotals(rounds);
   const advice = surveyAdvice(rounds);
@@ -120,9 +137,7 @@ function Summary({ rounds, running, onStart, starting, onRoute }: {
         <div className="pcard" style={{ marginTop: 12 }}>
           <div className="pcard-top">
             <div style={{ flex: 1 }}><b>{advice.title}</b><div className="pcard-by">{advice.text}</div></div>
-            <button className="ghost" disabled={running || starting} onClick={onStart} title="执行前会先显示预计篇数和费用">
-              {starting ? <Wait inButton>正在检索来源…</Wait> : "再扩展一轮"}
-            </button>
+            <button className="ghost" disabled={busy} onClick={onStart} title="执行前会先显示预计篇数和费用">再扩展一轮</button>
           </div>
         </div>
       )}
@@ -201,24 +216,24 @@ export function SurveyTab({ topicId, onRoute }: { topicId: string; onRoute?: () 
   if (roundsState.state === "loading") return <div className="view-msg"><Wait>正在读取调研记录…</Wait></div>;
   if (roundsState.state === "error") return <div className="view-msg">{roundsState.message}</div>;
   const rounds = roundsState.data;
+  const flow: SurveyFlowState | null = running ? { kind: "running", run }
+    : phase === "previewing" ? { kind: "searching" }
+    : plan ? { kind: "previewed", candidates: plan.candidates.length }
+    : null;
   return (
     <>
-      {running && (
-        <SurveyFlow run={run} note={`${jobText(run?.status ?? "pending", run?.last_error ?? null)}已完成 ${run?.rounds.length ?? 0} 轮。新论文会陆续出现在“每日推荐”和“阅读路线”里。`} />
-      )}
+      {flow && <SurveyFlow state={flow} />}
       {run && !running && run.status === "dead" && <div className="degraded" role="alert">{jobText(run.status, run.last_error)}</div>}
-      {rounds.length === 0 ? (
+      {rounds.length === 0 ? flow === null && (
         <div className="empty">
           <span className="ico"><Telescope size={20} aria-hidden /></span>
           <h2>还没有调研过这个课题</h2>
           <p>调研会按你写的研究背景和目标，从各个学术来源找这个方向的综述、高被引论文和近两年的论文，再顺着引用扩展。开始前会先告诉你找到多少篇、大概花多少钱，确认后才调用模型。</p>
-          <button className="primary" disabled={running || phase !== "idle"} onClick={() => void preview()}>
-            {phase === "previewing" ? <Wait inButton>正在检索各个来源，可能要一两分钟…</Wait> : "开始调研"}
-          </button>
+          <button className="primary" onClick={() => void preview()}>开始调研</button>
         </div>
       ) : (
         <>
-          <Summary rounds={rounds} running={running} starting={phase === "previewing"} onStart={() => void preview()} onRoute={onRoute} />
+          <Summary rounds={rounds} busy={flow !== null} onStart={() => void preview()} onRoute={onRoute} />
           <Rounds rounds={rounds} />
         </>
       )}

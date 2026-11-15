@@ -67,7 +67,7 @@ def setup(harness: Harness, rounds=2):
 def test_preview_is_persistent_zero_model_and_confirm_executes_two_real_rounds(harness: Harness):
     ctx, source = setup(harness)
     plan = preview(ctx, TOPIC)
-    assert len(plan.candidates) == 3 and plan.triage_calls == 2 and plan.locally_rejected == 1
+    assert len(plan.candidates) == 2 and plan.triage_calls == 2 and plan.locally_rejected == 1
     assert plan.estimated_usd is None and plan.estimated_pipeline_usd is None
     assert ctx.store.stats()["paper"] == harness.llm_calls() == 0
     assert all(isinstance(query, HistoricalSearch) for query in source.queries)
@@ -78,8 +78,8 @@ def test_preview_is_persistent_zero_model_and_confirm_executes_two_real_rounds(h
     result = status(ctx, TOPIC, run.run_id)
     assert result.status == "done" and len(result.rounds) == 2
     first, second = result.rounds
-    assert (first.candidates, first.new_papers, first.passed, first.new_passed) == (3, 3, 2, 2)
-    assert first.coverage == pytest.approx(2 / 3)
+    assert (first.candidates, first.new_papers, first.passed, first.new_passed) == (2, 2, 2, 2)
+    assert first.coverage == 1
     assert (second.candidates, second.new_papers, second.passed, second.new_passed) == (3, 2, 3, 2)
     assert second.coverage == pytest.approx(2 / 3)
     assert first.cost_usd == pytest.approx(0.006)
@@ -87,7 +87,7 @@ def test_preview_is_persistent_zero_model_and_confirm_executes_two_real_rounds(h
     assert first.contributions == {"offline": 2} and second.contributions == {"offline": 3}
     assert len(source.queries) == 5
     assert all(query.dois == (ROOT.doi,) for query in source.queries[3:])
-    assert ctx.store.stats()["paper"] == 5 and ctx.store.stats()["assessment"] == 4
+    assert ctx.store.stats()["paper"] == 4 and ctx.store.stats()["assessment"] == 4
     assert harness.publisher().sent == [] and harness.archive_files() == []
     before = harness.llm_calls()
     assert queue(ctx, TOPIC, plan.id).run_id == run.run_id
@@ -104,8 +104,8 @@ def test_existing_data_is_reused_and_new_means_missing_at_confirm_not_preview(ha
     run = queue(ctx, TOPIC, plan.id)
     assert run_on_demand(ctx).ok
     first = status(ctx, TOPIC, run.run_id).rounds[0]
-    assert first.new_papers == 2 and first.new_passed == 1
-    assert first.coverage == pytest.approx(1 / 3)
+    assert first.new_papers == 1 and first.new_passed == 1
+    assert first.coverage == pytest.approx(1 / 2)
     before = harness.llm_calls()
     rerun = queue(ctx, TOPIC, preview(ctx, TOPIC).id)
     assert run_on_demand(ctx).ok
@@ -241,7 +241,11 @@ def test_daily_pipeline_cannot_steal_waiting_survey_papers_or_existing_jobs(harn
 
 def test_daily_budget_resume_keeps_every_call_in_survey_scope(harness: Harness):
     ctx, _ = setup(harness, rounds=1)
-    ctx = replace(ctx, llm=replace(ctx.llm, daily_budget_usd=0.001))
+    ctx = replace(
+        ctx,
+        llm=replace(ctx.llm, daily_budget_usd=0.001),
+        settings=replace(ctx.settings, job_concurrency=1),
+    )
     run = queue(ctx, TOPIC, preview(ctx, TOPIC).id)
     assert run_pipeline(ctx).budget_stopped
     assert harness.llm_calls() == 1
@@ -300,9 +304,10 @@ def test_preparsed_rejected_paper_does_not_trigger_extraction(harness: Harness):
     AcquireStage().process(ctx, {"paper_id": id_})
     ParseStage().process(ctx, {"paper_id": id_})
     assert ctx.store.papers.get_fulltext(id_).status == "parsed"
-    run = queue(ctx, TOPIC, preview(ctx, TOPIC).id)
-    assert run_on_demand(ctx).ok
-    assert status(ctx, TOPIC, run.run_id).rounds[0].cost_usd == 0
+    plan = preview(ctx, TOPIC)
+    assert not plan.candidates and plan.locally_rejected == 1
+    with pytest.raises(InvalidRequest, match="没有候选论文"):
+        queue(ctx, TOPIC, plan.id)
     assert ctx.store.papers.get_extraction(id_) is None and harness.llm_calls() == 0
 
 

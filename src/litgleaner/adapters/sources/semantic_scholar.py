@@ -1,9 +1,8 @@
 """Semantic Scholar：关键词检索、引用追踪、作者追踪。
 
-- /paper/search/bulk：| 表示或，紧贴括号的 - 排除，引号表示短语；按日期限窗，用 token 翻页。
+- /paper/search/bulk：| 表示或，+ 表示且，紧贴括号的 - 排除；按日期限窗，用 token 翻页。
 - 引用追踪用 /paper/DOI:{doi}/citations，作者追踪先 /author/search 再 /author/{id}/papers，
-  都按 offset/limit 翻页。这两个接口也接受 publicationDateOrYear，服务端先缩小范围，
-  本地再按 publicationDate（缺失时按年份的 1 月 1 日，与服务端一致）过滤一遍。
+  按 offset/limit 翻页、publicationDateOrYear 限窗，本地也按日期过滤，只有年份时按 1 月 1 日。
 - Semantic Scholar 的作者消歧会把同一个人拆成多个档案，所以只有首个候选的姓名与查询完全一致、
   且其他候选里没有同名档案时才采用，否则告警跳过，不猜。
 - 没有 key 时走共享限流池，经常 429，默认请求间隔放大到 3 秒；有 key 时 1 秒。
@@ -287,8 +286,9 @@ class SemanticScholarSource:
 
 
 def bulk_query(query: KeywordSearch) -> str:
-    """("a" | "b") -("c" | "d")。排除符号必须紧贴括号，中间有空格会被当成普通词。"""
-    included = boolean_query(KeywordSearch(terms=query.terms), or_op="|")
+    """组间用 +；排除符号紧贴括号，避免被当成普通词。"""
+    positive = KeywordSearch(terms=query.terms, required=query.required)
+    included = boolean_query(positive, or_op="|", and_op="+")
     if not query.exclude:
         return included
     excluded = boolean_query(KeywordSearch(terms=query.exclude), or_op="|")

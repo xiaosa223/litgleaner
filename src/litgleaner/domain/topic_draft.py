@@ -22,11 +22,18 @@ class DraftTerm(FrozenModel):
     term: Term
     reason: Reason
     synonyms: tuple[Term, ...] = Field(default=(), max_length=MAX_SYNONYMS)
+    anchor: bool = False
 
 
 class DraftExclusion(FrozenModel):
     term: Term
     reason: Reason
+
+
+class AnchorWork(FrozenModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    reason: Reason
+    doi: str | None = None
 
 
 class TopicDraft(FrozenModel):
@@ -39,6 +46,7 @@ class TopicDraft(FrozenModel):
     include: tuple[DraftTerm, ...]
     exclude: tuple[DraftExclusion, ...] = ()
     glossary: tuple[GlossaryTerm, ...] = ()
+    anchor_works: tuple[AnchorWork, ...] = Field(default=(), max_length=3)
     seed_titles: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
 
@@ -67,7 +75,11 @@ def _unique(values: Iterable[str], taken: set[str]) -> list[str]:
     return kept
 
 
-def build_query(include: Sequence[tuple[str, Sequence[str]]], exclude: Sequence[str]) -> TopicQuery:
+def build_query(
+    include: Sequence[tuple[str, Sequence[str]]],
+    exclude: Sequence[str],
+    anchors: Sequence[str] = (),
+) -> TopicQuery:
     """去重（不分大小写）；排除词与检索词重叠时报错，免得一个词同时检索又排除。"""
     taken: set[str] = set()
     terms: list[str] = []
@@ -84,7 +96,13 @@ def build_query(include: Sequence[tuple[str, Sequence[str]]], exclude: Sequence[
         raise ValueError("至少需要一个检索词")
     if any(_key(word) in taken for word in excluded):
         raise ValueError("排除词不能同时是检索词或同义词")
-    return TopicQuery(include=tuple(terms), synonyms=synonyms, exclude=tuple(excluded))
+    selected = {_key(term) for term in anchors}
+    return TopicQuery(
+        include=tuple(terms),
+        synonyms=synonyms,
+        exclude=tuple(excluded),
+        anchors=tuple(term for term in terms if _key(term) in selected),
+    )
 
 
 def draft_from_answer(data: Mapping[str, Any], **fields: Any) -> TopicDraft:
@@ -106,5 +124,6 @@ def draft_from_answer(data: Mapping[str, Any], **fields: Any) -> TopicDraft:
     )
     return TopicDraft(
         include=tuple(include), exclude=tuple(exclude), glossary=glossary,
+        anchor_works=tuple(AnchorWork(**item) for item in data.get("anchor_works", ())),
         warnings=tuple(warnings), **fields,
     )  # fmt: skip

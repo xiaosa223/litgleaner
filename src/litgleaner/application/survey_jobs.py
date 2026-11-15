@@ -4,6 +4,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
+from litgleaner.application.citations import cites_anchor
 from litgleaner.application.context import AppContext
 from litgleaner.application.job_runner import run_stage
 from litgleaner.application.stages.assess import AssessStage
@@ -46,7 +47,12 @@ class SurveyChild(Stage):
             paper = ctx.store.papers.get(paper_id)
             if (
                 paper is None
-                or not filter_keywords(paper.title, paper.abstract, topic.query).passed
+                or not filter_keywords(
+                    paper.title,
+                    paper.abstract,
+                    topic.query,
+                    cites_anchor=cites_anchor(ctx, paper.id, topic),
+                ).passed
             ):
                 return
         self.delegate.process(ctx, payload)
@@ -67,7 +73,12 @@ def _specs(ctx: AppContext, work: SurveyWork, stage: Stage) -> Iterable[JobSpec]
             id_
             for id_ in ids
             if (paper := ctx.store.papers.get(id_)) is not None
-            and filter_keywords(paper.title, paper.abstract, topic.query).passed
+            and filter_keywords(
+                paper.title,
+                paper.abstract,
+                topic.query,
+                cites_anchor=cites_anchor(ctx, id_, topic),
+            ).passed
         )
         for spec in stage.plan(ctx):
             paper_id = spec.payload.get("paper_id")

@@ -8,9 +8,10 @@ from litgleaner.domain.citation import Citation, ReferenceRecord, SourceCitation
 from litgleaner.domain.document import NormalizedDocument
 from litgleaner.domain.errors import InvalidRequest, NotFound
 from litgleaner.domain.hashing import stable_hash
-from litgleaner.domain.identity import Alias, record_aliases
+from litgleaner.domain.identity import Alias, normalize_doi, record_aliases
 from litgleaner.domain.paper import SourceRecord
 from litgleaner.domain.sections import split_sections
+from litgleaner.domain.topic import Topic
 
 
 @dataclass(frozen=True)
@@ -168,3 +169,18 @@ def index_parsed(ctx: AppContext, paper_id: str) -> CitationList:
     with ctx.store.atomic():
         ingest_parsed(ctx, paper_id, document, references, ctx.now_iso())
     return for_paper(ctx, paper_id)
+
+
+def cites_anchor(ctx: AppContext, paper_id: str, topic: Topic) -> bool:
+    anchors = {
+        Alias("doi", normalized)
+        for value in topic.seeds.anchor_dois
+        if (normalized := normalize_doi(value))
+    }
+    if not anchors:
+        return False
+    anchor_ids = ctx.store.papers.find_ids_by_aliases(tuple(anchors))
+    return any(
+        bool(anchors.intersection(item.cited_aliases)) or item.cited_paper_id in anchor_ids
+        for item in ctx.store.citations.outgoing(paper_id)
+    )

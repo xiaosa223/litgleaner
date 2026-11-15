@@ -47,7 +47,9 @@ def preview(
     plan_id = plan_id or str(ULID())
     owner = {"plan_id": plan_id, "internal": internal, "run_id": run_id, "iteration": iteration}
     result = collect(ctx, topic, settings, dois=seeds, historical=historical, capture_owner=owner)
-    planned = counts(ctx, topic, tuple(item.record for item in result.candidates))
+    planned = counts(
+        ctx, topic, tuple(item.record for item in result.candidates), edges=result.edges
+    )
     initial, pipeline = estimates(ctx, settings, planned)
     plan = SurveyPreview(
         id=plan_id,
@@ -65,7 +67,7 @@ def preview(
         fulltext_candidates=planned.fulltext_candidates,
         extract_calls=planned.extract_calls,
         assess_calls=planned.assess_calls,
-        locally_rejected=planned.locally_rejected,
+        locally_rejected=result.locally_rejected + planned.locally_rejected,
         known_papers=planned.known_papers,
         estimated_usd=initial,
         estimated_pipeline_usd=pipeline,

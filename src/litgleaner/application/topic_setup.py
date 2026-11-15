@@ -2,13 +2,14 @@
 
 import re
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import count
 
 from pydantic import ValidationError
 
 from litgleaner.application.context import AppContext
 from litgleaner.domain.errors import ConfigError, InvalidRequest
+from litgleaner.domain.glossary import Glossary
 from litgleaner.domain.topic import Topic, TopicGoal
 from litgleaner.ports.topic_settings import GoalText, TopicFields, TopicProfile
 
@@ -118,4 +119,12 @@ def topic_summaries(ctx: AppContext) -> tuple[TopicSummary, ...]:
     return tuple(
         TopicSummary(t.id, t.name, t.goals, states.get(t.id, NEW), len(t.query.terms))
         for t in ctx.topics.values()
+    )
+
+
+def with_confirmed_query(ctx: AppContext, topic: Topic, glossary: Glossary) -> AppContext:
+    return replace(
+        ctx,
+        topics={**ctx.topics, topic.id: topic},
+        glossaries={**ctx.glossaries, topic.id: glossary},
     )

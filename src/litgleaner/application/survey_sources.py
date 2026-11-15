@@ -23,7 +23,7 @@ from litgleaner.domain.survey import (
     SurveySettings,
     SurveySource,
 )
-from litgleaner.domain.survey_candidates import CandidatePool
+from litgleaner.domain.survey_candidates import CandidatePool, select_candidates
 from litgleaner.domain.topic import Topic
 from litgleaner.ports.source import FetchResult, Source
 from litgleaner.ports.source_capture import CaptureScope
@@ -35,6 +35,7 @@ class SurveyCollected:
     edges: tuple[SurveyEdge, ...]
     sources: tuple[SurveySource, ...]
     uncovered: tuple[str, ...]
+    locally_rejected: int = 0
 
 
 def _history(
@@ -44,7 +45,8 @@ def _history(
         yield (
             category,
             HistoricalSearch(
-                terms=topic.query.terms,
+                terms=() if topic.query.anchors else topic.query.terms,
+                required=topic.query.required,
                 exclude=topic.query.exclude,
                 since=max(settings.since, recent_since(today))
                 if category == "recent"
@@ -148,7 +150,9 @@ def _capture(
     if report.error:
         return report, ()
     limit = (
-        settings.category_limit if isinstance(query, HistoricalSearch) else settings.expansion_limit
+        query.limit
+        if isinstance(query, (HistoricalSearch, HistoricalCitations))
+        else settings.expansion_limit
     )
     try:
         if isinstance(query, ReferenceList):
@@ -176,12 +180,20 @@ def _report(
 ) -> SurveySource:
     mode, query = task
     limit = (
-        settings.category_limit if isinstance(query, HistoricalSearch) else settings.expansion_limit
+        query.limit
+        if isinstance(query, (HistoricalSearch, HistoricalCitations))
+        else settings.expansion_limit
     )
     fetched = len(result.references) if isinstance(query, ReferenceList) else len(result.records)
     warnings = result.warnings
     if fetched > limit:
-        boundary = "category_limit" if isinstance(query, HistoricalSearch) else "expansion_limit"
+        boundary = (
+            "category_limit"
+            if isinstance(query, HistoricalSearch)
+            else "candidate_limit"
+            if limit == settings.candidate_limit
+            else "expansion_limit"
+        )
         warnings += (f"达到调研 {boundary}={limit} 原始条目上限，已截断",)
     error, raw_key = None, None
     try:
@@ -216,6 +228,14 @@ def _tasks(
 ) -> Iterable[tuple[SurveyMode, Query]]:
     if historical and any(term.strip() for term in topic.query.terms):
         yield from _history(topic, settings, today)
+    if historical:
+        for doi in _seeds(topic.seeds.anchor_dois, settings, []):
+            yield (
+                "citations",
+                HistoricalCitations(
+                    dois=(doi,), since=settings.since, until=today, limit=settings.candidate_limit
+                ),
+            )
     for doi in seeds:
         yield "references", ReferenceList(dois=(doi,))
         yield (
@@ -274,7 +294,16 @@ def collect(
     if settings.since > today:
         raise InvalidRequest("调研开始日期不能晚于今天")
     uncovered: list[str] = []
-    seeds = _seeds(dois, settings, uncovered)
+    anchors = (
+        {doi for raw in topic.seeds.anchor_dois if (doi := normalize_doi(raw))}
+        if historical
+        else set()
+    )
+    seeds = _seeds(
+        tuple(raw for raw in dois if normalize_doi(raw) not in anchors), settings, uncovered
+    )
+    if historical:
+        _seeds(topic.seeds.anchor_dois, settings, uncovered)
     tasks = tuple(_tasks(topic, settings, today, seeds, historical))
     group = _capture_scopes(
         ctx,
@@ -290,14 +319,16 @@ def collect(
     )
     if historical and not any(term.strip() for term in topic.query.terms):
         uncovered.append("未配置非空关键词，未进行历史检索")
-    return _collect_tasks(ctx, settings, tasks, group, uncovered)
+    return _collect_tasks(ctx, topic, settings, tasks, group, uncovered=uncovered)
 
 
 def _collect_tasks(
     ctx: AppContext,
+    topic: Topic,
     settings: SurveySettings,
     tasks: tuple[tuple[SurveyMode, Query], ...],
     group: Mapping[tuple[SurveyMode, str, str], CaptureScope],
+    *,
     uncovered: list[str],
 ) -> SurveyCollected:
     pool = CandidatePool()
@@ -324,7 +355,9 @@ def _collect_tasks(
                 uncovered.append(f"{name}/{mode} 查询失败：{report.error}")
             if report.truncated:
                 uncovered.append(f"{name}/{mode} 达到来源或调研上限，未覆盖剩余结果")
-    candidates = pool.candidates()
+    candidates, rejected = select_candidates(
+        pool.candidates(), tuple(edges), topic.query, topic.seeds.anchor_dois
+    )
     if len(candidates) > settings.candidate_limit:
         uncovered.append(f"最终候选达到 candidate_limit={settings.candidate_limit}，其余未纳入本轮")
     return SurveyCollected(
@@ -332,4 +365,5 @@ def _collect_tasks(
         tuple(edges),
         tuple(reports),
         tuple(dict.fromkeys(uncovered)),
+        rejected,
     )

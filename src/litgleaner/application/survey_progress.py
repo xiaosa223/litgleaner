@@ -1,8 +1,9 @@
-"""进行中调研的阶段进度：只读任务计数，不调用模型、不联网。"""
+"""进行中调研的阶段进度：只读任务计数和并发配置，不调用模型、不联网。"""
 
 from dataclasses import dataclass
 
 from litgleaner.application.context import AppContext
+from litgleaner.application.stages.base import Stage
 from litgleaner.application.survey_jobs import CHILD_STAGES, child_prefix
 from litgleaner.domain.survey import SurveyPreview, SurveyRound
 
@@ -13,6 +14,7 @@ class StageProgress:
     done: int
     pending: int
     dead: int
+    workers: int
 
 
 @dataclass(frozen=True)
@@ -24,10 +26,16 @@ class SurveyProgress:
     stages: tuple[StageProgress, ...]
 
 
-def _stage_progress(ctx: AppContext, run_id: str, iteration: int, name: str) -> StageProgress:
-    counts = ctx.store.jobs.count_by_prefix(child_prefix(run_id, iteration, name))
+def _stage_progress(
+    ctx: AppContext, run_id: str, iteration: int, stage: type[Stage]
+) -> StageProgress:
+    counts = ctx.store.jobs.count_by_prefix(child_prefix(run_id, iteration, stage.name))
     return StageProgress(
-        name, counts.get("done", 0), counts.get("pending", 0), counts.get("dead", 0)
+        stage.name,
+        counts.get("done", 0),
+        counts.get("pending", 0),
+        counts.get("dead", 0),
+        ctx.settings.job_concurrency if stage.concurrent else 1,
     )
 
 
@@ -44,5 +52,5 @@ def survey_progress(
         rounds=total,
         candidates=len(work.paper_ids) if work is not None else initial_candidates,
         collected=work is not None,
-        stages=tuple(_stage_progress(ctx, run_id, iteration, stage.name) for stage in CHILD_STAGES),
+        stages=tuple(_stage_progress(ctx, run_id, iteration, stage) for stage in CHILD_STAGES),
     )

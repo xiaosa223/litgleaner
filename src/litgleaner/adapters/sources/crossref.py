@@ -124,7 +124,12 @@ class CrossrefSource:
 
     def _keywords(self, query: KeywordSearch, window: Window, builder: RecordBuilder) -> None:
         params = self._params([], window, self._options.rows_per_term)
-        for term in query.terms:
+        terms = (
+            tuple(term for group in query.required for term in group)
+            if query.required
+            else query.terms
+        )
+        for term in terms:
             items, _ = self._page({**params, "query.bibliographic": term})
             for item in items:
                 title = _first(item.get("title"))

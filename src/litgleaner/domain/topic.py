@@ -1,7 +1,7 @@
 """研究主题：定义在配置文件，是否启用记录在数据库。"""
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Self
 
 from pydantic import Field, field_validator, model_validator
 
@@ -13,6 +13,20 @@ class TopicQuery(FrozenModel):
     include: tuple[str, ...] = ()
     synonyms: Mapping[str, tuple[str, ...]] = Field(default_factory=dict)
     exclude: tuple[str, ...] = ()
+    anchors: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _anchors_included(self) -> Self:
+        if missing := set(self.anchors) - set(self.include):
+            raise ValueError(f"锚点词必须属于 include：{sorted(missing)}")
+        return self
+
+    @property
+    def required(self) -> tuple[tuple[str, ...], ...]:
+        return tuple(
+            tuple(dict.fromkeys((term, *self.synonyms.get(term, ()))))
+            for term in dict.fromkeys(self.anchors)
+        )
 
     @property
     def terms(self) -> tuple[str, ...]:
@@ -24,6 +38,7 @@ class TopicQuery(FrozenModel):
 
 class TopicSeeds(FrozenModel):
     dois: tuple[str, ...] = ()
+    anchor_dois: tuple[str, ...] = ()
     authors: tuple[str, ...] = ()
 
 
@@ -74,13 +89,16 @@ class Topic(FrozenModel):
     @property
     def topic_hash(self) -> str:
         """只覆盖影响判断的字段。改名字或公开设置不会让初筛结果失效。"""
-        return stable_hash(
-            {
-                "background": self.background,
-                "content": self.content,
-                "goals": [goal.model_dump() for goal in self.goals],
-                "include": self.query.include,
-                "synonyms": dict(self.query.synonyms),
-                "exclude": self.query.exclude,
-            }
-        )
+        data = {
+            "background": self.background,
+            "content": self.content,
+            "goals": [goal.model_dump() for goal in self.goals],
+            "include": self.query.include,
+            "synonyms": dict(self.query.synonyms),
+            "exclude": self.query.exclude,
+        }
+        if self.query.anchors:
+            data["anchors"] = self.query.anchors
+        if self.seeds.anchor_dois:
+            data["anchor_dois"] = self.seeds.anchor_dois
+        return stable_hash(data)

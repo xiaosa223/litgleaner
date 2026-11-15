@@ -69,7 +69,7 @@ def context(**sources):
 
 def reference(seed, doi, position=0, **changes):
     return ReferenceRecord(
-        seed, position, f"Raw reference {position}", "Target", (Alias("doi", doi),), **changes
+        seed, position, f"Raw reference {position}", "Graph target", (Alias("doi", doi),), **changes
     )
 
 
@@ -78,7 +78,9 @@ def result(records=(), references=(), **changes):
 
 
 def test_history_queries_use_settings_dates_categories_terms_and_limit():
-    source = FakeSource(lambda q: result([record(q.category)]), capabilities=(HistoricalSearch,))
+    source = FakeSource(
+        lambda q: result([record(f"Graph {q.category}")]), capabilities=(HistoricalSearch,)
+    )
     ctx = context(history=source)
     found = collect(ctx, topic(), SurveySettings(since=date(1999, 1, 1), category_limit=7), dois=())
     assert len(source.calls) == 3 and len(found.candidates) == 3
@@ -99,8 +101,8 @@ def test_history_queries_use_settings_dates_categories_terms_and_limit():
 
 
 def test_second_round_only_expands_explicit_dois_and_keeps_direction():
-    citing = record("Citing paper", "10.1000/citing")
-    target = record("Target paper", "10.1000/target")
+    citing = record("Graph citing paper", "10.1000/citing")
+    target = record("Graph target paper", "10.1000/target")
 
     def fetch(query):
         if isinstance(query, ReferenceList):
@@ -145,13 +147,14 @@ def test_second_round_only_expands_explicit_dois_and_keeps_direction():
 
 
 def test_dedup_preserves_source_mode_and_distinct_referencing_seeds_before_final_cap():
-    target = record("Target", "https://doi.org/10.1000/shared", arxiv_id="2601.00001v2")
+    target = record("Graph target", "https://doi.org/10.1000/shared", arxiv_id="2601.00001v2")
 
     def fetch(query):
         if isinstance(query, HistoricalSearch):
-            return result([record("Z unrelated", "10.1000/other"), target])
+            return result([record("Z graph alternative", "10.1000/other"), target])
         return result(
-            [record("Target", arxiv_id="2601.00001")], [reference(query.dois[0], "10.1000/shared")]
+            [record("Graph target", arxiv_id="2601.00001")],
+            [reference(query.dois[0], "10.1000/shared")],
         )
 
     source = FakeSource(fetch, (HistoricalSearch, ReferenceList))
@@ -177,7 +180,10 @@ def test_failures_are_isolated_by_query_and_only_error_type_is_exposed():
         if query.category == "highly_cited":
             raise RuntimeError("unexpected private error")
         return result(
-            [record("Recent")], warnings=("Actual warning",), truncated=True, raw=b"raw response"
+            [record("Graph recent")],
+            warnings=("Actual warning",),
+            truncated=True,
+            raw=b"raw response",
         )
 
     ctx = context(test=FakeSource(fetch, (HistoricalSearch,)))
@@ -202,7 +208,10 @@ def test_unavailable_capabilities_and_empty_keywords_are_reported_without_fake_w
 
 def test_per_query_caps_do_not_allow_tail_records_or_cross_parent_edges():
     seed = "10.1000/seed"
-    selected, tail = record("Selected", "10.1000/selected"), record("Tail", "10.1000/tail")
+    selected, tail = (
+        record("Graph selected", "10.1000/selected"),
+        record("Graph tail", "10.1000/tail"),
+    )
 
     def fetch(query):
         if isinstance(query, ReferenceList):
@@ -219,7 +228,7 @@ def test_per_query_caps_do_not_allow_tail_records_or_cross_parent_edges():
         dois=(seed,),
         historical=False,
     )
-    assert {c.record.title for c in found.candidates} == {"Selected"}
+    assert {c.record.title for c in found.candidates} == {"Graph selected"}
     assert all(s.truncated for s in found.sources)
     assert all("expansion_limit" in " ".join(s.warnings) for s in found.sources)
     assert len(found.edges) == 2 and all(
@@ -257,7 +266,7 @@ def test_future_start_rejected_before_any_source_call_and_seed_limit_is_reported
 
 
 def test_identifierless_reference_title_can_supply_candidate_without_inventing_alias():
-    target = record("A title without identifiers")
+    target = record("A graph title without identifiers")
     source = FakeSource(
         lambda q: result(
             [target],
@@ -338,11 +347,11 @@ def test_raw_archive_failure_is_isolated_from_other_sources_and_has_no_private_d
     broken = FakeSource(
         lambda q: result([record("Unarchived")], raw=b"broken"), (HistoricalSearch,)
     )
-    working = FakeSource(lambda q: result([record("Available")]), (HistoricalSearch,))
+    working = FakeSource(lambda q: result([record("Graph available")]), (HistoricalSearch,))
     ctx = context(a=broken, b=working)
     ctx.blobs.put.side_effect = OSError("private path must not escape")
     found = collect(ctx, topic(), SurveySettings(), dois=())
-    assert {c.record.title for c in found.candidates} == {"Available"}
+    assert {c.record.title for c in found.candidates} == {"Graph available"}
     assert [s.error for s in found.sources] == ["OSError", None] * 3
     assert "private path" not in repr(found)
 

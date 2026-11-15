@@ -5,6 +5,8 @@ from dataclasses import replace
 import pytest
 from sqlalchemy import select
 
+from litgleaner.application.citations import cites_anchor
+from litgleaner.application.stages import triage as triage_stage
 from litgleaner.application.stages.triage import TriageStage
 from litgleaner.application.topics import (
     activate_topic,
@@ -13,6 +15,8 @@ from litgleaner.application.topics import (
     sync_topics,
     triage_job,
 )
+from litgleaner.domain.citation import Citation
+from litgleaner.domain.identity import Alias
 from litgleaner.domain.keyword_filter import KEYWORD_FILTER_VERSION
 from litgleaner.infra.db.schema import triage
 from litgleaner.ports.store import JobSpec
@@ -185,3 +189,48 @@ def test_legacy_payload_cannot_borrow_new_hash_job_authorization(harness: Harnes
     assert harness.llm_calls() == 0 and not _rows(harness)
     TriageStage().process(harness.ctx, current.payload)
     assert harness.llm_calls("triage") == 1 and len(_rows(harness)) == 1
+
+
+def test_v3_keeps_existing_model_triage_current_without_new_calls(harness: Harness, monkeypatch):
+    monkeypatch.setattr(triage_stage, "KEYWORD_FILTER_VERSION", "keyword-filter-v2")
+    spec = _prepare(harness, abstract="alpha research")
+    assert harness.run("triage").ok
+    assert _rows(harness)[0].model == "cheap"
+    monkeypatch.setattr(triage_stage, "KEYWORD_FILTER_VERSION", KEYWORD_FILTER_VERSION)
+    assert KEYWORD_FILTER_VERSION == "keyword-filter-v3"
+    assert tuple(TriageStage().plan(harness.ctx)) == ()
+    TriageStage().process(harness.ctx, spec.payload)
+    assert harness.llm_calls("triage") == 1
+    assert backfill_topic(harness.ctx, "alpha-topic", None, True).papers == 0
+
+
+def test_anchor_citation_fact_passes_unrelated_title_before_triage(harness: Harness):
+    harness.edit_yaml(
+        "topics/alpha-topic.yaml",
+        lambda d: d.update(
+            seeds={"anchor_dois": ["10.1234/dataset"]},
+            query={"include": ["alpha"], "anchors": ["alpha"]},
+        ),
+    )
+    harness.rebuild()
+    spec = _prepare(harness, abstract="Research unrelated to named dataset")
+    paper_id = spec.payload["paper_id"]
+    harness.ctx.store.citations.add(
+        Citation(
+            paper_id,
+            "source:dataset",
+            "Dataset",
+            "fixture",
+            0,
+            None,
+            None,
+            (Alias("doi", "10.1234/dataset"),),
+            (),
+            (),
+            None,
+            harness.ctx.now_iso(),
+        )
+    )
+    assert cites_anchor(harness.ctx, paper_id, harness.ctx.topics["alpha-topic"])
+    assert harness.run("triage").ok
+    assert harness.llm_calls("triage") == 1 and _rows(harness)[0].model == "cheap"

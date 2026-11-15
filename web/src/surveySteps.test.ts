@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { surveySteps, type SurveyProgress } from "./surveySteps.ts";
+import { searchingSteps, surveySteps, type SurveyProgress } from "./surveySteps.ts";
 
 const NAMES = ["triage", "acquire", "parse", "extract", "assess", "score"];
 const progress = (counts: [number, number, number][], collected = true): SurveyProgress => ({
@@ -31,4 +31,10 @@ test("六个阶段都结束后进入汇总，失败数保留", () => {
   const steps = surveySteps(progress([[100, 0, 0], [20, 0, 2], [20, 0, 0], [20, 0, 0], [20, 0, 0], [20, 0, 0]]));
   assert.equal(steps[7].state, "active");
   assert.equal(steps[2].dead, 2);
+});
+
+test("预览检索中只有检索来源在进行；检索完成后显示候选数", () => {
+  assert.deepEqual(searchingSteps(null).map((s) => s.state), ["active", "todo", "todo", "todo", "todo", "todo", "todo", "todo"]);
+  const found = searchingSteps(37);
+  assert.deepEqual([found[0].state, found[0].total, found[1].state], ["done", 37, "todo"]);
 });

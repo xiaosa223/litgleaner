@@ -15,11 +15,14 @@ def boolean_query(
     *,
     phrase: Callable[[str], str] = _quoted,
     or_op: str = "OR",
+    and_op: str = "AND",
     not_op: str = "NOT",
 ) -> str:
-    """("a" OR "b") NOT ("c")。phrase 决定每个词的写法，例如 all:"a"、"a"[tiab]。"""
-    included = f" {or_op} ".join(phrase(term) for term in query.terms)
-    text = f"({included})"
+    """组内任一、组间全部；phrase 决定每个词的字段和引用写法。"""
+    groups = ((query.terms,) if query.terms else ()) + query.required
+    text = f" {and_op} ".join(
+        "(" + f" {or_op} ".join(phrase(term) for term in group) + ")" for group in groups
+    )
     if query.exclude:
         excluded = f" {or_op} ".join(phrase(term) for term in query.exclude)
         text += f" {not_op} ({excluded})"
@@ -31,8 +34,9 @@ def _fold(text: str) -> str:
 
 
 def matches_terms(query: KeywordSearch, title: str, abstract: str | None) -> bool:
-    """至少命中一个关键词、且不含排除词。用于只按相关度排序、不支持布尔检索的 API。"""
+    """按全部必需组和排除词过滤不支持布尔检索的 API 结果。"""
     haystack = _fold(f"{title} {abstract or ''}")
     if any(_fold(term) in haystack for term in query.exclude):
         return False
-    return any(_fold(term) in haystack for term in query.terms)
+    groups = ((query.terms,) if query.terms else ()) + query.required
+    return all(any(_fold(term) in haystack for term in group) for group in groups)

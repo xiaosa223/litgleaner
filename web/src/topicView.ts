@@ -1,6 +1,7 @@
 // 课题页：调研轮次、调研前的费用说明、阅读路线、课题地图（第 7.5 节）。
 // 只做数据到界面文字的转换，纯函数，可单测。接口说明见 docs/SURVEY.md、READING-ROUTE.md、TOPIC-MAP.md。
 
+import type { SurveyCandidate } from "./surveyCandidates";
 import type { SurveyProgress } from "./surveySteps";
 
 /** GET /api/topics 的一项：所有课题，包括还没启用的。 */
@@ -24,7 +25,7 @@ export interface SurveyRound {
 }
 
 export interface SurveyPreview {
-  id: string; candidates: unknown[]; known_papers: number; triage_calls: number; fulltext_candidates: number;
+  id: string; candidates: SurveyCandidate[]; locally_rejected?: number; known_papers: number; triage_calls: number; fulltext_candidates: number;
   extract_calls: number; assess_calls: number; uncovered: string[]; sources: SurveySource[];
   estimated_usd: number | null; estimated_pipeline_usd: number | null; settings: { rounds: number };
 }

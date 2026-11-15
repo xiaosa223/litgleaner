@@ -47,7 +47,11 @@ class TopicSettings(Protocol):
         ...
 
     def apply_query(
-        self, topic_id: str, query: TopicQuery, glossary: tuple[GlossaryTerm, ...]
+        self,
+        topic_id: str,
+        query: TopicQuery,
+        glossary: tuple[GlossaryTerm, ...],
+        anchor_dois: tuple[str, ...] = (),
     ) -> Topic:
         """把研究者确认的检索式和术语表写入文件；从未启用过的课题随之启用，暂停的保持暂停。
 

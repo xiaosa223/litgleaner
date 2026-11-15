@@ -20,7 +20,7 @@ def count_works(http: HttpClient, query: TermCount, params: Mapping[str, str]) -
         {
             **params,
             "search.title_abstract_keywords": boolean_query(
-                KeywordSearch(terms=query.terms, exclude=query.exclude)
+                KeywordSearch(terms=query.terms, required=query.required, exclude=query.exclude)
             ),
             "filter": (
                 f"from_publication_date:{query.since.isoformat()},"

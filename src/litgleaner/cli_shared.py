@@ -1,10 +1,13 @@
 """命令行共用的参数、错误显示、加载和运行锁。"""
 
 import errno
+import json
 import os
 import sys
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
 from functools import wraps
 from pathlib import Path
 from typing import Annotated, BinaryIO
@@ -12,9 +15,11 @@ from typing import Annotated, BinaryIO
 import typer
 
 from litgleaner.adapters.secrets import SystemSecretStore
+from litgleaner.application import topic_draft
 from litgleaner.application.context import AppContext
 from litgleaner.bootstrap import CONTACT_EMAIL, build_context
 from litgleaner.domain.errors import ConfigError
+from litgleaner.domain.survey import SurveyPreview
 from litgleaner.infra.config import LoadedConfig, load_config
 from litgleaner.infra.db.migrate import is_up_to_date
 
@@ -151,3 +156,46 @@ def missing_credentials(config: LoadedConfig) -> list[str]:
 def fake_adapters(config: LoadedConfig) -> list[str]:
     fakes = sorted({name for name, _ in enabled_adapters(config) if name.startswith(_FAKE_PREFIX)})
     return [f"正在使用演示用的假适配器：{', '.join(fakes)}，结果不是真实数据"] if fakes else []
+
+
+def anchor_summary(ctx: AppContext, topic_id: str) -> None:
+    topic = ctx.topics[topic_id]
+    echo(f"锚点词：{'、'.join(topic.query.anchors) or '无'}")
+    echo(f"锚点论文：{'、'.join(topic.seeds.anchor_dois) or '无'}")
+
+
+def survey_matches(ctx: AppContext, result: SurveyPreview) -> None:
+    anchor_summary(ctx, result.topic_id)
+    counts = Counter(item.match.kind for item in result.candidates if item.match is not None)
+    echo(
+        f"候选命中方式：锚点词 {counts['anchor']}，"
+        f"引用锚点论文 {counts['cites_anchor']}，包含词 {counts['term']}"
+    )
+
+
+@friendly
+def topic_draft_command(
+    topic_id: str,
+    execute: Annotated[bool, typer.Option("--execute", help="确认起草计划")] = False,
+    plan: Annotated[str | None, typer.Option("--plan", help="已预览的计划指纹")] = None,
+    config: ConfigOption = DEFAULT_CONFIG,
+) -> None:
+    """预览起草费用，确认后排队生成检索式草稿。"""
+    ctx = context_or_exit(config)
+    if execute:
+        if plan is None:
+            raise typer.BadParameter("--execute 需要 --plan")
+        with run_lock(load_or_exit(config)):
+            result = topic_draft.queue(ctx, topic_id, plan)
+        echo(json.dumps(asdict(result), ensure_ascii=False, default=lambda v: v.model_dump()))
+        return
+    if plan is not None:
+        raise typer.BadParameter("--plan 需与 --execute 一起使用")
+    preview = topic_draft.preview(ctx, topic_id)
+    echo(json.dumps(asdict(preview), ensure_ascii=False, default=lambda v: v.model_dump()))
+    anchor_summary(ctx, topic_id)
+    saved = topic_draft.view(ctx, topic_id).draft
+    if saved is not None:
+        echo(f"草稿锚点词：{'、'.join(item.term for item in saved.include if item.anchor) or '无'}")
+        echo(f"草稿锚点论文：{'、'.join(item.title for item in saved.anchor_works) or '无'}")
+    echo(f"确认起草：topic draft {topic_id} --execute --plan {preview.plan_hash}")

@@ -3,6 +3,7 @@
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from litgleaner.application.citations import cites_anchor
 from litgleaner.application.context import AppContext
 from litgleaner.application.documents import paper_header
 from litgleaner.application.stages.base import Stage
@@ -63,7 +64,12 @@ class TriageStage(Stage):
             raise ValueError(f"论文不存在：{payload['paper_id']}")
         if paper.id not in ctx.store.judgments.untriaged_papers(topic.id, topic.topic_hash, None):
             return
-        decision = filter_keywords(paper.title, paper.abstract, topic.query)
+        decision = filter_keywords(
+            paper.title,
+            paper.abstract,
+            topic.query,
+            cites_anchor=cites_anchor(ctx, paper.id, topic),
+        )
         relevant, reason = False, decision.reason
         prompt_version, model = KEYWORD_FILTER_VERSION, "rule"
         if decision.passed:

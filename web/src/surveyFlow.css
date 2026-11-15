@@ -2,52 +2,38 @@
 .sflow-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .sflow-round { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 
-.sflow-steps { list-style: none; margin: 18px 0 6px; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
-.sflow-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; min-width: 0; }
-.sflow-step + .sflow-step::before {
-  content: ""; position: absolute; top: 15px; right: calc(50% + 20px); left: calc(-50% + 20px); height: 2px;
-  border-radius: 1px; background: var(--line);
+.sflow-stage { position: relative; height: 210px; margin: 4px -20px 0; }
+.sflow-stage[data-off="true"] { height: 0; }
+.sflow-stage[data-off="true"] + .sflow-steps { margin-top: 14px; }
+.sflow-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+.sflow-steps {
+  list-style: none; margin: 0 -20px 4px; padding: 0; display: grid; justify-content: center;
+  grid-template-columns: repeat(8, var(--sflow-col, minmax(0, 1fr)));
 }
-.sflow-step.done::before { background: var(--ok); }
-.sflow-step.active::before {
-  background: linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 10px) 0 0 / 10px 2px repeat-x;
-  animation: sflow-flow .6s linear infinite;
-}
-.sflow-node {
-  position: relative; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--surface-2); color: var(--faint); transition: background .3s, color .3s, transform .3s;
-}
-.sflow-step.done .sflow-node { background: var(--ok-soft); color: var(--ok); }
-.sflow-step.active .sflow-node { background: var(--accent); color: var(--on-accent); transform: scale(1.08); }
-.sflow-step.active .sflow-node::after {
-  content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--accent);
-  animation: sflow-pulse 1.6s ease-out infinite;
-}
-.sflow-label { font-size: 13px; color: var(--muted); }
+.sflow-step { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; min-width: 0; }
+.sflow-label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--faint); transition: color .3s; }
+.sflow-step.done .sflow-label { color: var(--muted); }
+.sflow-step.done .sflow-label svg { color: var(--ok); }
 .sflow-step.active .sflow-label { color: var(--text); font-weight: 600; }
+.sflow-step.active .sflow-label svg { color: var(--accent); }
 .sflow-count { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; min-height: 16px; }
 .sflow-count em { display: block; font-style: normal; color: var(--warn); white-space: nowrap; }
 
-.sflow-now { margin: 12px 0 8px; }
+.sflow-now { margin: 10px 0 6px; }
 .sflow-bar { height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; }
+.sflow-now .sflow-bar { margin-bottom: 8px; }
 .sflow-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .5s ease; }
 .sflow-bar.indeterminate i { width: 30%; animation: sflow-slide 1.4s ease-in-out infinite; }
-.sflow-doing { margin-top: 8px; font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
+.sflow-doing { font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
 
-@keyframes sflow-flow { to { background-position: 10px 0; } }
-@keyframes sflow-pulse { from { opacity: .6; transform: scale(1); } to { opacity: 0; transform: scale(1.45); } }
 @keyframes sflow-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
-@media (max-width: 640px) {
-  .sflow-steps { grid-template-columns: 1fr; gap: 10px; }
-  .sflow-step { flex-direction: row; text-align: left; gap: 10px; }
-  .sflow-step + .sflow-step::before { top: -10px; bottom: auto; left: 15px; right: auto; width: 2px; height: 10px; }
-  .sflow-step.active::before { background: var(--accent); animation: none; }
-  .sflow-count { margin-left: auto; min-height: 0; text-align: right; }
-}
+.sflow.compact .sflow-steps { grid-template-columns: 1fr; gap: 8px; margin: 4px 0 4px; }
+.sflow.compact .sflow-step { flex-direction: row; text-align: left; gap: 10px; }
+.sflow.compact .sflow-count { margin-left: auto; min-height: 0; text-align: right; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sflow-step.active::before, .sflow-step.active .sflow-node::after, .sflow-bar.indeterminate i { animation: none; }
-  .sflow-step.active .sflow-node::after { display: none; }
-  .sflow-node, .sflow-bar i { transition: none; }
+  .sflow-bar.indeterminate i { animation: none; }
+  .sflow-label, .sflow-bar i { transition: none; }
 }

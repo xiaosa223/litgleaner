@@ -16,6 +16,8 @@ class _QueryBase(FrozenModel):
     @property
     def hash(self) -> str:
         data = self.model_dump(mode="json")
+        if not data.get("required"):
+            data.pop("required", None)
         return stable_hash({k: sorted(v) if isinstance(v, list) else v for k, v in data.items()})
 
 
@@ -24,22 +26,33 @@ class JournalWatch(_QueryBase):
     issns: tuple[str, ...]
 
 
-class KeywordSearch(_QueryBase):
+_HistoricalTerm = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+_RequiredGroup = Annotated[tuple[_HistoricalTerm, ...], Field(min_length=1, max_length=100)]
+
+
+class _TermQuery(_QueryBase):
+    required: tuple[_RequiredGroup, ...] = Field(default=(), max_length=100)
+
+    @model_validator(mode="after")
+    def _has_terms(self) -> Self:
+        if not getattr(self, "terms", ()) and not self.required:
+            raise ValueError("查询 terms 和 required 不能同时为空")
+        return self
+
+
+class KeywordSearch(_TermQuery):
     kind: Literal["keyword_search"] = "keyword_search"
     terms: tuple[str, ...]
     exclude: tuple[str, ...] = ()
 
 
-_HistoricalTerm = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
-]
-
-
-class HistoricalSearch(_QueryBase):
+class HistoricalSearch(_TermQuery):
     """用户显式发起的有界历史查询，不随日常发现计划运行。"""
 
     kind: Literal["historical_search"] = "historical_search"
-    terms: tuple[_HistoricalTerm, ...] = Field(min_length=1, max_length=100)
+    terms: tuple[_HistoricalTerm, ...] = Field(max_length=100)
     exclude: tuple[_HistoricalTerm, ...] = Field(default=(), max_length=100)
     since: date
     until: date
@@ -53,11 +66,11 @@ class HistoricalSearch(_QueryBase):
         return self
 
 
-class TermCount(_QueryBase):
+class TermCount(_TermQuery):
     """一个检索词连同同义词，在日期窗口内能搜到多少篇（第 7.2 节）。只要总数，不取论文。"""
 
     kind: Literal["term_count"] = "term_count"
-    terms: tuple[_HistoricalTerm, ...] = Field(min_length=1, max_length=9)
+    terms: tuple[_HistoricalTerm, ...] = Field(max_length=9)
     exclude: tuple[_HistoricalTerm, ...] = Field(default=(), max_length=100)
     since: date
     until: date
@@ -141,10 +154,12 @@ def _topic_queries(topic: Topic, journal_sets: Mapping[str, tuple[str, ...]]) ->
     issns = tuple(issn for name in topic.journal_sets for issn in journal_sets.get(name, ()))
     if issns:
         yield JournalWatch(issns=tuple(sorted(set(issns))))
-    if topic.query.terms:
+    if topic.query.required:
+        yield KeywordSearch(terms=(), required=topic.query.required, exclude=topic.query.exclude)
+    elif topic.query.terms:
         yield KeywordSearch(terms=topic.query.terms, exclude=topic.query.exclude)
-    if topic.seeds.dois:
-        yield CitationWatch(dois=topic.seeds.dois)
+    if dois := tuple(dict.fromkeys((*topic.seeds.dois, *topic.seeds.anchor_dois))):
+        yield CitationWatch(dois=dois)
     if topic.seeds.authors:
         yield AuthorWatch(names=topic.seeds.authors)
 

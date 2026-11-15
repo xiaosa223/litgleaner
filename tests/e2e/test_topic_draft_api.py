@@ -5,8 +5,11 @@ import yaml
 from fastapi.testclient import TestClient
 
 from litgleaner.application.pipeline import run_on_demand
+from litgleaner.application.stages.discover import resolve_record
 from litgleaner.application.topics import pause_topic
 from litgleaner.domain.errors import PermanentError
+from litgleaner.domain.paper import SourceRecord
+from litgleaner.domain.topic_draft import TopicDraft
 from litgleaner.infra import topic_files
 from litgleaner.infra.config import load_config
 from litgleaner.server.app import create_app
@@ -130,6 +133,7 @@ def test_apply_writes_query_and_glossary_then_activates(ui):
         "include": ["EEG foundation model"],
         "synonyms": {"EEG foundation model": ["brain foundation model"]},
         "exclude": ["fMRI"],
+        "anchors": [],
     }
     assert (root / f"{TOPIC}.yaml.bak").read_text(encoding="utf-8") == before
     config = load_config(ui.harness.root / "config")
@@ -241,3 +245,65 @@ def test_superseded_plan_fails_without_calling_the_model(ui):
     run_on_demand(ui.runtime.snapshot())
     status = ui.client.get(f"{BASE}/jobs/{queued['job_key']}").json()
     assert status["status"] == "dead" and ui.harness.llm_calls("draft") == 0
+
+
+def test_query_anchors_replace_dois_and_current_exposes_resolved_titles(ui):
+    body = {
+        **QUERY,
+        "include": [{**QUERY["include"][0], "anchor": True}],
+        "anchor_dois": ["https://doi.org/10.1000/ANCHOR"],
+    }
+    response = ui.client.put(f"/api/topics/{TOPIC}/query", json=body)
+    assert response.status_code == 200, response.text
+    topic = ui.runtime.snapshot().topics[TOPIC]
+    assert topic.query.anchors == ("EEG foundation model",)
+    assert topic.seeds.anchor_dois == ("10.1000/anchor",)
+    current = ui.client.get(BASE).json()["current"]
+    assert current["anchors"] == ["EEG foundation model"]
+    assert current["anchor_papers"] == [{"doi": "10.1000/anchor", "title": None}]
+    assert ui.preview()["current"]["anchor_papers"] == current["anchor_papers"]
+    assert ui.client.put(f"/api/topics/{TOPIC}/query", json=QUERY).status_code == 200
+    assert ui.runtime.snapshot().topics[TOPIC].seeds.anchor_dois == ()
+
+
+@pytest.mark.parametrize("dois", [["invalid"], [f"10.1000/{i}" for i in range(11)]])
+def test_invalid_anchor_dois_have_stable_error_and_do_not_write(ui, dois):
+    response = ui.client.put(f"/api/topics/{TOPIC}/query", json={**QUERY, "anchor_dois": dois})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "anchor_doi_invalid"
+    assert ui.runtime.snapshot().topics[TOPIC].query.include == ("alpha",)
+
+
+def test_current_anchor_titles_prefer_library_then_saved_draft(ui):
+    ctx = ui.runtime.snapshot()
+    draft = TopicDraft(
+        topic_id=TOPIC,
+        plan_hash="p",
+        profile_hash="h",
+        model="m",
+        created_at=ctx.now_iso(),
+        reading_language="zh-CN",
+        include=(),
+        anchor_works=[{"title": "Draft title", "reason": "r", "doi": "10.1000/anchor"}],
+    )
+    ctx.topic_drafts.save(draft)
+    body = {**QUERY, "anchor_dois": ["10.1000/anchor"]}
+    assert ui.client.put(f"/api/topics/{TOPIC}/query", json=body).status_code == 200
+    assert ui.client.get(BASE).json()["current"]["anchor_papers"][0]["title"] == "Draft title"
+    resolve_record(
+        ctx.store.papers, SourceRecord(title="Library title", doi="10.1000/anchor"), ctx.now_iso()
+    )
+    assert ui.client.get(BASE).json()["current"]["anchor_papers"][0]["title"] == "Library title"
+
+
+def test_apply_query_keeps_regular_seed_fields(ui):
+    def edit(data):
+        data["seeds"] = {"dois": ["10.1000/seed"], "authors": ["Author"]}
+
+    ui.harness.edit_yaml(f"topics/{TOPIC}.yaml", edit)
+    ui.harness.rebuild()
+    page = UI(ui.harness)
+    body = {**QUERY, "anchor_dois": ["10.1000/anchor"]}
+    assert page.client.put(f"/api/topics/{TOPIC}/query", json=body).status_code == 200
+    seeds = page.runtime.snapshot().topics[TOPIC].seeds
+    assert seeds.dois == ("10.1000/seed",) and seeds.authors == ("Author",)

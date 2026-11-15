@@ -2,12 +2,14 @@
 
 from dataclasses import dataclass
 
+from litgleaner.application.citations import cites_anchor
 from litgleaner.application.context import AppContext
 from litgleaner.application.stages.assess import _needs_assessment
 from litgleaner.application.survey_plan import resolution
+from litgleaner.domain.identity import Alias, normalize_doi, record_aliases
 from litgleaner.domain.keyword_filter import filter_keywords
 from litgleaner.domain.paper import SourceRecord
-from litgleaner.domain.survey import SurveySettings
+from litgleaner.domain.survey import SurveyEdge, SurveySettings
 from litgleaner.domain.topic import Topic
 
 
@@ -36,12 +38,47 @@ def _downstream(ctx: AppContext, topic: Topic, paper_id: str | None) -> tuple[in
     return int(fulltext), int(fulltext and extraction is None), int(assess)
 
 
-def counts(ctx: AppContext, topic: Topic, records: tuple[SourceRecord, ...]) -> SurveyCounts:
+def _anchor_citing(topic: Topic, edges: tuple[SurveyEdge, ...]) -> set[Alias]:
+    aliases = {Alias("doi", doi) for raw in topic.seeds.anchor_dois if (doi := normalize_doi(raw))}
+    return {
+        alias
+        for edge in edges
+        if aliases.intersection(edge.cited_aliases)
+        for alias in edge.citing_aliases
+    }
+
+
+def _passes(
+    ctx: AppContext, topic: Topic, record: SourceRecord, paper_id: str | None, citing: set[Alias]
+) -> bool:
+    paper = ctx.store.papers.get(paper_id) if paper_id else None
+    title, abstract = (
+        (paper.title, paper.abstract or record.abstract)
+        if paper
+        else (record.title, record.abstract)
+    )
+    return filter_keywords(
+        title,
+        abstract,
+        topic.query,
+        cites_anchor=bool(citing.intersection(record_aliases(record)))
+        or bool(paper_id and cites_anchor(ctx, paper_id, topic)),
+    ).passed
+
+
+def counts(
+    ctx: AppContext,
+    topic: Topic,
+    records: tuple[SourceRecord, ...],
+    *,
+    edges: tuple[SurveyEdge, ...] = (),
+) -> SurveyCounts:
     """假设待初筛候选均相关、未知全文可取得，仍复用已存在的历史结果。"""
     untriaged = frozenset(ctx.store.judgments.untriaged_papers(topic.id, topic.topic_hash, None))
     relevant = frozenset(ctx.store.judgments.relevant_papers(topic.id, topic.topic_hash))
     triage = fulltext = extract = assess = rejected = known = 0
     visited: set[str] = set()
+    citing = _anchor_citing(topic, edges)
     for record in records:
         match = resolution(ctx, record)
         if match.kind == "conflict" or match.paper_id in visited:
@@ -53,13 +90,7 @@ def counts(ctx: AppContext, topic: Topic, records: tuple[SourceRecord, ...]) -> 
         needs_triage = paper_id is None or paper_id in untriaged
         if not needs_triage and paper_id not in relevant:
             continue
-        paper = ctx.store.papers.get(paper_id) if paper_id else None
-        title, abstract = (
-            (paper.title, paper.abstract or record.abstract)
-            if paper
-            else (record.title, record.abstract)
-        )
-        if not filter_keywords(title, abstract, topic.query).passed:
+        if not _passes(ctx, topic, record, paper_id, citing):
             rejected += 1
             continue
         triage += needs_triage

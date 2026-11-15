@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 
 from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.identity import Alias
+from litgleaner.domain.keyword_filter import KeywordMatch
 from litgleaner.domain.paper import SourceRecord
 
 SurveyMode = Literal["reviews", "highly_cited", "recent", "references", "citations"]
@@ -50,6 +51,7 @@ class SurveyCandidate(FrozenModel):
     sources: tuple[str, ...]
     modes: tuple[SurveyMode, ...]
     referenced_by: tuple[str, ...] = ()
+    match: KeywordMatch | None = None
 
 
 class SurveyPreview(FrozenModel):

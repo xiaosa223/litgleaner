@@ -25,7 +25,7 @@ from litgleaner.adapters.secrets import SystemSecretStore
 from litgleaner.application.context import AppContext
 from litgleaner.application.inbound import apply_click
 from litgleaner.application.pipeline import RunReport, has_on_demand_work, run_pipeline
-from litgleaner.application.topic_setup import define_topic, revise_topic
+from litgleaner.application.topic_setup import define_topic, revise_topic, with_confirmed_query
 from litgleaner.application.topics import ACTIVE, activate_topic, pause_topic
 from litgleaner.bootstrap import LLMS, build_feishu_listener, build_llm, build_model_client
 from litgleaner.cli_shared import try_run_lock
@@ -120,18 +120,19 @@ class ModelRuntime:
             return topic
 
     def apply_query(
-        self, topic_id: str, query: TopicQuery, glossary: tuple[GlossaryTerm, ...]
+        self,
+        topic_id: str,
+        query: TopicQuery,
+        glossary: tuple[GlossaryTerm, ...],
+        anchor_dois: tuple[str, ...] = (),
     ) -> Topic:
         with self._lock:
             before = self._topic(topic_id)
-            after = before.model_copy(update={"query": query})
+            seeds = before.seeds.model_copy(update={"anchor_dois": anchor_dois})
+            after = before.model_copy(update={"query": query, "seeds": seeds})
             terms = Glossary(target_lang=self._ctx.settings.reading_language, terms=glossary)
             self._topics.update(before, after, terms)
-            self._ctx = replace(
-                self._ctx,
-                topics={**self._ctx.topics, topic_id: after},
-                glossaries={**self._ctx.glossaries, topic_id: terms},
-            )
+            self._ctx = with_confirmed_query(self._ctx, after, terms)
             self._refresh_state(topic_id, activate_new=True)
             return after
 

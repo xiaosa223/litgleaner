@@ -76,7 +76,12 @@ class OpenReviewSource:
         builder = RecordBuilder(self.name)
         self._http.reset_raw_log()
         if isinstance(query, KeywordSearch):
-            for term in query.terms:
+            terms = (
+                tuple(term for group in query.required for term in group)
+                if query.required
+                else query.terms
+            )
+            for term in terms:
                 if not self._term(term, query, window, builder):
                     break
         return FetchResult(

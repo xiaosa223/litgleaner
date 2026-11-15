@@ -135,7 +135,9 @@ def _field_phrase(term: str) -> str:
 
 
 def search_query(query: KeywordSearch, window: Window) -> str:
-    terms = boolean_query(KeywordSearch(terms=query.terms), phrase=_field_phrase)
+    terms = boolean_query(
+        KeywordSearch(terms=query.terms, required=query.required), phrase=_field_phrase
+    )
     years = f"yearPublished>={window.since.year} AND yearPublished<={window.until.year}"
     return f"{terms} AND {years}"
 
