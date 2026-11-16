@@ -10,8 +10,9 @@ import { Wait } from "./Wait";
 
 export interface FlowTranslation {
   translations: Translations;
-  bilingual: boolean; // 双栏对照
+  bilingual: boolean; // 双栏对照，只在段落视图
   overlay: boolean; // 全文覆盖，只在原版视图
+  parallel: boolean;
   open: Set<number>; // 单段展开译文的段落
   onToggle: (index: number) => void;
   pairing: Pairing;

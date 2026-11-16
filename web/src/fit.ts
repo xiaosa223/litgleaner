@@ -8,7 +8,7 @@ export function overlayBaseSize(pageWidth: number): number {
   return pageWidth * BASE_RATIO;
 }
 
-/** 在 [min, max] 中找放得下的最大字号（精度 0.25 像素）；最小字号也放不下时返回最小字号，由调用方允许溢出滚动。 */
+/** 在 [min, max] 中找放得下的最大字号（精度 0.25 像素）；最小字号也放不下时返回最小字号，由调用方决定延展或截断。 */
 export function fitFontSize(fits: (size: number) => boolean, max: number, min: number): number {
   if (max <= min) return min;
   if (fits(max)) return max;
@@ -19,10 +19,4 @@ export function fitFontSize(fits: (size: number) => boolean, max: number, min: n
     else hi = mid;
   }
   return lo;
-}
-
-/** Return a fitting size, or null when even the minimum cannot fit. */
-export function fitFontSizeOrNull(fits: (size: number) => boolean, max: number, min: number): number | null {
-  const size = fitFontSize(fits, max, min);
-  return fits(size) ? size : null;
 }

@@ -96,7 +96,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [requestedPage, setRequestedPage] = useState(() => ({ page: pageFromSearch(window.location.search) }));
   const appliedPage = useRef<typeof requestedPage | null>(null);
   const [mode, setMode] = useTranslateMode();
-  const lastMode = useRef<TranslateMode>(mode === "off" ? "column" : mode); // T 键在原文和上次的方式之间切换
+  const lastMode = useRef<TranslateMode>(mode === "off" ? "parallel" : mode); // T 键在原文和上次的方式之间切换
   const canAsk = !!paper?.has_document;
   const [askQuote, setAskQuote] = useState<QaSelection | null>(null);
   const [open, setOpen] = useState(new Set<number>());
@@ -109,9 +109,14 @@ export function Reader({ paperId }: { paperId: string }) {
   const view: View = preferred === "flow" && canFlow ? "flow" : canPdf ? "pdf" : canFlow ? "flow" : "pdf";
   const canTranslate = blocks.some((b) => b.translatable);
   const whole = useWholeTranslation(paperId, canTranslate, translations.reload);
-  // 段落视图没有版面可覆盖，全文覆盖在那里按双栏对照显示
-  const showOverlay = mode === "overlay" && canTranslate && view === "pdf";
-  const showBilingual = canTranslate && mode !== "off" && !showOverlay;
+  // 原版视图：并排需要版面位置和足够宽度，否则退回覆盖；段落视图没有版面，一律双栏对照
+  const wide = useMedia("(min-width: 1100px)");
+  const hasLayout = blocks.some((b) => b.translatable && b.bbox !== null);
+  const pdfMode = view === "pdf" && canTranslate && mode !== "off";
+  const showParallel = pdfMode && mode !== "overlay" && wide && hasLayout;
+  const showOverlay = pdfMode && !showParallel && hasLayout;
+  const showBilingual = canTranslate && mode !== "off" && !showOverlay && !showParallel;
+  const shownMode: TranslateMode = showParallel ? "parallel" : showOverlay ? "overlay" : showBilingual ? "column" : "off";
   const chooseMode = (next: TranslateMode) => {
     if (next !== "off") lastMode.current = next;
     setMode(next);
@@ -126,15 +131,15 @@ export function Reader({ paperId }: { paperId: string }) {
     setOpen(next);
   };
   const translation: FlowTranslation = {
-    translations, bilingual: showBilingual, overlay: showOverlay, open, onToggle: toggleOpen,
+    translations, bilingual: showBilingual, overlay: showOverlay, parallel: showParallel, open, onToggle: toggleOpen,
     pairing: { hover: hoverSentence, onHover: setHoverSentence },
   };
   const savePosition = useReadingPosition(paper, view, reload);
   const hasToc = blocks.some((b) => b.kind === "heading");
   // 目录在 1180 像素以上停靠在左侧，侧栏在 820 像素以上停靠在右侧；更窄时是浮层，默认收起
   const tocDocked = useMedia("(min-width: 1180px)");
-  const toc = useColumn("toc", { docked: tocDocked, autoOpen: useMedia("(min-width: 1440px)"), yielding: showBilingual });
-  const panel = useColumn("panel", { docked: useMedia("(min-width: 820px)"), autoOpen: useMedia("(min-width: 1024px)"), yielding: showBilingual });
+  const toc = useColumn("toc", { docked: tocDocked, autoOpen: useMedia("(min-width: 1440px)"), yielding: showBilingual || showParallel });
+  const panel = useColumn("panel", { docked: useMedia("(min-width: 820px)"), autoOpen: useMedia("(min-width: 1024px)"), yielding: showBilingual || showParallel });
   const ask = (quote: string | null, page: number | null = null) => {
     try { setAskQuote(selectForQa(quote, page)); }
     catch (cause) { toast(cause instanceof Error ? cause.message : "无法引用这段选区"); return; }
@@ -257,7 +262,7 @@ export function Reader({ paperId }: { paperId: string }) {
     <div className="app">
       <ReaderHeader paper={data} view={view} canPdf={canPdf} canFlow={canFlow}
         costs={costState.state === "ready" ? costState.data : null}
-        mode={mode === "off" ? "off" : showOverlay ? "overlay" : "column"} canTranslate={canTranslate} onMode={chooseMode}
+        mode={shownMode} canTranslate={canTranslate} canParallel={hasLayout} narrow={!wide} onMode={chooseMode}
         toc={{ available: hasToc, open: toc.open, toggle: toc.toggle }} panel={panel}
         onView={setPreferred} onPure={pure} onHelp={() => setHelp(true)}
         onTranslateAll={() => { setWholeOpen(true); void whole.refresh(); }}

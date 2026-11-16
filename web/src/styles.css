@@ -72,6 +72,32 @@ main.doc.pdf-mode { overflow: hidden; padding: 0; display: flex; }
 /* 页面是图片：浏览器会把按下拖动当成拖图片并取消指针事件，选字就断了 */
 .page img { -webkit-user-drag: none; user-select: none; pointer-events: none; }
 .page .no { position: absolute; left: 8px; bottom: -20px; color: var(--faint); font-size: 12px; }
+.ppage { overflow: visible; }
+.ppage .pdf-base { pointer-events: none; }
+.tl-layer { position: absolute; inset: 0; }
+.tl { position: absolute; z-index: 2; overflow: hidden; background: #fff; color: #1a1a1a; font-family: var(--serif); line-height: 1.38; text-align: justify; box-shadow: 0 0 0 2px #fff; border-radius: 2px; transition: opacity .15s, box-shadow .15s; }
+.tl-layer.overlay .tl { pointer-events: none; }
+.tl-layer.overlay .tl.hov:not(.clamped) { opacity: 0; }
+.tl-layer.parallel .tl { cursor: pointer; }
+.tl.hov, .tl.sel { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
+.tl.clamped::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.6em; background: linear-gradient(rgba(255, 255, 255, 0), #fff); }
+.tl.clamped.hov, .tl.clamped.sel { height: auto !important; overflow: visible; z-index: 6; box-shadow: 0 0 0 6px #fff, var(--shadow); }
+.tl.clamped.hov::after, .tl.clamped.sel::after { display: none; }
+.tl.warn { box-shadow: 0 0 0 2px #fff, -4px 0 0 -1px var(--result-bar); }
+.tl-mask { position: absolute; z-index: 2; background: #fff; box-shadow: 0 0 0 2px #fff; pointer-events: none; transition: opacity .15s; }
+.tl-layer.overlay .tl-mask.hov { opacity: 0; }
+.tl.running { color: #555; }
+.tl-faded { position: absolute; z-index: 1; background: rgba(255, 255, 255, .55); pointer-events: none; }
+.tl-faded.running { background: linear-gradient(90deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .85), rgba(255, 255, 255, .55)); background-size: 200% 100%; animation: tl-scan 1.4s linear infinite; }
+@keyframes tl-scan { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.tl-page { position: absolute; top: 6px; right: 6px; z-index: 7; background: var(--surface); }
+.tl-mark { position: absolute; z-index: 7; transform: translate(-100%, -50%); padding: 0 6px; height: 20px; border-radius: 10px; border: 0; font-size: 11px; background: var(--warn); color: #fff; }
+.tl-bar-anchor { position: absolute; left: 0; right: 0; z-index: 8; height: 0; }
+.tl-bar { position: absolute; bottom: 8px; display: flex; flex-wrap: wrap; gap: 2px; width: max-content !important; max-width: 100%; padding: 3px; border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); font-family: var(--sans); }
+.tl-bar button { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--text); padding: 4px 8px; border-radius: 7px; font-size: 12px; }
+.tl-bar button:hover { background: var(--fill); }
+.menu-note { padding: 6px 8px; font-size: 12px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .tl-faded.running { animation: none; } .tl { transition: none; } }
 .ov { position: absolute; border-radius: 3px; pointer-events: none; z-index: 3; }
 .ov.hov, .ov.focus { outline: 2px solid var(--accent); outline-offset: 3px; }
 .ov.has-pop, .ov.hov { z-index: 9; }
@@ -88,23 +114,6 @@ main.doc.pdf-mode { overflow: hidden; padding: 0; display: flex; }
 .pop .x { float: right; margin: -2px -6px 0 6px; }
 /* 原版双语：右侧对照栏 */
 /* 全文覆盖：页面始终是白纸，译文用固定的纸面颜色，不随主题变 */
-.ovl-wrap { display: contents; }
-.ovl { position: absolute; z-index: 2; overflow: hidden; background: #fff; color: #1a1a1a; font-family: var(--serif, serif); line-height: 1.38; text-align: justify; pointer-events: none; transition: opacity .15s; box-shadow: 0 0 0 2px #fff; }
-.ovl-overflow { position: absolute; z-index: 4; transform: translate(-100%, -50%); min-width: 22px; height: 20px; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--text); font-size: 11px; line-height: 18px; }
-.ovl-overflow:hover { border-color: var(--accent); color: var(--accent); }
-.ovl-fulltext { font: 15px/1.8 var(--sans); overflow-wrap: anywhere; }
-.ovl-fulltext p { margin: 0 0 12px; }
-.ovl.warn { outline: 1px dashed #c98a0b; outline-offset: 1px; }
-.ovl-wrap.peek .ovl { opacity: 0; }
-.ovl-mark { position: absolute; z-index: 4; transform: translate(-100%, -50%); padding: 0 5px; min-width: 18px; height: 18px; border-radius: 9px; border: 0; font-size: 11px; line-height: 18px; background: var(--accent); color: var(--on-accent); }
-.ovl-mark.error, .ovl-mark.warn { background: #c98a0b; }
-.ovl-mark:disabled { opacity: .85; cursor: default; }
-.ovl-page { position: absolute; top: 6px; right: 6px; z-index: 5; font-size: 12px; background: var(--surface); }
-.trans-col { position: absolute; top: 0; }
-.trans-col.overflow { overflow-y: auto; overscroll-behavior: contain; } /* 缩小字号仍放不下：栏内滚动，不压住下一页的译文 */
-.trans-col .tb { position: absolute; left: 0; right: 0; padding: 2px 0 2px 12px; border-left: 2px solid var(--line); font-size: var(--tb-size, 13.5px); line-height: 1.65; color: var(--text); }
-.trans-col .tb.pair, .trans-col .tb:hover { border-left-color: var(--accent); }
-.trans-col .tb.missing { color: var(--faint); font-size: 12px; }
 
 /* 段落视图 */
 .flow { max-width: 720px; margin: 0 auto; background: var(--surface); padding: 36px 48px; border-radius: 8px; box-shadow: var(--shadow); font: 17px/1.75 var(--serif); }
@@ -301,9 +310,8 @@ main.doc.pdf-mode .parse-note { position: absolute; top: 12px; left: 50%; transf
 .error-banner { background: var(--warn-soft); color: var(--warn); padding: 4px 16px; font-size: 13px; }
 .ask textarea:disabled { opacity: .6; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.zhcol .tag, .pop .tag, .trans-col .tb .tag { display: block; margin-top: 2px; }
-.zhcol .ghost, .annot-actions .ghost, .ovl-page { min-height: 24px; padding: 1px 8px; font-size: 12px; }
-.trans-col .trans-page { position: relative; z-index: 1; font-size: 12px; margin-bottom: 4px; }
+.zhcol .tag, .pop .tag { display: block; margin-top: 2px; }
+.zhcol .ghost, .annot-actions .ghost, .tl-page { min-height: 24px; padding: 1px 8px; font-size: 12px; }
 
 /* 首页“课题调研”（ADR 0015 决定 7） */
 .sh-row { display: flex; align-items: center; gap: 14px; padding: 14px 18px; }

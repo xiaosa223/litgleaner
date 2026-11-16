@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fitFontSize, fitFontSizeOrNull, overlayBaseSize } from "./fit.ts";
+import { fitFontSize, overlayBaseSize } from "./fit.ts";
 
 test("放得下时用最大字号", () => {
   assert.equal(fitFontSize(() => true, 12, 6), 12);
@@ -18,15 +18,6 @@ test("最小字号也放不下时返回最小字号", () => {
 
 test("最大字号不大于最小字号时直接返回最小字号", () => {
   assert.equal(fitFontSize(() => true, 5, 6), 6);
-});
-
-test("尺寸约束下字号都放不下时返回 null", () => {
-  assert.equal(fitFontSizeOrNull(() => false, 12, 6), null);
-});
-
-test("尺寸约束允许时返回能放下的最大字号", () => {
-  const size = fitFontSizeOrNull((s) => s <= 8.2, 12, 6);
-  assert.ok(size !== null && size <= 8.2 && size > 8.2 - 0.25);
 });
 
 test("基准字号随页面宽度缩放，612 宽的页面约 10.5 像素", () => {

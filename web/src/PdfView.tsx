@@ -13,7 +13,8 @@ import { ZoomMode, ZoomPluginPackage } from "@embedpdf/plugin-zoom/react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject } from "react";
 import type { FlowTranslation } from "./FlowView";
 import type { PdfState } from "./pdf";
-import { COLUMN_GAP, DOC_ID, PdfPage, hitBlock, type BlockAction, type Focus } from "./PdfPage";
+import { COLUMN_GAP, DOC_ID, PdfPage, hitBlock, type BlockAction, type Focus, type PagePairing } from "./PdfPage";
+import { nextBlock } from "./blockNav";
 import { pdfSelection, type TextSelection } from "./selection";
 import type { Annotation, Block } from "./types";
 import { Wait } from "./Wait";
@@ -21,8 +22,9 @@ import { Wait } from "./Wait";
 export { hitBlock, isBody, type BlockAction, type Focus } from "./PdfPage";
 
 const MAX_PAGE_WIDTH = 900;
-const COLUMN_WIDTH = 440; // 双语对照时页面右侧的译文栏
 const ACTS_GUTTER = 70; // 段落右侧“译 / 问 / 记”按钮的位置
+const GUTTER_STEP = 80;
+const RESIZE_SETTLE_MS = 300;
 
 interface ViewProps {
   pdf: PdfState; blocks: Block[]; annotations: Annotation[]; focus: Focus | null;
@@ -33,6 +35,38 @@ interface ViewProps {
 type PagesProps = ViewProps & {
   page: MutableRefObject<number>; gutter: number; hovered: number | null; onHover: (i: number | null) => void;
 };
+
+function useBlockSelection(blocks: Block[], go: (block: Block) => void, enabled: boolean) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const latest = useRef({ blocks, go, selected });
+  latest.current = { blocks, go, selected };
+  useEffect(() => { if (!enabled) setSelected(null); }, [enabled]);
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (event: KeyboardEvent) => {
+      const { blocks: b, go: jump, selected: current } = latest.current;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (current === null || target?.isContentEditable || target?.closest("textarea, input, select, [role=menu], [role=tablist], [role=dialog], .modal, .menu")) return;
+      if (document.querySelector(".modal, .menu")) return;
+      if (event.key === "Escape") { event.stopPropagation(); setSelected(null); return; }
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      event.stopPropagation();
+      const next = nextBlock(b, current, event.key === "ArrowDown" ? 1 : -1);
+      if (next) { setSelected(next.index); jump(next); }
+    };
+    const onDown = (event: globalThis.MouseEvent) => {
+      if (!(event.target as HTMLElement).closest(".ppage .tl, .tl-bar")) setSelected(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("mousedown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("mousedown", onDown);
+    };
+  }, [enabled]);
+  return [selected, setSelected] as const;
+}
 
 function Pages({ blocks, annotations, focus, onAction, translation, onPage, onSelect, page, gutter, hovered, onHover, canAsk }: PagesProps) {
   // useScroll 每次渲染都返回新的 scope 对象，不能放进 effect 依赖（否则每次重渲染都会重新跳页，
@@ -96,7 +130,13 @@ function Pages({ blocks, annotations, focus, onAction, translation, onPage, onSe
     return () => window.clearTimeout(timer);
   }, [focus, ready]);
 
-  const columnWidth = translation.bilingual ? COLUMN_WIDTH : 0;
+  const scrollToBlock = (block: Block) => {
+    const height = latest.current.sizes[block.page]?.height ?? 0;
+    const y = block.bbox ? (block.bbox[1] / 1000) * height : 0;
+    scrollRef.current?.scrollToPage({ pageNumber: block.page + 1, pageCoordinates: { x: 0, y: Math.max(0, y - 80) }, behavior: "smooth" });
+  };
+  const [selected, setSelected] = useBlockSelection(blocks, scrollToBlock, translation.parallel);
+  const pairing: PagePairing = { hovered, selected, onHover, onSelect: setSelected };
   return (
     <Viewport documentId={DOC_ID} className="pdf-viewport">
       {/* 拖选时指针移出页面也不中断 */}
@@ -104,18 +144,37 @@ function Pages({ blocks, annotations, focus, onAction, translation, onPage, onSe
       <GlobalPointerProvider documentId={DOC_ID} style={{ position: "relative", left: -gutter / 2 }}>
         <Scroller documentId={DOC_ID} renderPage={(layout) => (
           <PdfPage index={layout.pageIndex} width={layout.width} height={layout.height} blocks={blocks} annotations={annotations}
-            hovered={hovered} focused={focused} onAction={onAction} tr={translation} columnWidth={columnWidth} onHover={onHover} canAsk={canAsk} />
+            hovered={hovered} focused={focused} onAction={onAction} tr={translation} pairing={pairing} canAsk={canAsk} />
         )} />
       </GlobalPointerProvider>
     </Viewport>
   );
 }
 
+function useGutter(parallel: boolean): [number, (element: HTMLDivElement | null) => void] {
+  const [width, setWidth] = useState(0);
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const parent = host?.parentElement;
+    if (!parallel || !parent) return;
+    let timer: number | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setWidth(Math.min(entry.contentRect.width, MAX_PAGE_WIDTH * 2 + COLUMN_GAP)), RESIZE_SETTLE_MS);
+    });
+    observer.observe(parent);
+    setWidth(Math.min(parent.clientWidth, MAX_PAGE_WIDTH * 2 + COLUMN_GAP));
+    return () => { window.clearTimeout(timer); observer.disconnect(); };
+  }, [parallel, host]);
+  if (!parallel || width === 0) return [ACTS_GUTTER, setHost];
+  return [Math.round((width + COLUMN_GAP) / 2 / GUTTER_STEP) * GUTTER_STEP, setHost];
+}
+
 export function PdfView(props: ViewProps) {
   const { pdf, blocks, translation } = props;
-  const page = useRef(0); // 切换双语对照会重建查看器，用它回到原来的页
+  const page = useRef(0); // 切换并排会重建查看器，用它回到原来的页
   const [hovered, setHovered] = useState<number | null>(null);
-  const gutter = translation.bilingual ? COLUMN_WIDTH + COLUMN_GAP : ACTS_GUTTER;
+  const [gutter, hostRef] = useGutter(translation.parallel);
   const plugins = useMemo(() => [
     createPluginRegistration(DocumentManagerPluginPackage, {
       initialDocuments: [{ buffer: pdf.bytes.slice(0), documentId: DOC_ID, name: DOC_ID }],
@@ -132,6 +191,7 @@ export function PdfView(props: ViewProps) {
 
   const onMove = (event: MouseEvent) => {
     const element = (event.target as HTMLElement).closest<HTMLElement>(".page");
+    if (element?.classList.contains("ppage")) return;
     if (!element) return setHovered(null);
     const r = element.getBoundingClientRect();
     const hit = hitBlock(blocks, Number(element.dataset.p), ((event.clientX - r.left) / r.width) * 1000, ((event.clientY - r.top) / r.height) * 1000);
@@ -139,7 +199,8 @@ export function PdfView(props: ViewProps) {
   };
 
   return (
-    <div className="pdf-host" style={{ maxWidth: MAX_PAGE_WIDTH + gutter }} onMouseMove={onMove} onMouseLeave={() => setHovered(null)}>
+    <div className="pdf-host" ref={hostRef} style={{ maxWidth: translation.parallel ? MAX_PAGE_WIDTH * 2 + COLUMN_GAP : MAX_PAGE_WIDTH + gutter }}
+      onMouseMove={onMove} onMouseLeave={() => setHovered(null)}>
       <EmbedPDF key={gutter} engine={pdf.engine} plugins={plugins}>
         {({ activeDocumentId }) => activeDocumentId && (
           <DocumentContent documentId={activeDocumentId}>

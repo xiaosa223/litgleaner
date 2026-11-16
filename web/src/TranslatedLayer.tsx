@@ -1,0 +1,152 @@
+import { Copy, MessageSquare, NotebookPen, RotateCw } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { fitFontSize, overlayBaseSize } from "./fit";
+import type { FlowTranslation } from "./FlowView";
+import { rich } from "./text";
+import { layoutTranslated, type LayoutItem } from "./transLayout";
+import type { BBox, Block } from "./types";
+import { Wait } from "./Wait";
+
+export type LayerVariant = "overlay" | "parallel";
+export type BlockAction = "ask" | "note";
+
+const MIN_RATIO = 0.7;
+const pct = (v: number) => `${(v / 10).toFixed(3)}%`;
+
+interface Shown { block: Block; sentences: string[]; warn: boolean }
+
+function shownBlocks(blocks: Block[], tr: FlowTranslation): Shown[] {
+  const t = tr.translations;
+  return blocks.flatMap((block) => {
+    const live = t.live.get(block.index);
+    if (live) return [{ block, sentences: [live], warn: false }];
+    const done = t.done.get(block.index);
+    if (live !== undefined || !done || done.sentences.length === 0) return [];
+    return [{ block, sentences: done.sentences, warn: !done.verified || done.stale }];
+  });
+}
+
+const bboxOf = (element: HTMLElement) => JSON.parse(element.dataset.bbox ?? "[0,0,0,0]") as BBox;
+
+function pageFontSize(elements: HTMLElement[], base: number): number {
+  const sizes = elements.map((element) => {
+    const [, y0, , y1] = bboxOf(element);
+    element.style.height = pct(y1 - y0);
+    const fits = (size: number) => {
+      element.style.fontSize = `${size}px`;
+      return element.scrollHeight <= element.clientHeight + 1;
+    };
+    return fitFontSize(fits, base, base * MIN_RATIO);
+  });
+  return Math.min(base, ...sizes);
+}
+
+function arrange(root: HTMLElement, pageWidth: number, pageHeight: number, obstacles: BBox[]): void {
+  const elements = [...root.querySelectorAll<HTMLElement>(".tl")];
+  const size = pageFontSize(elements, overlayBaseSize(pageWidth));
+  const items: LayoutItem[] = elements.map((element) => {
+    element.style.fontSize = `${size}px`;
+    element.style.height = "auto";
+    return { index: Number(element.dataset.i), bbox: bboxOf(element), need: (element.scrollHeight / pageHeight) * 1000 };
+  });
+  const byIndex = new Map(elements.map((element) => [Number(element.dataset.i), element]));
+  for (const [index, placed] of layoutTranslated(items, obstacles)) {
+    const element = byIndex.get(index)!;
+    element.style.top = pct(placed.top);
+    element.style.height = pct(placed.height);
+    element.classList.toggle("clamped", placed.clamped);
+  }
+}
+
+function Toolbar({ shown, onAction, onRetranslate }: {
+  shown: Shown; onAction: (action: BlockAction, block: Block) => void; onRetranslate: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const copy = () => void navigator.clipboard.writeText(shown.sentences.join("")).then(() => setCopied(true), () => undefined);
+  const [x0, , x1] = shown.block.bbox!;
+  return (
+    <div className="tl-bar" role="toolbar" aria-label="这一段" style={{ left: pct(x0), width: pct(x1 - x0) }}
+      onMouseDown={(event) => event.stopPropagation()}>
+      <button onClick={onRetranslate} title="重新翻译这段，会产生模型费用"><RotateCw size={14} aria-hidden />重译</button>
+      <button onClick={() => onAction("ask", shown.block)}><MessageSquare size={14} aria-hidden />问这段</button>
+      <button onClick={copy}><Copy size={14} aria-hidden />{copied ? "已复制" : "复制译文"}</button>
+      <button onClick={() => onAction("note", shown.block)}><NotebookPen size={14} aria-hidden />记笔记</button>
+    </div>
+  );
+}
+
+export function TranslatedLayer({ blocks, obstacles, pageWidth, pageHeight, tr, variant, hovered, selected, onHover, onSelect, onAction }: {
+  blocks: Block[]; obstacles: BBox[]; pageWidth: number; pageHeight: number; tr: FlowTranslation; variant: LayerVariant;
+  hovered: number | null; selected: number | null; onHover: (index: number | null) => void;
+  onSelect: (index: number | null) => void; onAction: (action: BlockAction, block: Block) => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const t = tr.translations;
+  const shown = shownBlocks(blocks, tr);
+  const signature = shown.map((s) => `${s.block.index}:${s.sentences.join("")}`).join("|");
+  const obstacleKey = JSON.stringify(obstacles);
+  useLayoutEffect(() => {
+    if (root.current) arrange(root.current, pageWidth, pageHeight, JSON.parse(obstacleKey) as BBox[]);
+  }, [signature, pageWidth, pageHeight, obstacleKey]);
+  const anchor = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const target = root.current?.querySelector<HTMLElement>(`.tl[data-i="${selected}"]`);
+    if (anchor.current && target) anchor.current.style.top = target.style.top;
+  }, [selected, signature, pageWidth, pageHeight, obstacleKey]);
+  const pending = blocks.filter((b) => !t.done.has(b.index) && !t.live.has(b.index));
+  const active = shown.find((s) => s.block.index === selected);
+  const translating = new Set([...t.live.keys()]);
+  return (
+    <div ref={root} className={`tl-layer ${variant}`}>
+      {variant === "parallel" && pending.map((b) => {
+        const [x0, y0, x1, y1] = b.bbox!;
+        return <div key={`f${b.index}`} className={`tl-faded${translating.has(b.index) ? " running" : ""}`}
+          style={{ left: pct(x0), top: pct(y0), width: pct(x1 - x0), height: pct(y1 - y0) }} />;
+      })}
+      {pending.length > 0 && (
+        <button className="ghost tl-page" onClick={() => t.translateAll(pending.map((b) => b.index))} title="按段落分批翻译，会产生模型费用">
+          翻译本页 {pending.length} 段
+        </button>
+      )}
+      {shown.map(({ block }) => {
+        const [x0, y0, x1, y1] = block.bbox!;
+        return <div key={`m${block.index}`} className={`tl-mask${hovered === block.index ? " hov" : ""}`}
+          style={{ left: pct(x0), top: pct(y0), width: pct(x1 - x0), height: pct(y1 - y0) }} />;
+      })}
+      {shown.map(({ block, sentences, warn }) => {
+        const [x0, y0, x1] = block.bbox!;
+        const cls = ["tl", warn ? "warn" : "", hovered === block.index ? "hov" : "", selected === block.index ? "sel" : "",
+          t.live.has(block.index) ? "running" : ""].filter(Boolean).join(" ");
+        return (
+          <div key={block.index} className={cls} data-i={block.index} data-bbox={JSON.stringify(block.bbox)}
+            style={{ left: pct(x0), top: pct(y0), width: pct(x1 - x0) }}
+            onMouseEnter={() => onHover(block.index)} onMouseLeave={() => onHover(null)}
+            {...(variant === "parallel" ? {
+              role: "button", tabIndex: 0, "aria-pressed": selected === block.index,
+              onClick: () => onSelect(selected === block.index ? null : block.index),
+              onKeyDown: (event: React.KeyboardEvent) => {
+                if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(selected === block.index ? null : block.index); }
+              },
+            } : {})}>
+            {sentences.map((s, k) => <span key={k}>{rich(s)} </span>)}
+            {t.live.has(block.index) && <Wait timer={false}>{null}</Wait>}
+          </div>
+        );
+      })}
+      {blocks.filter((b) => t.errors.has(b.index)).map((b) => (
+        <button key={`e${b.index}`} className="tl-mark" style={{ left: pct(b.bbox![2]), top: pct(b.bbox![1]) }}
+          title={t.errors.get(b.index)} onClick={() => t.translate(b.index)}>重试</button>
+      ))}
+      {active && variant === "parallel" && (
+        <div className="tl-bar-anchor" ref={anchor}>
+          <Toolbar shown={active} onAction={onAction} onRetranslate={() => t.translate(active.block.index)} />
+        </div>
+      )}
+    </div>
+  );
+}

@@ -10,8 +10,8 @@ import { Wait } from "./Wait";
 export type View = "pdf" | "flow";
 export interface Costs { month_usd: number; paper_usd: number | null }
 
-function DisplayMenu({ view, canPdf, canFlow, costs, onView, onPure, onTranslateAll }: {
-  view: View; canPdf: boolean; canFlow: boolean; costs: Costs | null; onView: (view: View) => void; onPure: () => void;
+function DisplayMenu({ view, canPdf, canFlow, costs, note, onView, onPure, onTranslateAll }: {
+  view: View; canPdf: boolean; canFlow: boolean; costs: Costs | null; note: string | null; onView: (view: View) => void; onPure: () => void;
   onTranslateAll: (() => void) | null;
 }) {
   const [open, setOpen] = useState(false);
@@ -42,6 +42,7 @@ function DisplayMenu({ view, canPdf, canFlow, costs, onView, onPure, onTranslate
               <button aria-pressed={view === "flow"} disabled={!canFlow} title="重排文字，适合小屏（2）" onClick={() => onView("flow")}>段落</button>
             </div>
           </div>
+          {note && <div className="menu-note">{note}</div>}
           {onTranslateAll && (
             <button className="menu-item" onClick={() => { onTranslateAll(); setOpen(false); }}>翻译全文…</button>
           )}
@@ -61,12 +62,13 @@ function DisplayMenu({ view, canPdf, canFlow, costs, onView, onPure, onTranslate
 
 export function ReaderHeader(props: {
   paper: PaperView; view: View; canPdf: boolean; canFlow: boolean; costs: Costs | null;
-  mode: TranslateMode; canTranslate: boolean; onMode: (mode: TranslateMode) => void;
+  mode: TranslateMode; canTranslate: boolean; canParallel: boolean; narrow: boolean; onMode: (mode: TranslateMode) => void;
   toc: { available: boolean; open: boolean; toggle: () => void }; panel: { open: boolean; toggle: () => void };
   onView: (view: View) => void; onPure: () => void; onHelp: () => void;
   onTranslateAll: () => void; progress: string | null; // 后台整篇翻译的进度
 }) {
-  const { paper, view, canPdf, canFlow, costs, mode, canTranslate, onMode, toc, panel, onView, onPure, onHelp, onTranslateAll, progress } = props;
+  const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, onView, onPure, onHelp, onTranslateAll, progress } = props;
+  const layout = view === "pdf" && canParallel;
   const modeRef = useIndicator<HTMLDivElement>();
   const small = [paper.venue, paper.published_at?.slice(0, 4), paper.has_pdf ? null : "只有摘要"].filter(Boolean).join(" · ");
   return (
@@ -79,14 +81,20 @@ export function ReaderHeader(props: {
       {canTranslate && (
         <div className="seg" role="group" aria-label="翻译" ref={modeRef}>
           <button aria-pressed={mode === "off"} onClick={() => onMode("off")}>原文</button>
-          {view === "pdf" && (
+          {layout && !narrow && (
+            <button aria-pressed={mode === "parallel"} title="左边原文、右边同版式的译文页（T）；点一段可重译、提问、复制" onClick={() => onMode("parallel")}>并排</button>
+          )}
+          {layout && (
             <button aria-pressed={mode === "overlay"} title="译文盖在原文位置上，保留版式；鼠标移到段落上看原文" onClick={() => onMode("overlay")}>覆盖</button>
           )}
-          <button aria-pressed={mode === "column"} title="原文和译文逐段对照（T）；选中句子也可以单独翻译" onClick={() => onMode("column")}>对照</button>
+          {!layout && (
+            <button aria-pressed={mode === "column"} title="原文和译文逐段对照（T）；选中句子也可以单独翻译" onClick={() => onMode("column")}>对照</button>
+          )}
         </div>
       )}
       {progress && <span className="tag" title="后台整篇翻译"><Wait timer={false}>{progress}</Wait></span>}
       <DisplayMenu view={view} canPdf={canPdf} canFlow={canFlow} costs={costs} onView={onView} onPure={onPure}
+        note={layout && narrow ? "窗口宽度不足 1100 像素，并排暂不可用，译文用覆盖显示" : null}
         onTranslateAll={canTranslate ? onTranslateAll : null} />
       <button className="ghost iconbtn" aria-pressed={panel.open} onClick={panel.toggle} title="侧栏（]）" aria-label="侧栏"><PanelRight size={16} aria-hidden /></button>
       <button className="ghost iconbtn opt" onClick={onHelp} title="快捷键（?）" aria-label="快捷键"><Keyboard size={16} aria-hidden /></button>
