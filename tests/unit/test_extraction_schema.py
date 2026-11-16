@@ -38,7 +38,9 @@ def valid_data():
         "summary": "研究总结",
         "conclusion": "研究结论",
         "innovation": None,
-        "key_concepts": [{"name": "Method", "role": "core", "definition": None, "page": 0}],
+        "key_concepts": [
+            {"name": "Method", "role": "core", "kind": "method", "definition": None, "page": 0}
+        ],
         "limitations": [
             {"text": "作者自述限制", "source": "author", "quote": "We found it works.", "page": 1}
         ],
@@ -263,5 +265,20 @@ def test_fake_override_is_not_silently_repaired_to_hide_bad_protocol():
     fake.overrides["extract"] = override
     data = fake.complete(LLMRequest("extract", "fake", "instructions", "body", EXTRACT_SCHEMA)).data
     assert data == override
+    with pytest.raises(ValidationError):
+        validate(data)
+
+
+@pytest.mark.parametrize("kind", ["method", "dataset", "metric", "task", "theory", "tool", "other"])
+def test_key_concept_kind_accepts_the_seven_types(kind):
+    data = valid_data()
+    data["key_concepts"][0]["kind"] = kind
+    validate(data)
+
+
+@pytest.mark.parametrize("change", [lambda c: c.pop("kind"), lambda c: c.update(kind="variable")])
+def test_key_concept_kind_is_required_and_closed(change):
+    data = valid_data()
+    change(data["key_concepts"][0])
     with pytest.raises(ValidationError):
         validate(data)

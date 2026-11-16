@@ -1,12 +1,24 @@
 """全局概念及其论文位置；学习程度与用户评价另行记录。"""
 
 import unicodedata
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
 from litgleaner.domain.reading import BBox
 
 ConceptRole = Literal["core", "prerequisite", "mentioned"]
+ConceptKind = Literal["method", "dataset", "metric", "task", "theory", "tool", "other"]
+CONCEPT_KINDS: tuple[ConceptKind, ...] = (
+    "method",
+    "dataset",
+    "metric",
+    "task",
+    "theory",
+    "tool",
+    "other",
+)
 
 
 def normalize_concept_name(name: str) -> str:
@@ -42,3 +54,13 @@ class ConceptOccurrence:
     input_hash: str
     producer_version: str
     created_at: str
+    kind: ConceptKind | None = None
+
+
+def concept_kind(occurrences: Iterable[ConceptOccurrence]) -> ConceptKind | None:
+    ordered = sorted(occurrences, key=lambda o: (o.created_at, o.paper_id))
+    counts = Counter(o.kind for o in ordered if o.kind is not None)
+    if not counts:
+        return None
+    best = max(counts.values())
+    return next(o.kind for o in ordered if o.kind is not None and counts[o.kind] == best)

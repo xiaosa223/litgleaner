@@ -10,7 +10,13 @@ def _concepts(*names: str) -> dict:
     return {
         **extraction_answer(),
         "key_concepts": [
-            {"name": n, "role": "core", "definition": "We study the problem.", "page": 0}
+            {
+                "name": n,
+                "role": "core",
+                "kind": "method",
+                "definition": "We study the problem.",
+                "page": 0,
+            }
             for n in names
         ],
     }

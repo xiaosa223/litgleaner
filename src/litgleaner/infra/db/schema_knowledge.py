@@ -54,7 +54,12 @@ def _occurrence(metadata: MetaData) -> Table:
         Column("input_hash", String, nullable=False),
         Column("producer_version", String, nullable=False),
         Column("created_at", String, nullable=False),
+        Column("kind", String),
         CheckConstraint("role IN ('core','prerequisite','mentioned')", name="ck_concept_role"),
+        CheckConstraint(
+            "kind IS NULL OR kind IN ('method','dataset','metric','task','theory','tool','other')",
+            name="ck_concept_kind",
+        ),
         CheckConstraint("typeof(page) = 'integer' AND page >= 0", name="ck_concept_page"),
         CheckConstraint("verified IN (0,1)", name="ck_concept_verified"),
         CheckConstraint(

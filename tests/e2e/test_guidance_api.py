@@ -38,8 +38,14 @@ def guided(harness: Harness):
     harness.llm.overrides["extract"] = {
         **extraction_answer(),
         "key_concepts": [
-            {"name": "problem", "role": "core", "definition": "We study the problem.", "page": 0},
-            {"name": "works", "role": "mentioned", "definition": None, "page": 1},
+            {
+                "name": "problem",
+                "role": "core",
+                "kind": "method",
+                "definition": "We study the problem.",
+                "page": 0,
+            },
+            {"name": "works", "role": "mentioned", "kind": "method", "definition": None, "page": 1},
         ],
     }
     assert harness.run().ok
@@ -162,7 +168,13 @@ def test_guide_requires_model_configuration(harness: Harness):
     harness.llm.overrides["extract"] = {
         **extraction_answer(),
         "key_concepts": [
-            {"name": "problem", "role": "core", "definition": "We study the problem.", "page": 0}
+            {
+                "name": "problem",
+                "role": "core",
+                "kind": "method",
+                "definition": "We study the problem.",
+                "page": 0,
+            }
         ],
     }
     assert harness.run().ok

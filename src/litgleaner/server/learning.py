@@ -153,7 +153,7 @@ def _install_personal(app: FastAPI) -> None:
         ctx: Context,
         *,
         status: Literal["all", "learning", "mastered"] = "all",
-        group: Literal["recent", "paper"] = "recent",
+        group: Literal["recent", "paper", "kind"] = "recent",
         q: str = Query(default="", max_length=500),
         limit: int = Query(default=50, ge=1, le=personal_knowledge.MAX_LIMIT),
         offset: int = Query(default=0, ge=0),

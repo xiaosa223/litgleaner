@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { api } from "../api";
 import { ConceptStance } from "../ConceptStance";
-import { ROLE_LABEL, translation } from "../knowledgeBase";
+import { kindLabel, ROLE_LABEL, translation } from "../knowledgeBase";
 import { useAsync } from "../useAsync";
 
 export function usePaperConcepts(paperId: string) {
@@ -26,6 +26,7 @@ export function PaperConcepts({ paperId }: { paperId: string }) {
               <b>{item.name}</b>
               {translation(item) && <span className="z">{translation(item)}</span>}
               <span className="role">{ROLE_LABEL[item.role]}</span>
+              <span className="role">{kindLabel(item.kind)}</span>
             </div>
             {item.definition && <div className="pending-def"><span className="badge b-author">作者原话</span> {item.definition.quote}</div>}
             <ConceptStance conceptId={item.concept_id} status={item.status} name={item.name} onChanged={reload} />

@@ -4,6 +4,7 @@ from dataclasses import asdict
 
 from litgleaner.application.export_format import label, literal, page_label, stored_quotes
 from litgleaner.domain.export import export_name
+from litgleaner.domain.knowledge import ConceptKind, concept_kind
 from litgleaner.domain.qa import Statement
 from litgleaner.ports.export import ExportConcept, ExportPaper
 
@@ -106,9 +107,25 @@ def paper_markdown(item: ExportPaper, cards: str = "") -> str:
     return "\n\n".join(sections) + "\n"
 
 
+KIND_LABELS: dict[ConceptKind, str] = {
+    "method": "方法",
+    "dataset": "数据集",
+    "metric": "指标",
+    "task": "任务",
+    "theory": "理论",
+    "tool": "工具",
+    "other": "其他",
+}
+
+
+def _kind(kind: ConceptKind | None) -> str:
+    return KIND_LABELS[kind] if kind is not None else "未分类"
+
+
 def concept_markdown(item: ExportConcept, learning: str = "") -> str:
     sections = [
         f"# {label(item.concept.name)}",
+        f"概念类型（模型标注，取各次出现中最多的）：{_kind(concept_kind(item.occurrences))}",
         "## 概念与别名记录（未记录单独的创建者来源）",
         literal(asdict(item.concept)),
         literal([asdict(alias) for alias in item.aliases]),
@@ -119,7 +136,7 @@ def concept_markdown(item: ExportConcept, learning: str = "") -> str:
         target = "../" + export_name("papers", occurrence.paper_id)
         sections += [
             f"## [{label(occurrence.paper_id)}]({target}) · {page_label(occurrence.page)}",
-            f"模型标注的角色：{label(occurrence.role)}",
+            f"模型标注的角色：{label(occurrence.role)}；类型：{_kind(occurrence.kind)}",
         ]
         if occurrence.verified and occurrence.definition is not None:
             sections += ["作者原文定义（已核验）", literal(occurrence.definition)]

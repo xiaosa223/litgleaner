@@ -31,16 +31,18 @@ def knowledge_ui(harness: Harness):
             {
                 "name": "problem",
                 "role": "core",
+                "kind": "method",
                 "definition": "We study the problem.",
                 "page": 0,
             },
             {
                 "name": "Study",
                 "role": "prerequisite",
+                "kind": "method",
                 "definition": "fabricated definition with no source",
                 "page": 0,
             },
-            {"name": "works", "role": "mentioned", "definition": None, "page": 1},
+            {"name": "works", "role": "mentioned", "kind": "method", "definition": None, "page": 1},
         ],
     }
     assert harness.run().ok

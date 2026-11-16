@@ -164,6 +164,8 @@ def test_concepts_export_only_personal_ones_with_original_definitions_and_locati
     assert "作者原文定义（已核验）" in text and occurrence.definition in text
     assert "PDF 第 1 页" in text and "模型标注的角色：core" in text
     assert "原始概念" in text and "producer" in text and "掌握程度（系统按规则算出）" in text
+    assert "概念类型（模型标注，取各次出现中最多的）：未分类" in text
+    assert "模型标注的角色：core；类型：未分类" in text
 
 
 def test_raw_html_and_fences_cannot_escape_literal_user_content(harness):

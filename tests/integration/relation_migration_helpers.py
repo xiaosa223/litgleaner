@@ -114,9 +114,8 @@ def assert_qa_thread_extension(before, after):
 def assert_qa_thread_snapshots(before, after):
     assert before.keys() == after.keys()
     assert_qa_thread_extension(before["qa_message"], after["qa_message"])
-    assert {key: value for key, value in before.items() if key != "qa_message"} == {
-        key: value for key, value in after.items() if key != "qa_message"
-    }
+    for table in before.keys() - {"qa_message"}:
+        assert_added_columns(table, before[table], after[table])
 
 
 def _assert_qa_thread_definition(before, after, *, threaded=True):
@@ -222,6 +221,52 @@ def _assert_wait_source_definition(before, current):
     assert current_rootpage == rootpage
 
 
+_KIND_EXTENSION = (
+    ", kind VARCHAR CONSTRAINT ck_concept_kind CHECK "
+    "(kind IS NULL OR kind IN ('method','dataset','metric','task','theory','tool','other'))"
+)
+_SOURCE_EXTENSION = (
+    ", source VARCHAR NOT NULL DEFAULT 'model' CONSTRAINT ck_concept_merge_source CHECK "
+    "((source='model' AND guide_id IS NOT NULL) OR (source='rule' AND guide_id IS NULL))"
+)
+ADDED_COLUMN_VALUES = {"job": None, "concept_occurrence": None, "concept_merge_candidate": "model"}
+
+
+def _assert_extended_definition(before, current, extension, rewrites=()):
+    original, rootpage = before
+    upgraded, current_rootpage = current
+    assert original.count(extension) == 0 and upgraded.count(extension) == 1
+    restored = upgraded.replace(extension, "", 1)
+    for old, new in rewrites:
+        assert restored.count(new) == 1
+        restored = restored.replace(new, old, 1)
+    assert restored == original
+    assert current_rootpage == rootpage
+
+
+def assert_added_columns(table, before, after):
+    if table in ADDED_COLUMN_VALUES:
+        assert after == [(*row, ADDED_COLUMN_VALUES[table]) for row in before]
+    else:
+        assert before == after
+
+
+def _assert_definition(table, before, current):
+    if table == "memory_fts":
+        _assert_search_index_definition(before, current)
+    elif table == "llm_call":
+        _assert_unpriced_cost_definition(before, current)
+    elif table == "job":
+        _assert_wait_source_definition(before, current)
+    elif table == "concept_occurrence":
+        _assert_extended_definition(before, current, _KIND_EXTENSION)
+    elif table == "concept_merge_candidate":
+        rewrite = ("guide_id VARCHAR NOT NULL,", "guide_id VARCHAR,")
+        _assert_extended_definition(before, current, _SOURCE_EXTENSION, (rewrite,))
+    else:
+        assert before == current
+
+
 def assert_legacy_preserved(before, after, keys, current_keys, *, definitions, current_definitions):
     assert before.keys() == after.keys() == keys.keys() == current_keys.keys()
     for table in before:
@@ -236,19 +281,9 @@ def assert_legacy_preserved(before, after, keys, current_keys, *, definitions, c
             )
             continue
         if table != "feedback":
-            if table == "job":
-                assert after[table] == [(*row, None) for row in before[table]]
-            else:
-                assert before[table] == after[table]
+            assert_added_columns(table, before[table], after[table])
             assert keys[table] == current_keys[table]
-            if table == "memory_fts":
-                _assert_search_index_definition(definitions[table], current_definitions[table])
-            elif table == "llm_call":
-                _assert_unpriced_cost_definition(definitions[table], current_definitions[table])
-            elif table == "job":
-                _assert_wait_source_definition(definitions[table], current_definitions[table])
-            else:
-                assert definitions[table] == current_definitions[table]
+            _assert_definition(table, definitions[table], current_definitions[table])
             continue
         assert_feedback_extension(before[table], after[table], keys[table], current_keys[table])
         sql, rootpage = current_definitions[table]

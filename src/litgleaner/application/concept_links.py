@@ -16,6 +16,7 @@ from litgleaner.domain.concept_links import (
     Decision,
     LinkKind,
     MergeCandidate,
+    MergeSource,
     canonical_map,
     latest_decisions,
 )
@@ -51,6 +52,7 @@ class MergeView:
     into_id: str
     into_name: str
     reason: str
+    source: MergeSource
 
 
 def record_from_guide(
@@ -71,7 +73,9 @@ def record_from_guide(
         a, b = item["concept_id"], item["same_as_concept_id"]
         if a in paper and b in known and a != b:
             ctx.store.concept_links.add_merge(
-                MergeCandidate(str(ULID()), a, b, item["reason"], guide.id, guide.created_at)
+                MergeCandidate(
+                    str(ULID()), a, b, item["reason"], guide.id, guide.created_at, "model"
+                )
             )
 
 
@@ -146,6 +150,7 @@ def pending_merges(ctx: AppContext) -> tuple[MergeView, ...]:
                 merge.concept_b,
                 _name(ctx, merge.concept_b),
                 merge.reason,
+                merge.source,
             )
         )
     return tuple(views)

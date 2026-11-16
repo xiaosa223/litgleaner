@@ -3,6 +3,8 @@
 from collections.abc import Mapping
 from typing import Any
 
+from litgleaner.domain.knowledge import CONCEPT_KINDS
+
 EXTRACTION_CONTRACT_VERSION = "v2"
 
 
@@ -53,6 +55,7 @@ EXTRACT_SCHEMA: Mapping[str, Any] = {
                     {
                         "name": _text(200),
                         "role": {"type": "string", "enum": ["core", "prerequisite", "mentioned"]},
+                        "kind": {"type": "string", "enum": list(CONCEPT_KINDS)},
                         "definition": _nullable(_text(2000)),
                         "page": _PAGE,
                     }

@@ -7,12 +7,18 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
+from litgleaner.application import merge_rules
 from litgleaner.application.context import AppContext
 from litgleaner.application.documents import paper_header
 from litgleaner.domain.chunker import ChunkedDocument, estimate_tokens
 from litgleaner.domain.document import Block, NormalizedDocument
 from litgleaner.domain.evidence import MIN_QUOTE_CHARS, clean_untrusted, select_chunks, verify_quote
-from litgleaner.domain.knowledge import ConceptOccurrence, ConceptRole, normalize_concept_name
+from litgleaner.domain.knowledge import (
+    ConceptKind,
+    ConceptOccurrence,
+    ConceptRole,
+    normalize_concept_name,
+)
 from litgleaner.domain.paper import Paper
 from litgleaner.domain.reading import BBox
 
@@ -244,6 +250,7 @@ def ingest_concepts(
             input_hash,
             producer_version,
             now,
+            cast(ConceptKind | None, item.get("kind")),
         )
         current = occurrences.get(concept.id)
         if current is None or (_ROLE_PRIORITY[occurrence.role], occurrence.verified) > (
@@ -253,4 +260,5 @@ def ingest_concepts(
             occurrences[concept.id] = occurrence
     for occurrence in occurrences.values():
         ctx.store.knowledge.add_occurrence(occurrence)
+    merge_rules.propose(ctx, occurrences, now)
     return {**data, "key_concepts": checked}

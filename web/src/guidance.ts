@@ -66,7 +66,10 @@ export interface RelatedView {
   link_id: string; kind: "prerequisite" | "similar" | "contrast"; direction: "out" | "in";
   concept_id: string; name: string; reason: string; confirmed: boolean;
 }
-export interface MergeView { merge_id: string; from_id: string; from_name: string; into_id: string; into_name: string; reason: string }
+export interface MergeView {
+  merge_id: string; from_id: string; from_name: string; into_id: string; into_name: string; reason: string;
+  source: "model" | "rule";
+}
 
 /** 关系的读法：前置是有方向的，相似、对比不分方向。 */
 export function relationLabel(item: RelatedView): string {

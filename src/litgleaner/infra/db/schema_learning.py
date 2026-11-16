@@ -145,9 +145,14 @@ def define_concept_links(metadata: MetaData) -> tuple[Table, Table, Table]:
         Column("concept_a", String, ForeignKey("concept.id"), nullable=False),
         Column("concept_b", String, ForeignKey("concept.id"), nullable=False),
         Column("reason", Text, nullable=False),
-        Column("guide_id", String, ForeignKey("explanation.id"), nullable=False),
+        Column("guide_id", String, ForeignKey("explanation.id")),
         Column("created_at", String, nullable=False),
+        Column("source", String, nullable=False, server_default="model"),
         CheckConstraint("concept_a <> concept_b", name="ck_concept_merge_pair"),
+        CheckConstraint(
+            "(source='model' AND guide_id IS NOT NULL) OR (source='rule' AND guide_id IS NULL)",
+            name="ck_concept_merge_source",
+        ),
         UniqueConstraint("concept_a", "concept_b"),
     )
     decision = Table(

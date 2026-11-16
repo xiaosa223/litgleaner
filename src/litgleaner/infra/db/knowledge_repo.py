@@ -10,6 +10,7 @@ from ulid import ULID
 from litgleaner.domain.knowledge import (
     Concept,
     ConceptAlias,
+    ConceptKind,
     ConceptOccurrence,
     ConceptRole,
     normalize_concept_name,
@@ -38,6 +39,7 @@ def _occurrence(row: Row[Any]) -> ConceptOccurrence:
         row.input_hash,
         row.producer_version,
         row.created_at,
+        cast(ConceptKind | None, row.kind),
     )
 
 
@@ -163,6 +165,7 @@ class SqlKnowledgeRepo:
                     input_hash=occurrence.input_hash,
                     producer_version=occurrence.producer_version,
                     created_at=occurrence.created_at,
+                    kind=occurrence.kind,
                 )
                 .on_conflict_do_nothing(index_elements=["concept_id", "paper_id"])
             )
@@ -202,6 +205,10 @@ class SqlKnowledgeRepo:
                 statement.limit(limit).offset(max(0, offset)),
             )
         )
+
+    def every(self) -> tuple[Concept, ...]:
+        rows = self._db.fetch(select(concept).order_by(concept.c.created_at, concept.c.id))
+        return tuple(_concept(row) for row in rows)
 
     def count(self, topic_id: str | None, query: str) -> int:
         statement = select(func.count()).select_from(_filtered(topic_id, query).subquery())

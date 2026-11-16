@@ -6,6 +6,7 @@ from typing import Literal
 
 LinkKind = Literal["prerequisite", "similar", "contrast"]
 Decision = Literal["confirmed", "rejected"]
+MergeSource = Literal["model", "rule"]
 LINK_KINDS: tuple[LinkKind, ...] = ("prerequisite", "similar", "contrast")
 
 
@@ -26,8 +27,9 @@ class MergeCandidate:
     concept_a: str  # 合并后保留 concept_b
     concept_b: str
     reason: str
-    guide_id: str
+    guide_id: str | None
     created_at: str
+    source: MergeSource
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  groupLabel, hasMore, promptTitle, reviewBar, tally, translation, weekLabel,
+  groupLabel, hasMore, mergeSourceLabel, promptTitle, reviewBar, tally, translation, weekLabel,
   type MyConceptRow, type ReviewItem, type ReviewSummary,
 } from "./knowledgeBase.ts";
 
@@ -55,4 +55,23 @@ test("译名取中文别名，与原名相同时不重复", () => {
 
 test("小结统计各档数量", () => {
   assert.deepEqual(tally(["remembered", "forgot", "remembered", "skipped"]), { remembered: 2, fuzzy: 0, forgot: 1, skipped: 1 });
+});
+
+test("英文术语与中文之间留空格", () => {
+  const item = { name: "ACS-ATCN", aliases: [], prompt: { form: "explain", prompt: null } } as unknown as ReviewItem;
+  assert.equal(promptTitle(item), "用自己的话说说：ACS-ATCN 是什么？");
+  const zh = { ...item, name: "注意力", aliases: [] } as ReviewItem;
+  assert.equal(promptTitle(zh), "用自己的话说说：注意力是什么？");
+});
+
+test("按类型分组：类型名，空的是未分类", () => {
+  const row = (group: string) => ({ group, group_title: "" }) as MyConceptRow;
+  assert.equal(groupLabel(row("method"), "kind", NOW), "方法");
+  assert.equal(groupLabel(row("dataset"), "kind", NOW), "数据集");
+  assert.equal(groupLabel(row(""), "kind", NOW), "未分类");
+});
+
+test("合并候选标明来源", () => {
+  assert.equal(mergeSourceLabel("rule"), "规则提示");
+  assert.equal(mergeSourceLabel("model"), "模型提议");
 });

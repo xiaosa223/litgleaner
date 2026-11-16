@@ -12,6 +12,7 @@ from tests.integration.relation_migration_helpers import (
     CAPTURE_TABLES,
     FTS_RAW_COLUMNS,
     LEARNING_TABLES,
+    assert_added_columns,
     assert_feedback_extension,
     assert_qa_thread_extension,
     assert_search_upgrade_triggers,
@@ -119,7 +120,8 @@ def test_0015_upgrade_preserves_old_facts_triggers_foreign_keys_and_matches_sche
             (thread,) = after["qa_thread"]
             assert thread == (after[table][0][-1], "paper", "P", "Original question", "t", "t")
         else:
-            assert before[table] == after[table] and foreign_keys[table] == current_keys[table]
+            assert_added_columns(table, before[table], after[table])
+            assert foreign_keys[table] == current_keys[table]
     assert_search_upgrade_triggers(triggers, current)
     engine = create_engine(url)
     try:

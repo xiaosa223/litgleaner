@@ -9,8 +9,8 @@
 | 阅读页“导读” | “生成我的导读”（附费用估计）；生成后：这篇在做什么、带着读的三个问题、先弄懂的概念（按掌握程度标“新概念 / 见过 / 你已掌握”，新概念给类比并写明失效之处）、先读哪里。知识库变化后提示“可以重新生成”，不自动重做 |
 | 阅读页“读后” | 三张回答卡片，先写后看：“提交，看评价”或“先存着”；评价逐个概念给“对 / 漏了 / 理解偏了”，附核验过的原文、参考答案和下一步建议；“评价有误？”写入反馈；修改回答保留旧版本 |
 | 阅读页“导读”概念列表、“读后”关键概念 | 每个概念旁“要学 / 已懂 / 不用记”（已表态的显示当前状态和可改的操作）；读后只列核心和前置概念 |
-| 知识库（[ADR 0022](adr/0022-knowledge-base-restructure.md)） | 顶部复习条（到期数和“开始复习”；没有到期时显示下次时间；没有在学概念时提示去待整理挑）；“待整理”按读过的论文分组，每篇最多 8 个核心、前置概念，可“其余都不用记”；“我的概念”只含在学和已掌握，按最近（按周）或按论文分组，可筛状态、检索，计数和分页由服务端给出；概念详情：各篇论文定义并排、你写过的话、相关概念、出现位置、复习记录、改等级、不用记或恢复、合并候选 |
-| 知识库概念详情、我的概念上方 | 相关概念（先懂 / 是它的前置 / 相似 / 对比，附理由；模型提议的可确认或删除，点名字跳转）；疑似同一概念“合并 / 不是”（只列至少一方在我的概念里的），合并后按一个概念记录 |
+| 知识库（[ADR 0022](adr/0022-knowledge-base-restructure.md)） | 顶部复习条（到期数和“开始复习”；没有到期时显示下次时间；没有在学概念时提示去待整理挑）；“待整理”按读过的论文分组，每篇最多 8 个核心、前置概念（标作用和类型），可“其余都不用记”；“我的概念”只含在学和已掌握，按最近（按周）、按论文或按类型（含“未分类”）分组，小卡显示类型，可筛状态、检索，计数和分页由服务端给出；概念详情：各篇论文定义并排、你写过的话、相关概念、出现位置、复习记录、改等级、不用记或恢复、合并候选 |
+| 知识库概念详情、我的概念上方 | 相关概念（先懂 / 是它的前置 / 相似 / 对比，附理由；模型提议的可确认或删除，点名字跳转）；疑似同一概念“合并 / 不是”（只列至少一方在我的概念里的，标明“规则提示”或“模型提议”），合并后按一个概念记录 |
 | 知识库“笔记” | 全部论文的笔记和高亮，最近修改的在前，可筛选，点出处跳回原页 |
 | 设置“数据”、知识库“导出 Markdown” | 个人导出 zip：每篇论文一个 Markdown，我的概念（在学、已掌握）每个一个 Markdown，含回答的全部修订、模型评价、掌握程度和下次复习时间；不调用模型 |
 | 复习会话 `/knowledge/review`（从今天“今日复习”和知识库复习条进入） | 全屏、一次一个概念：提示（重答、解释或辨认）→ 写回忆（可不写）→ 看参照（空格或 ⌘/Ctrl+Enter）→ 自评 1 记得 / 2 模糊 / 3 忘了（含义写在按钮上）；可以“回到原文”“已懂”“不再复习这个”；每次自评立即保存，退出再进从剩下的开始；结束显示各档数量和明天有几个。不调用模型 |
@@ -37,7 +37,7 @@
 | POST | `/api/papers/{id}/answers/{card_id}/evaluate` | 对已存回答请求评价 |
 | POST | `/api/papers/{id}/answers/{card_id}/wrong` | 标记评价有误 |
 | GET | `/api/knowledge/summary` | 复习条：`due`、`next_due_at`、`tomorrow`，以及在学、已掌握、待整理的数量 |
-| GET | `/api/knowledge/mine` | 我的概念：`status=all\|learning\|mastered`、`group=recent\|paper`、`q`、`limit≤200`、`offset`；返回分组行 `items`、行数 `total`、匹配概念数 `concepts`、各状态计数 `counts` |
+| GET | `/api/knowledge/mine` | 我的概念：`status=all\|learning\|mastered`、`group=recent\|paper\|kind`、`q`、`limit≤200`、`offset`；返回分组行 `items`、行数 `total`、匹配概念数 `concepts`、各状态计数 `counts` |
 | GET | `/api/knowledge/pending` | 待整理：按论文分组（`limit≤50`、`offset`），`papers`、`concepts` 为总数 |
 | GET | `/api/knowledge/concepts/{id}/personal` | 概念详情：状态、掌握程度、各论文出现与定义、回答、相关概念、合并、复习记录 |
 | GET | `/api/papers/{id}/concept-states` | 这篇论文的概念及其对用户的状态 |
@@ -46,9 +46,9 @@
 | POST | `/api/knowledge/concepts/{id}/level` | `{level}` 用户改等级（“已懂”= 2） |
 | GET | `/api/knowledge/review` | 本次复习会话：`items`（含出题形式和参照）、到期总数 `due`、会话上限 `limit` |
 | POST | `/api/knowledge/concepts/{id}/review` | `{rating}` 自评，只接受已到期的概念 |
-| GET | `/api/knowledge/merges` | 待确认的疑似同一概念（至少一方在我的概念里） |
+| GET | `/api/knowledge/merges` | 待确认的疑似同一概念（至少一方在我的概念里），`source` 为 `model`（导读时模型提议）或 `rule`（登记概念时宽松键规则产生），理由文案由代码给出 |
 | POST | `/api/knowledge/decisions` | `{target, decision}` 确认或删除关系、合并提议 |
 | GET | `/api/notes` | 全部笔记和高亮 |
 | POST | `/api/exports/mine` | 个人导出 zip（`{include_pdfs}`） |
 
-表：`explanation`（`kind=guide`）、`answer_card`、`answer_evaluation`、`mastery_event`（迁移 0022；0028 加入 `track`、`dismiss`），`paper_correction`（0023），`concept_link`、`concept_merge_candidate`、`concept_decision`（0024），全部只追加。
+表：`explanation`（`kind=guide`）、`answer_card`、`answer_evaluation`、`mastery_event`（迁移 0022；0028 加入 `track`、`dismiss`），`paper_correction`（0023），`concept_link`、`concept_merge_candidate`、`concept_decision`（0024；0029 加入 `source`，`guide_id` 可空并回填规则候选），`concept_occurrence.kind`（0030），全部只追加。

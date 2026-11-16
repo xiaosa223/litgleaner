@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { relationLabel, type MergeView, type RelatedView } from "../guidance";
+import { mergeSourceLabel } from "../knowledgeBase";
 import { useToast } from "../ui";
 import { useAsync } from "../useAsync";
 
@@ -79,7 +80,11 @@ export function MergeList({ merges, title, onChanged }: { merges: MergeView[]; t
       <b>{title}</b>
       {merges.map((m) => (
         <div className="merge-row" key={m.merge_id}>
-          <div>“{m.from_name}” 和 “{m.into_name}”<div className="tag">{m.reason}</div></div>
+          <div>
+            “{m.from_name}” 和 “{m.into_name}”
+            <span className={`badge ${m.source === "rule" ? "b-rule" : "b-model"}`}>{mergeSourceLabel(m.source)}</span>
+            <div className="tag">{m.reason}</div>
+          </div>
           <div className="row" style={{ marginTop: 0 }}>
             <button className="primary sm" disabled={busy === m.merge_id} onClick={() => void decide(m.merge_id, "confirmed")}>合并</button>
             <button className="ghost" disabled={busy === m.merge_id} onClick={() => void decide(m.merge_id, "rejected")}>不是</button>

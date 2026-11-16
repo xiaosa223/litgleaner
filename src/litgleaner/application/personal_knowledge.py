@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -12,13 +12,19 @@ from litgleaner.domain.concept_status import (
     week_start,
 )
 from litgleaner.domain.errors import InvalidRequest
-from litgleaner.domain.knowledge import Concept, normalize_concept_name
+from litgleaner.domain.knowledge import (
+    CONCEPT_KINDS,
+    Concept,
+    ConceptKind,
+    concept_kind,
+    normalize_concept_name,
+)
 from litgleaner.domain.mastery import MasteryState
 
 StatusFilter = Literal["all", "learning", "mastered"]
-Grouping = Literal["recent", "paper"]
+Grouping = Literal["recent", "paper", "kind"]
 STATUS_FILTERS: tuple[StatusFilter, ...] = ("all", "learning", "mastered")
-GROUPINGS: tuple[Grouping, ...] = ("recent", "paper")
+GROUPINGS: tuple[Grouping, ...] = ("recent", "paper", "kind")
 MAX_LIMIT = 200
 
 
@@ -59,6 +65,7 @@ class MyConcept:
     level: int
     due_at: str | None
     papers: int
+    kind: ConceptKind | None
     line: OneLine | None
     touched_at: str | None
 
@@ -175,6 +182,24 @@ def _paper_rows(ctx: AppContext, personal: Personal, chosen: Mapping[str, Concep
     return [(paper_id, titles.get(paper_id, ""), concept) for paper_id, concept in pairs]
 
 
+def _kind_rows(ctx: AppContext, personal: Personal, chosen: Mapping[str, Concept]) -> list[Row]:
+    order: dict[str, int] = {kind: index for index, kind in enumerate(CONCEPT_KINDS)}
+    rows: list[Row] = [
+        (concept_kind(ctx.store.knowledge.occurrences(root)) or "", "", concept)
+        for root, concept in chosen.items()
+    ]
+    rows.sort(key=lambda row: (row[2].name.casefold(), row[2].id))
+    rows.sort(key=lambda row: order.get(row[0], len(order)))
+    return rows
+
+
+_ROWS: dict[str, Callable[[AppContext, Personal, Mapping[str, Concept]], list[Row]]] = {
+    "recent": _recent_rows,
+    "paper": _paper_rows,
+    "kind": _kind_rows,
+}
+
+
 def _line(
     summary: knowledge.ConceptSummary, answers: tuple[learning.UserAnswer, ...]
 ) -> OneLine | None:
@@ -201,6 +226,7 @@ def my_concept(
         state.level,
         state.due_at,
         summary.papers,
+        summary.kind,
         _line(summary, answers.get(concept.id, ())),
         personal.touched_at(concept.id),
     )
@@ -221,7 +247,7 @@ def my_concepts(
         raise InvalidRequest("知识库查询参数越界")
     personal = snapshot(ctx)
     chosen = _chosen(ctx, personal, STATUS_FILTERS[STATUS_FILTERS.index(status)], query)
-    rows = (_recent_rows if group == "recent" else _paper_rows)(ctx, personal, chosen)
+    rows = _ROWS[group](ctx, personal, chosen)
     answers = learning.answers_by_concept(ctx)
     items = tuple(
         MyConceptRow(key, title, my_concept(ctx, personal, concept, answers))

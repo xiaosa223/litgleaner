@@ -10,8 +10,14 @@ from tests.e2e.conftest import Harness, extraction_answer, paper
 from tests.e2e.test_guidance_api import _client
 
 _CONCEPTS = [
-    {"name": "problem", "role": "core", "definition": "We study the problem.", "page": 0},
-    {"name": "works", "role": "prerequisite", "definition": None, "page": 1},
+    {
+        "name": "problem",
+        "role": "core",
+        "kind": "method",
+        "definition": "We study the problem.",
+        "page": 0,
+    },
+    {"name": "works", "role": "prerequisite", "kind": "method", "definition": None, "page": 1},
 ]
 
 
@@ -205,4 +211,25 @@ def test_personal_export_only_writes_personal_concepts(kb):
     archive = zipfile.ZipFile(io.BytesIO(data))
     concept_files = [name for name in archive.namelist() if name.startswith("concepts/")]
     assert len(concept_files) == 1
-    assert archive.read(concept_files[0]).decode().startswith("# problem")
+    text = archive.read(concept_files[0]).decode()
+    assert text.startswith("# problem")
+    assert "概念类型（模型标注，取各次出现中最多的）：方法" in text
+
+
+def test_kind_grouping_shows_unclassified_last_and_pending_rows_carry_kind(kb):
+    _, client, paper_id = kb
+    client.put(f"/api/papers/{paper_id}/reading", json={"status": "reading", "position": None})
+    pending = client.get("/api/knowledge/pending").json()["items"][0]["concepts"]
+    assert {c["kind"] for c in pending} == {"method"}
+    for name in ("problem", "side note"):
+        client.post(
+            f"/api/knowledge/concepts/{_ids(client, name)}/stance", json={"stance": "track"}
+        )
+    page = client.get("/api/knowledge/mine", params={"group": "kind"}).json()
+    rows = [(r["group"], r["concept"]["name"], r["concept"]["kind"]) for r in page["items"]]
+    assert rows == [("method", "problem", "method"), ("", "side note", None)]
+    assert page["total"] == page["concepts"] == 2
+    states = {
+        s["name"]: s["kind"] for s in client.get(f"/api/papers/{paper_id}/concept-states").json()
+    }
+    assert states == {"problem": "method", "works": "method", "side note": None}

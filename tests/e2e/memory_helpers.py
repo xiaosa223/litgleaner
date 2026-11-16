@@ -71,7 +71,7 @@ def extract(harness, paper_id, *, data=None, core="Transformer", **changes):
         else {
             "datasets": [evidence],
             "method": {**evidence, "text": "Attention"},
-            "key_concepts": [{"name": core, "role": "core", "page": 1}],
+            "key_concepts": [{"name": core, "role": "core", "kind": "method", "page": 1}],
         }
     )
     ctx.store.papers.insert_extraction(

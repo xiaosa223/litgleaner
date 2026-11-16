@@ -23,7 +23,9 @@ def _answer(harness: Harness, name: str = "Transformer", definition: str | None 
         "innovation": None,
         "conclusion": None,
         "limitations": [],
-        "key_concepts": [{"name": name, "role": "core", "definition": definition, "page": 0}],
+        "key_concepts": [
+            {"name": name, "role": "core", "kind": "method", "definition": definition, "page": 0}
+        ],
     }
 
 

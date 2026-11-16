@@ -11,7 +11,7 @@ from litgleaner.application.personal_knowledge import (
 )
 from litgleaner.domain.concept_status import PENDING_ROLES, ConceptStatus, ReadOccurrence
 from litgleaner.domain.errors import InvalidRequest, NotFound
-from litgleaner.domain.knowledge import ConceptRole
+from litgleaner.domain.knowledge import ConceptKind, ConceptOccurrence, ConceptRole
 from litgleaner.domain.mastery import MasteryState
 
 PER_PAPER = 8
@@ -32,6 +32,7 @@ class PendingConcept:
     aliases: tuple[AliasView, ...]
     role: ConceptRole
     definition: AuthorDefinition | None
+    kind: ConceptKind | None
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,7 @@ class PaperConceptState:
     definition: AuthorDefinition | None
     status: ConceptStatus
     level: int
+    kind: ConceptKind | None
 
 
 def _pending_by_paper(personal: Personal) -> dict[str, list[tuple[ReadOccurrence, str]]]:
@@ -82,11 +84,22 @@ def _pending_by_paper(personal: Personal) -> dict[str, list[tuple[ReadOccurrence
     return grouped
 
 
-def _definition(ctx: AppContext, concept_id: str, paper_id: str) -> AuthorDefinition | None:
-    for item in ctx.store.knowledge.occurrences(concept_id):
-        if item.paper_id == paper_id and item.verified and item.definition:
-            return AuthorDefinition(item.definition, item.page)
-    return None
+def _in_paper(ctx: AppContext, concept_id: str, paper_id: str) -> ConceptOccurrence | None:
+    return next(
+        (o for o in ctx.store.knowledge.occurrences(concept_id) if o.paper_id == paper_id), None
+    )
+
+
+def _pending_concept(ctx: AppContext, root: str, name: str, item: ReadOccurrence) -> PendingConcept:
+    found = _in_paper(ctx, item.concept_id, item.paper_id)
+    definition = (
+        AuthorDefinition(found.definition, found.page)
+        if found is not None and found.verified and found.definition
+        else None
+    )
+    return PendingConcept(
+        root, name, aliases(ctx, root), item.role, definition, found.kind if found else None
+    )
 
 
 def _paper(
@@ -100,14 +113,7 @@ def _paper(
             named[root] = (rank, concept.name, item)
     ordered = sorted(named.items(), key=lambda kv: (kv[1][0], kv[1][1].casefold(), kv[0]))
     shown = tuple(
-        PendingConcept(
-            root,
-            name,
-            aliases(ctx, root),
-            item.role,
-            _definition(ctx, item.concept_id, paper_id),
-        )
-        for root, (_, name, item) in ordered[:PER_PAPER]
+        _pending_concept(ctx, root, name, item) for root, (_, name, item) in ordered[:PER_PAPER]
     )
     return PendingPaper(paper_id, title, max(e[0].read_at for e in entries), len(named), shown)
 
@@ -170,6 +176,7 @@ def paper_states(ctx: AppContext, paper_id: str) -> tuple[PaperConceptState, ...
                 AuthorDefinition(definition, occurrence.page) if definition else None,
                 status_of(personal, root, states[root]),
                 states[root].level,
+                occurrence.kind,
             )
         )
     result.sort(key=lambda item: (_ROLE_ORDER[item.role], item.name.casefold(), item.concept_id))

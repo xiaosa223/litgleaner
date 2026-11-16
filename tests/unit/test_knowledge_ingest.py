@@ -24,6 +24,9 @@ def _ingest(document: NormalizedDocument, items: list[dict], *, budget: int = 10
     source = extraction_source(paper, document, chunk_document(document, ChunkerConfig()), budget)
     ctx = Mock()
     ctx.store.knowledge.register.return_value = Concept("concept", "GAN", "now")
+    ctx.store.knowledge.every.return_value = ()
+    ctx.store.concept_links.merges.return_value = ()
+    ctx.store.concept_links.decisions.return_value = ()
     data = ingest_concepts(
         ctx,
         "paper",
@@ -38,9 +41,14 @@ def _ingest(document: NormalizedDocument, items: list[dict], *, budget: int = 10
 
 
 def _concept(
-    name: str = "GAN", *, definition: str | None = None, page: int = 0, role: str = "core"
+    name: str = "GAN",
+    *,
+    definition: str | None = None,
+    page: int = 0,
+    role: str = "core",
+    kind: str = "method",
 ) -> dict:
-    return {"name": name, "definition": definition, "page": page, "role": role}
+    return {"name": name, "definition": definition, "page": page, "role": role, "kind": kind}
 
 
 def test_true_term_and_definition_use_original_block_bbox():
@@ -60,6 +68,18 @@ def test_true_term_and_definition_use_original_block_bbox():
         True,
     )
     assert (occurrence.input_hash, occurrence.producer_version) == ("input", "version")
+    assert occurrence.kind == "method"
+
+
+def test_kind_is_stored_and_missing_kind_from_old_extractions_stays_unclassified():
+    doc = _document(
+        Block("heading", "Abstract", 0), Block("text", "We train a GAN on many images.", 0)
+    )
+    ctx, _, _ = _ingest(doc, [_concept(kind="dataset")])
+    assert ctx.store.knowledge.add_occurrence.call_args.args[0].kind == "dataset"
+    legacy = {"name": "GAN", "definition": None, "page": 0, "role": "core"}
+    ctx, _, _ = _ingest(doc, [legacy])
+    assert ctx.store.knowledge.add_occurrence.call_args.args[0].kind is None
 
 
 @pytest.mark.parametrize(
@@ -288,6 +308,9 @@ def test_metadata_is_counted_and_truncated_to_preserve_real_body_evidence():
     assert source.sources[0].text == quote and quote in source.text
     ctx = Mock()
     ctx.store.knowledge.register.return_value = Concept("concept", "GAN", "now")
+    ctx.store.knowledge.every.return_value = ()
+    ctx.store.concept_links.merges.return_value = ()
+    ctx.store.concept_links.decisions.return_value = ()
     data = ingest_concepts(
         ctx,
         "paper",

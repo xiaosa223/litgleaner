@@ -12,6 +12,7 @@ from litgleaner.domain.concept_links import (
     Decision,
     LinkKind,
     MergeCandidate,
+    MergeSource,
 )
 from litgleaner.infra.db.database import Database
 from litgleaner.infra.db.schema import concept_decision, concept_link, concept_merge_candidate
@@ -59,6 +60,7 @@ class SqlConceptLinkRepo:
                 reason=item.reason,
                 guide_id=item.guide_id,
                 created_at=item.created_at,
+                source=item.source,
             )
             .on_conflict_do_nothing(index_elements=["concept_a", "concept_b"])
         )
@@ -87,7 +89,15 @@ class SqlConceptLinkRepo:
             )
         )
         return tuple(
-            MergeCandidate(r.id, r.concept_a, r.concept_b, r.reason, r.guide_id, r.created_at)
+            MergeCandidate(
+                r.id,
+                r.concept_a,
+                r.concept_b,
+                r.reason,
+                r.guide_id,
+                r.created_at,
+                cast(MergeSource, r.source),
+            )
             for r in rows
         )
 

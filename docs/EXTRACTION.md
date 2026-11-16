@@ -15,7 +15,7 @@
 | `code_data` | `{kind, availability, text, url, quote, page}` 数组；区分代码/数据和公开/不公开/未知 |
 | `questions` | 恰好三个 `{question, answer}`；回答是证据对象，节选无法支持时为 `null` |
 | `highlights` | `{kind, quote, page}` 数组；目标、创新、方法、结果四类原句 |
-| `key_concepts` | 沿用名称、角色、原文定义及页码，见 [KNOWLEDGE](KNOWLEDGE.md) |
+| `key_concepts` | 名称、角色、类型 `kind`、原文定义及页码；提示词写明只列值得记住的知识单元，见 [KNOWLEDGE](KNOWLEDGE.md) |
 
 `claims` 字段必须返回；当前节选没有可引用结论时允许空数组，表示缺少证据。空数组不能解释为论文没有主要结论。同样，未提到代码或数据公开情况不能写成“不公开”。
 

@@ -46,7 +46,9 @@ def test_real_extract_pipeline_supplies_memory_without_a_second_model_call(harne
         **extraction_answer(),
         "datasets": [evidence],
         "method": {**evidence, "text": "Attention"},
-        "key_concepts": [{"name": "Transformer", "role": "core", "definition": None, "page": 0}],
+        "key_concepts": [
+            {"name": "Transformer", "role": "core", "kind": "method", "definition": None, "page": 0}
+        ],
     }
     for paper_id in ids:
         state = harness.ctx.store.papers.get_fulltext(paper_id)
@@ -155,7 +157,7 @@ def test_registered_concept_alias_is_a_precise_current_core_name(harness):
             "datasets": [],
             "method": None,
             "key_concepts": [
-                {"name": "Transformer", "role": "core", "page": 1},
+                {"name": "Transformer", "role": "core", "kind": "method", "page": 1},
             ],
         },
     )
@@ -169,7 +171,7 @@ def test_registered_concept_alias_is_a_precise_current_core_name(harness):
             "datasets": [],
             "method": None,
             "key_concepts": [
-                {"name": "变换器", "role": "core", "page": 1},
+                {"name": "变换器", "role": "core", "kind": "method", "page": 1},
             ],
         },
     )
@@ -211,7 +213,8 @@ def test_wrong_container_with_verified_evidence_is_not_a_shared_fact(harness, fi
 
 
 @pytest.mark.parametrize(
-    "concepts", [None, [], [{"name": "Transformer", "role": "mentioned", "page": 1}]]
+    "concepts",
+    [None, [], [{"name": "Transformer", "role": "mentioned", "kind": "method", "page": 1}]],
 )
 def test_core_occurrence_without_current_core_field_is_not_a_core_fact(harness, concepts):
     a, b = add(harness, "a"), add(harness, "b")

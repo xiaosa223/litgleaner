@@ -72,3 +72,16 @@ def test_recognize_needs_definition_containing_term() -> None:
     assert prompt.prompt == "____ explains a prediction by fitting a local surrogate model."
     assert prompt.definition == _DEF
     assert prompt.source == SourcePage("P1", 3, None)
+
+
+def test_mask_term_respects_word_boundaries_for_ascii_terms() -> None:
+    assert mask_term("An SVM baseline.", ("VM",)) is None
+    assert mask_term("EEGNet decodes EEG signals.", ("EEG",)) == "EEGNet decodes ____ signals."
+    assert mask_term("ACS-ATCN, a model.", ("ACS-ATCN",)) == "____, a model."
+    assert mask_term("基于注意力机制的模型", ("注意力",)) == "基于____机制的模型"
+
+
+def test_recognize_falls_back_when_term_only_appears_inside_other_words() -> None:
+    inner = SourcePage("P3", 1, "SVM is a classifier with margins.")
+    materials = _materials(names=("VM",), definitions=(inner,))
+    assert [choose_prompt(materials, n).form for n in range(2)] == ["explain", "explain"]

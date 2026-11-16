@@ -79,7 +79,9 @@ def _answer() -> dict:
             {"kind": "method", "quote": METHOD, "page": 0},
             {"kind": "result", "quote": RESULT, "page": 0},
         ],
-        key_concepts=[{"name": "graph", "role": "core", "definition": METHOD, "page": 0}],
+        key_concepts=[
+            {"name": "graph", "role": "core", "kind": "method", "definition": METHOD, "page": 0}
+        ],
     )
 
 

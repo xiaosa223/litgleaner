@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { dueLabel } from "../guidance";
 import {
-  groupLabel, hasMore, STATUS_LABEL, translation,
+  groupLabel, hasMore, kindLabel, STATUS_LABEL, translation,
   type Grouping, type MyConceptRow, type MyConceptsPage, type StatusFilter,
 } from "../knowledgeBase";
 import { useToast } from "../ui";
@@ -13,7 +13,7 @@ import { MergeSuggestions } from "./ConceptLinks";
 
 const PAGE_SIZE = 40;
 const STACKED = "(max-width: 960px)";
-const GROUPINGS: [Grouping, string][] = [["recent", "最近"], ["paper", "按论文"]];
+const GROUPINGS: [Grouping, string][] = [["recent", "最近"], ["paper", "按论文"], ["kind", "按类型"]];
 
 function useDebounced(value: string, delay = 250): string {
   const [current, setCurrent] = useState(value);
@@ -38,6 +38,7 @@ function Card({ row, selected, showPapers, onSelect }: { row: MyConceptRow; sele
       )}
       <span className="kcard-meta">
         <span className={`stance-now s-${concept.status}`}>{STATUS_LABEL[concept.status]}</span>
+        <span>{kindLabel(concept.kind)}</span>
         {concept.due_at && <span>{dueLabel(concept.due_at)}</span>}
         {showPapers && concept.papers > 1 && <span>{concept.papers} 篇论文</span>}
       </span>

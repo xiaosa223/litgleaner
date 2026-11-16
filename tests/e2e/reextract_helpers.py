@@ -66,6 +66,7 @@ def respond(harness, monkeypatch, *, hook=None, error=None, concepts=True):
                 {
                     "name": "Transformer",
                     "role": "core",
+                    "kind": "method",
                     "page": 0,
                     "definition": QUOTE,
                 }

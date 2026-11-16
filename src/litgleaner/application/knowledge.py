@@ -9,7 +9,13 @@ from litgleaner.application.stages.extract import (
     extraction_producer_version,
 )
 from litgleaner.domain.errors import InvalidRequest, NotFound
-from litgleaner.domain.knowledge import Concept, ConceptAlias, ConceptOccurrence
+from litgleaner.domain.knowledge import (
+    Concept,
+    ConceptAlias,
+    ConceptKind,
+    ConceptOccurrence,
+    concept_kind,
+)
 from litgleaner.domain.reading import BBox
 
 
@@ -37,6 +43,7 @@ class ConceptSummary:
     aliases: tuple[ConceptAlias, ...]
     papers: int
     definition: Definition | None
+    kind: ConceptKind | None
 
 
 @dataclass(frozen=True)
@@ -104,7 +111,13 @@ def summary(ctx: AppContext, item: Concept) -> ConceptSummary:
         if chosen
         else None
     )
-    return ConceptSummary(item, ctx.store.knowledge.aliases(item.id), len(occurrences), definition)
+    return ConceptSummary(
+        item,
+        ctx.store.knowledge.aliases(item.id),
+        len(occurrences),
+        definition,
+        concept_kind(occurrences),
+    )
 
 
 def concepts(

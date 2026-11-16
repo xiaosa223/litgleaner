@@ -2,7 +2,7 @@ import { ArrowUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { ConceptStance } from "../ConceptStance";
-import { hasMore, ROLE_LABEL, translation, type PendingPage, type PendingPaper } from "../knowledgeBase";
+import { hasMore, kindLabel, ROLE_LABEL, translation, type PendingPage, type PendingPaper } from "../knowledgeBase";
 import { paperPageLink } from "../pageLink";
 import { useToast } from "../ui";
 import { useAsync } from "../useAsync";
@@ -34,6 +34,7 @@ function PaperGroup({ paper, onChanged }: { paper: PendingPaper; onChanged: () =
               <b>{concept.name}</b>
               {translation(concept) && <span className="z">{translation(concept)}</span>}
               <span className="role">{ROLE_LABEL[concept.role]}</span>
+              <span className="role">{kindLabel(concept.kind)}</span>
             </div>
             {concept.definition && (
               <div className="pending-def"><span className="badge b-author">作者原话</span> {concept.definition.quote}</div>

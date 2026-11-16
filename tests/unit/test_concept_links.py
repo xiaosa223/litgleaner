@@ -7,7 +7,9 @@ from litgleaner.domain.concept_links import (
 
 
 def _merge(id_: str, a: str, b: str) -> MergeCandidate:
-    return MergeCandidate(id_, a, b, "同一概念的不同写法", "g", "2026-11-14T00:00:00+00:00")
+    return MergeCandidate(
+        id_, a, b, "同一概念的不同写法", "g", "2026-11-14T00:00:00+00:00", "model"
+    )
 
 
 def _decide(target: str, decision: str, at: str) -> ConceptDecision:

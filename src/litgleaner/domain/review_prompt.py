@@ -45,11 +45,21 @@ class ReviewPrompt:
     source: SourcePage | None = None
 
 
+def _ascii_word(char: str) -> bool:
+    return char.isascii() and char.isalnum()
+
+
+def _term_pattern(term: str) -> str:
+    before = r"(?<![A-Za-z0-9])" if _ascii_word(term[0]) else ""
+    after = r"(?![A-Za-z0-9])" if _ascii_word(term[-1]) else ""
+    return before + re.escape(term) + after
+
+
 def mask_term(text: str, names: tuple[str, ...]) -> str | None:
     terms = sorted({n.strip() for n in names if len(n.strip()) >= _MIN_TERM}, key=len, reverse=True)
     if not terms:
         return None
-    pattern = re.compile("|".join(re.escape(term) for term in terms), re.IGNORECASE)
+    pattern = re.compile("|".join(_term_pattern(term) for term in terms), re.IGNORECASE)
     masked = pattern.sub(MASK, text)
     return masked if masked != text else None
 

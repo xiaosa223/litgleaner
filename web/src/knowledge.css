@@ -16,7 +16,8 @@
 .pending-row:first-child { border-top: 0; }
 .pending-name { min-width: 0; font-size: 14px; }
 .pending-name .z { color: var(--muted); margin-left: 8px; font-size: 13px; }
-.pending-name .role { margin-left: 8px; font-size: 11px; color: var(--muted); background: var(--fill); border-radius: 999px; padding: 1px 7px; }
+.pending-name .role { display: inline-block; white-space: nowrap; margin-left: 8px; font-size: 11px; color: var(--muted); background: var(--fill); border-radius: 999px; padding: 1px 7px; }
+.badge.b-rule { background: var(--fill); color: var(--muted); margin-left: 6px; }
 .pending-def { grid-column: 1; font-size: 12.5px; color: var(--muted); line-height: 1.5; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .pending-row .stance { grid-column: 2; grid-row: 1 / span 2; }
 .pending-foot { display: flex; align-items: center; gap: 12px; justify-content: flex-end; padding-top: 6px; border-top: 1px solid var(--line); }

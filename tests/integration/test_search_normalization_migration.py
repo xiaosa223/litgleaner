@@ -112,7 +112,9 @@ def test_new_records_and_all_delete_paths_keep_search_copies_consistent(legacy):
         "VALUES ('P2','new','v','{\"summary\":\"ＦＡＣＴ\"}','t')",
         "UPDATE extraction SET data='{\"summary\":\"ＵＰＤＡＴＥＤ\"}' WHERE paper_id='P2'",
         "INSERT INTO concept VALUES ('C2','ＮＥＷ ＣＯＮＣＥＰＴ','t')",
-        "INSERT INTO concept_occurrence VALUES ('C2','P2','core',NULL,2,NULL,0,'new','v','t')",
+        "INSERT INTO concept_occurrence(concept_id,paper_id,role,definition,page,bbox,verified,"
+        "input_hash,producer_version,created_at) "
+        "VALUES ('C2','P2','core',NULL,2,NULL,0,'new','v','t')",
         "DELETE FROM concept_occurrence WHERE concept_id='C2'",
         "DELETE FROM concept WHERE id='C2'",
         "DELETE FROM annotation WHERE id='N2'",
