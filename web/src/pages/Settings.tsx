@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { ModelSetupForm } from "../ModelSetup";
+import { LocalAgents } from "../AgentSettings";
 import { taskSummary } from "../modelForm";
 import { usePref, useTranslateMode } from "../prefs";
 import type { View } from "../ReaderHeader";
@@ -63,7 +64,11 @@ export function Settings() {
   const [costs] = useAsync(() => api.costs(), []);
   const [models, reloadModels] = useAsync(() => api.models(), []);
   const [editing, setEditing] = useState(false);
-  const rows = models.state === "ready" ? taskSummary(models.data) : [];
+  const rows = models.state === "ready" ? taskSummary(models.data).map((row) => {
+    const provider = models.data.tasks.find((task) => task.task === row.task)?.provider;
+    const agent = provider === "local_codex" ? "Codex" : provider === "local_claude" ? "Claude" : null;
+    return agent ? { ...row, model: `${agent} · 默认模型` } : row;
+  }) : [];
   const configured = rows.some((row) => row.status === "ready");
   useEffect(() => {
     if (window.location.hash === "#export") document.getElementById("export")?.scrollIntoView({ block: "center" });
@@ -101,6 +106,8 @@ export function Settings() {
         </Modal>
       )}
       </div>
+
+      <LocalAgents onChanged={reloadModels} />
 
       <h2 className="block-title">外观</h2>
       <div className="group">

@@ -29,6 +29,7 @@ from litgleaner.adapters.fulltext.semantic_scholar import SemanticScholarFullTex
 from litgleaner.adapters.fulltext.unpaywall import UnpaywallFullText
 from litgleaner.adapters.llm.anthropic import AnthropicMessagesLLM
 from litgleaner.adapters.llm.gemini import GeminiLLM
+from litgleaner.adapters.llm.local_agent import LocalAgentLLM
 from litgleaner.adapters.llm.openai import OpenAIChatLLM, OpenAIResponsesLLM
 from litgleaner.adapters.parsers.mineru_cloud import MinerUCloudParser
 from litgleaner.adapters.parsers.pdf_text import PdfTextParser
@@ -186,6 +187,8 @@ def _build[T](
 def _load_prompts(config: LoadedConfig) -> dict[str, Prompt]:
     directory = config.path(config.app.prompts_dir)
     names = {task.prompt for task in config.llm.tasks.values()}
+    if config.llm.local_agents.selected is not None and "ask" not in config.llm.tasks:
+        names.add("ask")
     prompts: dict[str, Prompt] = {}
     for name in names:
         path = directory / f"{name}.md"
@@ -227,6 +230,17 @@ def build_llm(
                 }
             ),
             daily_budget_usd=setting.daily_budget_usd,
+        )
+    selected = config.llm.local_agents.selected
+    if selected is not None:
+        # 保留 tasks.ask 作为 API 配置；停用本机助手即可恢复，其他任务路由不变。
+        previous = config.llm.tasks.get("ask")
+        prompt = prompts[previous.prompt if previous else "ask"]
+        routes["ask"] = TaskRoute(
+            LocalAgentLLM(f"local_{selected}", {"agent": selected}),
+            "default",
+            prompt,
+            provider_version=stable_hash({"adapter": "local_agent", "agent": selected}),
         )
     budget = config.llm.budget
     return LLMGateway(

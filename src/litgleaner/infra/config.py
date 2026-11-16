@@ -155,6 +155,17 @@ class LLMBudget(FrozenModel):
     daily_tokens_unpriced: int = Field(default=2_000_000, ge=0, strict=True)
 
 
+class LocalAgentPreferences(FrozenModel):
+    selected: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,47}$")
+    disabled: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _selection_enabled(self) -> "LocalAgentPreferences":
+        if self.selected is not None and self.selected in self.disabled:
+            raise ValueError("selected_agent_disabled")
+        return self
+
+
 class LLMFile(FrozenModel):
     providers: Mapping[str, AdapterConfig] = Field(default_factory=dict)
     tasks: Mapping[
@@ -175,6 +186,7 @@ class LLMFile(FrozenModel):
         LLMTask,
     ] = Field(default_factory=dict)
     budget: LLMBudget = LLMBudget(daily_usd=2)
+    local_agents: LocalAgentPreferences = Field(default_factory=LocalAgentPreferences)
 
 
 class JournalSet(FrozenModel):

@@ -42,6 +42,7 @@ uv run litgleaner serve        # 只监听本机，打印启动链接并打开�
 | 查看历史结果是否过期 | `stale` 零费用核对；`--format json` 输出全部历史及无法完整核验的原因，见 [docs/STALE.md](docs/STALE.md) |
 | 显式重提取历史论文 | `reextract` 预览，`--execute --plan-hash` 确认排队，`run --stage reextract` 消费；缓存、冻结与费用见 [docs/EXTRACTION.md](docs/EXTRACTION.md#显式历史重提取) |
 | 查询文库论文的事实关系 | 本地只读接口 `/api/papers/{id}/memory-facts`，见 [docs/PAPER-MEMORY.md](docs/PAPER-MEMORY.md) |
+| 使用本机 Agent 问论文 | 设置 → 本机 Agent → 验证并使用；支持 Claude Code / Codex，提供论文和相关记忆上下文，逐项禁用可恢复 API，见 [接入决定](docs/adr/0018-local-agent-discovery.md) |
 | 打开或回看时查询阅读记忆 | 只读 `/api/papers/{id}/reading-memory`，返回最多三条当前关系、双向引用及用户笔记摘句，见 [docs/READING-MEMORY.md](docs/READING-MEMORY.md) |
 | 查看文库共同引用的重要前作 | 只读 `/api/memory/important-works`，返回计票门槛和逐篇原始引文，见 [docs/PAPER-MEMORY.md](docs/PAPER-MEMORY.md#文库重要前作) |
 | 计算本地论文向量 | `memory reembed` 预览，`memory reembed --execute` 显式重算，见 [docs/LOCAL-EMBEDDINGS.md](docs/LOCAL-EMBEDDINGS.md) |

@@ -19,25 +19,35 @@ from datetime import date
 from pathlib import Path
 
 import uvicorn
+from jsonschema import Draft202012Validator
 
 from litgleaner.adapters.feishu.listener import FeishuListener
+from litgleaner.adapters.llm.local_agent import LocalAgentLLM, discover_agents
 from litgleaner.adapters.secrets import SystemSecretStore
 from litgleaner.application.context import AppContext
 from litgleaner.application.inbound import apply_click
+from litgleaner.application.llm_gateway import Prompt, TaskRoute
 from litgleaner.application.pipeline import RunReport, has_on_demand_work, run_pipeline
 from litgleaner.application.topic_setup import define_topic, revise_topic, with_confirmed_query
 from litgleaner.application.topics import ACTIVE, activate_topic, pause_topic
 from litgleaner.bootstrap import LLMS, build_feishu_listener, build_llm, build_model_client
 from litgleaner.cli_shared import try_run_lock
-from litgleaner.domain.errors import ConfigError, InvalidRequest, NotFound
+from litgleaner.domain.errors import (
+    BudgetExceeded,
+    ConfigError,
+    InvalidRequest,
+    LitGleanerError,
+    NotFound,
+)
 from litgleaner.domain.glossary import Glossary, GlossaryTerm
 from litgleaner.domain.topic import Topic, TopicQuery
-from litgleaner.infra.config import LoadedConfig
+from litgleaner.infra.config import LoadedConfig, LocalAgentPreferences
 from litgleaner.infra.db.backup import ensure_daily_snapshot
 from litgleaner.infra.model_settings import ModelConfigFile, SecretOverlay, prepare, settings_view
 from litgleaner.infra.topic_files import TopicFiles
 from litgleaner.ports.inbound import CardClick
-from litgleaner.ports.llm import LLM
+from litgleaner.ports.llm import LLM, LLMCall, LLMRequest
+from litgleaner.ports.local_agents import AgentProbe, AgentSettingsView, AgentView
 from litgleaner.ports.model_settings import (
     CatalogDraft,
     ModelDraft,
@@ -111,6 +121,120 @@ class ModelRuntime:
             self._file.commit(candidate, name, draft.api_key)
             self._ctx = replace(self._ctx, llm=gateway)
             return view
+
+    def agents_view(self) -> AgentSettingsView:
+        # 检测子进程不持运行时锁；只获取版本，不发模型请求。
+        discovered = discover_agents()
+        with self._lock:
+            preferences = self._file.config.llm.local_agents
+            return AgentSettingsView(
+                tuple(
+                    AgentView(
+                        item.id,
+                        item.name,
+                        item.installed,
+                        item.supported,
+                        item.id not in preferences.disabled,
+                        item.id == preferences.selected,
+                        item.version,
+                        item.detail,
+                    )
+                    for item in discovered
+                ),
+                preferences.selected,
+            )
+
+    def save_agents(self, selected: str | None, disabled: tuple[str, ...]) -> AgentSettingsView:
+        discovered = {item.id: item for item in discover_agents()}
+        if set(disabled) - discovered.keys() or (
+            selected is not None and selected not in discovered
+        ):
+            raise InvalidRequest("请选择列表中的本机 Agent")
+        if selected is not None:
+            item = discovered[selected]
+            if selected in disabled:
+                raise InvalidRequest("请先启用这个 Agent，再用于论文问答")
+            if not item.installed or not item.supported:
+                raise InvalidRequest("这个 Agent 暂时无法连接，请先安装或选择其他 Agent")
+        preferences = LocalAgentPreferences(
+            selected=selected, disabled=tuple(sorted(set(disabled)))
+        )
+        with self._lock:
+            config = self._file.config
+            candidate = replace(
+                config, llm=config.llm.model_copy(update={"local_agents": preferences})
+            )
+            gateway = build_llm(candidate, self._ctx.store, self._ctx.clock, self._file.secrets)
+            self._file.commit(candidate, None, None)
+            self._ctx = replace(self._ctx, llm=gateway)
+        return self.agents_view()
+
+    def test_agent(self, agent: str) -> AgentProbe:
+        info = next((item for item in discover_agents() if item.id == agent), None)
+        if info is None or not info.installed or not info.supported:
+            return AgentProbe(False, "agent_unavailable")
+        with self._lock:
+            if agent in self._file.config.llm.local_agents.disabled:
+                return AgentProbe(False, "agent_disabled")
+            ctx = self._ctx
+        schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["ok"],
+            "properties": {"ok": {"type": "boolean", "const": True}},
+        }
+        client = LocalAgentLLM(f"local_{agent}", {"agent": agent, "timeout_seconds": 60})
+        try:
+            gateway = replace(
+                ctx.llm,
+                routes={"ask": TaskRoute(client, "default", Prompt("ask", "connection test"))},
+            )
+            gateway.check_budget("ask")
+            response = client.complete(
+                LLMRequest(
+                    "ask",
+                    "default",
+                    "Return only the JSON object requested. Do not use tools.",
+                    'Connection test. Return {"ok":true}.',
+                    schema,
+                )
+            )
+            valid = Draft202012Validator(schema).is_valid(response.data)
+            ctx.store.runs.record_llm_call(
+                LLMCall(
+                    "configuration_test",
+                    response.model,
+                    "local-agent-probe-1",
+                    response.input_tokens,
+                    response.output_tokens,
+                    response.cost_usd,
+                    valid,
+                ),
+                ctx.now_iso(),
+            )
+            if not valid:
+                return AgentProbe(False, "agent_test_failed")
+            return AgentProbe(True)
+        except BudgetExceeded:
+            return AgentProbe(False, "budget_exceeded")
+        except Exception as error:
+            if isinstance(error, LitGleanerError) and (usage := error.model_usage) is not None:
+                ctx.store.runs.record_llm_call(
+                    LLMCall(
+                        "configuration_test",
+                        usage.model,
+                        "local-agent-probe-1",
+                        usage.input_tokens,
+                        usage.output_tokens,
+                        usage.cost_usd,
+                        False,
+                    ),
+                    ctx.now_iso(),
+                )
+            # CLI 可能回显登录信息、代理和用户配置路径；只传稳定状态。
+            return AgentProbe(False, "agent_test_failed")
+        finally:
+            client.close()
 
     def create(self, fields: TopicFields) -> Topic:
         with self._lock:

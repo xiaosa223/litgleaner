@@ -17,6 +17,10 @@ from litgleaner.domain.language import language_name
 from litgleaner.domain.qa import Question
 from litgleaner.domain.qa_memory import CONTRACT, QASource
 
+_HISTORY_TOKEN_BUDGET = 600
+_HISTORY_LIMIT = 4
+_HISTORY_PURPOSE = "仅用于理解本篇论文的连续追问；历史回答不是证据，引用只能来自本轮 sources。"
+
 
 def producer_version(ctx: AppContext) -> str | None:
     route = ctx.llm.routes.get("ask")
@@ -45,9 +49,11 @@ class _Builder:
     basis: StaleInputs
     system: str
     profile: str
+    budget: int = TOKEN_BUDGET
     sources: list[QASource] = field(default_factory=list)
     relations: list[dict[str, Any]] = field(default_factory=list)
     backgrounds: dict[str, Mapping[str, Any]] = field(default_factory=dict)
+    history: list[dict[str, Any]] = field(default_factory=list)
 
     def data(
         self,
@@ -56,7 +62,7 @@ class _Builder:
         backgrounds: Mapping[str, Mapping[str, Any]],
     ) -> dict[str, Any]:
         ids = {self.question.paper_id, *(source.paper_id for source in sources)}
-        return {
+        data: dict[str, Any] = {
             "paper_id": self.question.paper_id,
             "question": self.question.text,
             "selection": self.question.selection,
@@ -71,6 +77,9 @@ class _Builder:
                 id_: dict(data.get("fields", {})) for id_, data in backgrounds.items()
             },
         }
+        if self.history:
+            data["conversation_history"] = {"purpose": _HISTORY_PURPOSE, "turns": self.history}
+        return data
 
     def fits(
         self,
@@ -85,7 +94,7 @@ class _Builder:
                 self.data(sources, relations, backgrounds), ensure_ascii=False, sort_keys=True
             )
         )
-        return qa_token_count(self.system + wrap_untrusted(text)) <= limit
+        return qa_token_count(self.system + wrap_untrusted(text)) <= min(limit, self.budget)
 
     def add(self, source: QASource, *, limit: int = TOKEN_BUDGET) -> bool:
         if source.id in {item.id for item in self.sources}:
@@ -112,7 +121,7 @@ def _main(builder: _Builder, found: QARetrieval) -> None:
     memory = found.relations or any(
         s.paper_id != question.paper_id or s.kind != "author" for s in found.sources
     )
-    limit = TOKEN_BUDGET - 1000 if memory else TOKEN_BUDGET
+    limit = builder.budget - 1000 if memory else builder.budget
     for source in found.sources:
         if (
             source.paper_id == question.paper_id
@@ -150,6 +159,66 @@ def _memory(builder: _Builder, found: QARetrieval) -> None:
                 builder.backgrounds = backgrounds
 
 
+def _excerpt(text: str, tokens: int) -> tuple[str, bool]:
+    if qa_token_count(text) <= tokens:
+        return text, False
+    low, high = 0, len(text)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if qa_token_count(text[:middle] + "…") <= tokens:
+            low = middle
+        else:
+            high = middle - 1
+    return text[:low] + "…", True
+
+
+def _history_turns(ctx: AppContext, question: Question) -> list[dict[str, Any]]:
+    """只读同篇最近已完成的对话；历史作为语义线索，不加入规范证据清单。"""
+    turns: list[dict[str, Any]] = []
+    for previous in reversed(ctx.store.qa.questions(question.paper_id, limit=20)):
+        if (
+            previous.id == question.id
+            or previous.created_at > question.created_at
+            or previous.reading_language != question.reading_language
+        ):
+            continue
+        answer = ctx.store.qa.answer(previous.id)
+        if (
+            answer is None
+            or answer.paper_id != question.paper_id
+            or answer.created_at > question.created_at
+            or not answer.statements
+        ):
+            continue
+        text, question_cut = _excerpt(previous.text, 100)
+        response, answer_cut = _excerpt("\n".join(s.text for s in answer.statements), 240)
+        turns.append(
+            {
+                "question_id": previous.id,
+                "question": text,
+                "answer": response,
+                "truncated": question_cut or answer_cut,
+            }
+        )
+        if len(turns) == _HISTORY_LIMIT:
+            break
+    return turns
+
+
+def _history(builder: _Builder, turns: list[dict[str, Any]]) -> None:
+    builder.budget = TOKEN_BUDGET
+    for turn in turns:
+        candidate = [turn, *builder.history]
+        history = {"purpose": _HISTORY_PURPOSE, "turns": candidate}
+        if qa_token_count(json.dumps(history, ensure_ascii=False)) > _HISTORY_TOKEN_BUDGET:
+            break
+        previous = builder.history
+        builder.history = candidate
+        if not builder.fits(builder.sources, builder.relations, builder.backgrounds):
+            builder.history = previous
+            break
+
+
 def prepare(ctx: AppContext, question: Question) -> dict[str, Any]:
     basis = StaleInputs(ctx, ctx.store.stale_snapshot())
     if question.paper_id not in basis.papers:
@@ -161,12 +230,20 @@ def prepare(ctx: AppContext, question: Question) -> dict[str, Any]:
     validate_selection(document, question.selection, question.page)
     route = ctx.llm.require_route("ask")
     system = route.prompt.render({"output_language": language_name(question.reading_language)})
-    builder = _Builder(question, basis, system, research_profile(basis))
+    turns = _history_turns(ctx, question)
+    builder = _Builder(
+        question,
+        basis,
+        system,
+        research_profile(basis),
+        budget=TOKEN_BUDGET - _HISTORY_TOKEN_BUDGET if turns else TOKEN_BUDGET,
+    )
     if not builder.fits([], [], {}):
         raise InvalidRequest("问答输入过长，请缩小问题或系统提示后重新提问")
     found = collect(ctx, question, basis)
     _main(builder, found)
     _memory(builder, found)
+    _history(builder, turns)
     data = builder.data(builder.sources, builder.relations, builder.backgrounds)
     text = clean_untrusted(json.dumps(data, ensure_ascii=False, sort_keys=True))
     return {

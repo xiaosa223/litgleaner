@@ -84,16 +84,17 @@ def settings_view(
     tasks = []
     for name in TASKS:
         task = config.llm.tasks.get(name)
+        selected = config.llm.local_agents.selected if name == "ask" else None
         demonstration = bool(
             task and task.provider in by_name and by_name[task.provider].demonstration
         )
         tasks.append(
             ModelTaskView(
                 name,
-                task.provider if task else None,
-                task.model if task else None,
-                name in ready and not demonstration,
-                demonstration,
+                f"local_{selected}" if selected else (task.provider if task else None),
+                "default" if selected else (task.model if task else None),
+                name in ready and (bool(selected) or not demonstration),
+                demonstration and not selected,
                 task.daily_budget_usd if task else None,
             )
         )

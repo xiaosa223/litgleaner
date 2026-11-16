@@ -3,6 +3,7 @@ import type { ProfileGuess } from "./topicProfile";
 import type { ConceptCard, ConceptCards, GuidePage, MasteryState, MergeView, MetadataField, MetadataView, Rating } from "./guidance";
 import type { Identified } from "./identify";
 import type { CatalogBody, CatalogResult, ModelBody, ModelSettingsView, ProbeResult } from "./modelForm";
+import type { AgentProbeResult, AgentSettingsBody, AgentSettingsView } from "./localAgents";
 import type { QaSubmission, QaView } from "./qa";
 import type { DraftPreview, DraftStatus, DraftView, QueryBody } from "./topicQuery";
 import type { BackfillPlan, ProfileBody, TopicDetail } from "./topicSettings";
@@ -234,6 +235,9 @@ export const api = {
   rateReview: (conceptId: string, rating: Rating) =>
     send<MasteryState>("POST", `/api/knowledge/concepts/${encodeURIComponent(conceptId)}/review`, { rating }),
   models: () => get<ModelSettingsView>("/api/settings/models"),
+  agents: () => get<AgentSettingsView>("/api/settings/agents"),
+  saveAgents: (body: AgentSettingsBody) => send<AgentSettingsView>("PUT", "/api/settings/agents", body),
+  testAgent: (agent: string) => send<AgentProbeResult>("POST", "/api/settings/agents/test", { agent }),
   /** 用草稿参数实际调用一次模型：会产生很少的费用，不保存任何东西。 */
   testModel: (body: ModelBody) => send<ProbeResult>("POST", "/api/settings/models/test", body),
   saveModel: (body: ModelBody) => send<ModelSettingsView>("PUT", "/api/settings/models", body),
