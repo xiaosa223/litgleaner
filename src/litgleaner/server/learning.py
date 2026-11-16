@@ -6,7 +6,16 @@ from typing import Literal
 from fastapi import FastAPI, Query
 from pydantic import Field
 
-from litgleaner.application import answers, concept_links, guide, learning
+from litgleaner.application import (
+    answers,
+    concept_detail,
+    concept_links,
+    guide,
+    knowledge_pending,
+    learning,
+    personal_knowledge,
+    review_session,
+)
 from litgleaner.domain.errors import NotFound
 from litgleaner.domain.mastery import MasteryState
 from litgleaner.server.runtime import Context
@@ -38,6 +47,15 @@ class DecisionBody(_Body):
 
 class ReviewBody(_Body):
     rating: Literal["remembered", "fuzzy", "forgot"]
+
+
+class StanceBody(_Body):
+    stance: Literal["track", "dismiss"]
+
+
+@dataclass(frozen=True)
+class Dismissed:
+    dismissed: int
 
 
 @dataclass(frozen=True)
@@ -94,34 +112,70 @@ def _install_guide(app: FastAPI) -> None:
 
 
 def _install_knowledge(app: FastAPI) -> None:
-    @app.get("/api/knowledge/cards")
-    def concept_cards(
-        ctx: Context,
-        q: str = Query(default="", max_length=500),
-        topic_id: str | None = None,
-        limit: int = Query(default=200, ge=1, le=200),
-        offset: int = Query(default=0, ge=0),
-    ) -> learning.ConceptCards:
-        return learning.concept_cards(ctx, topic_id=topic_id, query=q, limit=limit, offset=offset)
+    _install_personal(app)
 
     @app.post("/api/knowledge/concepts/{concept_id}/level")
     def set_level(ctx: Context, concept_id: str, body: LevelBody) -> MasteryState:
         return learning.set_level(ctx, concept_id, body.level)
+
+    @app.post("/api/knowledge/concepts/{concept_id}/stance")
+    def stance(ctx: Context, concept_id: str, body: StanceBody) -> knowledge_pending.ConceptState:
+        return knowledge_pending.stance(ctx, concept_id, body.stance)
+
+    @app.post("/api/knowledge/papers/{paper_id}/dismiss-pending")
+    def dismiss_pending(ctx: Context, paper_id: str) -> Dismissed:
+        return Dismissed(knowledge_pending.dismiss_pending(ctx, paper_id))
 
     @app.post("/api/knowledge/concepts/{concept_id}/review")
     def review(ctx: Context, concept_id: str, body: ReviewBody) -> MasteryState:
         return learning.review(ctx, concept_id, body.rating)
 
     @app.get("/api/knowledge/review")
-    def due(
-        ctx: Context, limit: int = Query(default=20, ge=1, le=100)
-    ) -> tuple[learning.ConceptCard, ...]:
-        return learning.due_cards(ctx, limit)
+    def review_queue(ctx: Context) -> review_session.ReviewSession:
+        return review_session.session(ctx)
 
     @app.get("/api/knowledge/merges")
     def merges(ctx: Context) -> tuple[concept_links.MergeView, ...]:
-        return concept_links.pending_merges(ctx)
+        return concept_detail.personal_merges(ctx)
 
     @app.post("/api/knowledge/decisions", status_code=204)
     def decide(ctx: Context, body: DecisionBody) -> None:
         concept_links.decide(ctx, body.target, body.decision)
+
+
+def _install_personal(app: FastAPI) -> None:
+    @app.get("/api/knowledge/summary")
+    def summary(ctx: Context) -> review_session.ReviewSummary:
+        return review_session.summary(ctx)
+
+    @app.get("/api/knowledge/mine")
+    def mine(
+        ctx: Context,
+        *,
+        status: Literal["all", "learning", "mastered"] = "all",
+        group: Literal["recent", "paper"] = "recent",
+        q: str = Query(default="", max_length=500),
+        limit: int = Query(default=50, ge=1, le=personal_knowledge.MAX_LIMIT),
+        offset: int = Query(default=0, ge=0),
+    ) -> personal_knowledge.MyConceptsPage:
+        return personal_knowledge.my_concepts(
+            ctx, status=status, group=group, query=q, limit=limit, offset=offset
+        )
+
+    @app.get("/api/knowledge/pending")
+    def pending(
+        ctx: Context,
+        limit: int = Query(default=5, ge=1, le=knowledge_pending.MAX_PAPERS),
+        offset: int = Query(default=0, ge=0),
+    ) -> knowledge_pending.PendingPage:
+        return knowledge_pending.pending(ctx, limit=limit, offset=offset)
+
+    @app.get("/api/knowledge/concepts/{concept_id}/personal")
+    def personal(ctx: Context, concept_id: str) -> concept_detail.PersonalDetail:
+        return concept_detail.detail(ctx, concept_id)
+
+    @app.get("/api/papers/{paper_id}/concept-states")
+    def paper_states(
+        ctx: Context, paper_id: str
+    ) -> tuple[knowledge_pending.PaperConceptState, ...]:
+        return knowledge_pending.paper_states(ctx, paper_id)

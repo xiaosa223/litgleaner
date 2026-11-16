@@ -1,7 +1,7 @@
 // 概念关系与疑似重复（第 12.7 节）：模型在生成导读时提议并附理由，你确认或删除；不影响掌握程度。
 import { useState } from "react";
 import { api } from "../api";
-import { relationLabel, type ConceptCard, type MergeView } from "../guidance";
+import { relationLabel, type MergeView, type RelatedView } from "../guidance";
 import { useToast } from "../ui";
 import { useAsync } from "../useAsync";
 
@@ -22,16 +22,17 @@ function useDecide(onDone: () => void) {
   return { busy, decide };
 }
 
-export function Related({ card, onSelect, onChanged }: {
-  card: ConceptCard; onSelect: (conceptId: string) => void; onChanged: () => void;
+export function Related({ related, merged, onSelect, onChanged }: {
+  related: RelatedView[]; merged: { merge_id: string; name: string }[];
+  onSelect: (conceptId: string) => void; onChanged: () => void;
 }) {
   const { busy, decide } = useDecide(onChanged);
-  if (card.related.length === 0 && card.merged.length === 0) return null;
+  if (related.length === 0 && merged.length === 0) return null;
   return (
     <>
-      {card.merged.length > 0 && (
+      {merged.length > 0 && (
         <div className="tag" style={{ marginTop: 6 }}>
-          也叫：{card.merged.map((m) => (
+          也叫：{merged.map((m) => (
             <span key={m.merge_id} className="alias">
               {m.name}
               <button className="link-btn" disabled={busy === m.merge_id} title="不是同一个概念，拆开"
@@ -40,11 +41,11 @@ export function Related({ card, onSelect, onChanged }: {
           ))}
         </div>
       )}
-      {card.related.length > 0 && (
+      {related.length > 0 && (
         <>
           <div className="lbl">相关概念</div>
           <ul className="related">
-            {card.related.map((item) => (
+            {related.map((item) => (
               <li key={item.link_id} className={item.confirmed ? "" : "proposed"}>
                 <span className="rk">{relationLabel(item)}</span>
                 <button className="link-btn" onClick={() => onSelect(item.concept_id)}>{item.name}</button>
@@ -67,12 +68,16 @@ export function Related({ card, onSelect, onChanged }: {
 
 export function MergeSuggestions({ version, onChanged }: { version: number; onChanged: () => void }) {
   const [loaded, reload] = useAsync(() => api.pendingMerges(), [version]);
-  const { busy, decide } = useDecide(() => { reload(); onChanged(); });
   if (loaded.state !== "ready" || loaded.data.length === 0) return null;
+  return <MergeList merges={loaded.data} title="这几组可能是同一个概念" onChanged={() => { reload(); onChanged(); }} />;
+}
+
+export function MergeList({ merges, title, onChanged }: { merges: MergeView[]; title: string; onChanged: () => void }) {
+  const { busy, decide } = useDecide(onChanged);
   return (
-    <div className="merge-box" role="region" aria-label="疑似同一概念">
-      <b>这几组可能是同一个概念</b>
-      {loaded.data.map((m: MergeView) => (
+    <div className="merge-box" role="region" aria-label={title}>
+      <b>{title}</b>
+      {merges.map((m) => (
         <div className="merge-row" key={m.merge_id}>
           <div>“{m.from_name}” 和 “{m.into_name}”<div className="tag">{m.reason}</div></div>
           <div className="row" style={{ marginTop: 0 }}>

@@ -1,6 +1,9 @@
 // 所有请求同源发出；改变状态的请求带 CSRF 令牌（第 15.5 节）。
 import type { ProfileGuess } from "./topicProfile";
-import type { ConceptCard, ConceptCards, GuidePage, MasteryState, MergeView, MetadataField, MetadataView, Rating } from "./guidance";
+import type { GuidePage, MasteryState, MergeView, MetadataField, MetadataView, Rating } from "./guidance";
+import type {
+  ConceptState, Grouping, MyConceptsPage, PaperConceptState, PendingPage, PersonalDetail, ReviewSession, ReviewSummary, Stance, StatusFilter,
+} from "./knowledgeBase";
 import type { Identified } from "./identify";
 import type { CatalogBody, CatalogResult, ModelBody, ModelSettingsView, ProbeResult } from "./modelForm";
 import type { AgentProbeResult, AgentSettingsBody, AgentSettingsView } from "./localAgents";
@@ -223,8 +226,19 @@ export const api = {
     send<GuidePage>("POST", `${paperPath(id)}/answers/${encodeURIComponent(cardId)}/evaluate`),
   markEvaluationWrong: (id: string, cardId: string, reason: string) =>
     send<void>("POST", `${paperPath(id)}/answers/${encodeURIComponent(cardId)}/wrong`, { reason }),
-  conceptCards: (query = "", topicId: string | null = null, signal?: AbortSignal) =>
-    get<ConceptCards>(`/api/knowledge/cards?${new URLSearchParams({ q: query, limit: "200", ...(topicId ? { topic_id: topicId } : {}) })}`, signal),
+  knowledgeSummary: (signal?: AbortSignal) => get<ReviewSummary>("/api/knowledge/summary", signal),
+  myConcepts: (filter: { status: StatusFilter; group: Grouping; q: string; offset: number; limit: number }, signal?: AbortSignal) =>
+    get<MyConceptsPage>(`/api/knowledge/mine?${new URLSearchParams({ ...filter, offset: String(filter.offset), limit: String(filter.limit) })}`, signal),
+  pendingConcepts: (offset: number, limit: number, signal?: AbortSignal) =>
+    get<PendingPage>(`/api/knowledge/pending?${new URLSearchParams({ offset: String(offset), limit: String(limit) })}`, signal),
+  personalConcept: (conceptId: string, signal?: AbortSignal) =>
+    get<PersonalDetail>(`/api/knowledge/concepts/${encodeURIComponent(conceptId)}/personal`, signal),
+  paperConceptStates: (paperId: string, signal?: AbortSignal) =>
+    get<PaperConceptState[]>(`${paperPath(paperId)}/concept-states`, signal),
+  setStance: (conceptId: string, stance: Stance) =>
+    send<ConceptState>("POST", `/api/knowledge/concepts/${encodeURIComponent(conceptId)}/stance`, { stance }),
+  dismissPending: (paperId: string) =>
+    send<{ dismissed: number }>("POST", `/api/knowledge/papers/${encodeURIComponent(paperId)}/dismiss-pending`),
   setMastery: (conceptId: string, level: number) =>
     send<MasteryState>("POST", `/api/knowledge/concepts/${encodeURIComponent(conceptId)}/level`, { level }),
   /** 个人数据导出：论文、笔记、回答卡片、概念和引用文件打成一个 zip。 */
@@ -238,7 +252,7 @@ export const api = {
   /** 确认或删除模型提议的概念关系、疑似重复；只记一条决定，可以改主意。 */
   decideConcept: (target: string, decision: "confirmed" | "rejected") =>
     send<void>("POST", "/api/knowledge/decisions", { target, decision }),
-  reviewDue: () => get<ConceptCard[]>("/api/knowledge/review?limit=50"),
+  reviewSession: (signal?: AbortSignal) => get<ReviewSession>("/api/knowledge/review", signal),
   rateReview: (conceptId: string, rating: Rating) =>
     send<MasteryState>("POST", `/api/knowledge/concepts/${encodeURIComponent(conceptId)}/review`, { rating }),
   models: () => get<ModelSettingsView>("/api/settings/models"),

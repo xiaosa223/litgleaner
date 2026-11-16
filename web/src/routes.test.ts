@@ -12,6 +12,9 @@ test("各页面地址", () => {
   assert.deepEqual(parseRoute("/topics/"), { name: "topics" });
   assert.deepEqual(parseRoute("/library"), { name: "library" });
   assert.deepEqual(parseRoute("/knowledge"), { name: "knowledge" });
+  assert.deepEqual(parseRoute("/knowledge/review"), { name: "review" });
+  assert.equal(paths.review, "/knowledge/review");
+  assert.deepEqual(parseRoute("/knowledge/other"), { name: "today" });
   assert.deepEqual(parseRoute("/chat"), { name: "chat" });
   assert.equal(paths.chat, "/chat");
   assert.deepEqual(parseRoute("/settings"), { name: "settings" });

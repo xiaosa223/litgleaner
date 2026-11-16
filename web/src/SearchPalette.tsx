@@ -4,17 +4,37 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { api } from "./api";
 import { navigate, paths } from "./router";
 import { paletteHits, type PaletteHit } from "./search";
-import { Modal } from "./ui";
+import { Modal, useToast } from "./ui";
 import { Wait } from "./Wait";
 
 const PAGES: PaletteHit[] = [
   ["今天", paths.today], ["课题", paths.topics], ["文库", paths.library], ["知识库", paths.knowledge], ["设置", paths.settings],
-].map(([title, go]) => ({ key: `page-${go}`, group: "页面", title, meta: "", go }));
+].map(([title, go]) => ({ key: `page-${go}`, group: "页面", title, meta: "", go, conceptId: null }));
 
 type SearchState = { query: string; hits: PaletteHit[] } & (
   | { state: "loading" | "ready" }
   | { state: "error"; message: string }
 );
+
+function TrackButton({ conceptId, name }: { conceptId: string; name: string }) {
+  const toast = useToast();
+  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+  const track = async () => {
+    setState("busy");
+    try {
+      await api.setStance(conceptId, "track");
+      setState("done");
+    } catch (cause) {
+      setState("idle");
+      toast(cause instanceof Error ? cause.message : "没能保存，请重试");
+    }
+  };
+  return (
+    <button className="pal-track" disabled={state !== "idle"} aria-label={`把 ${name} 加入要学`} onClick={() => void track()}>
+      {state === "done" ? "已加入" : "要学"}
+    </button>
+  );
+}
 
 export function SearchPalette({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState("");
@@ -64,9 +84,12 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         {hits.map((hit, i) => (
           <div key={hit.key}>
             {(i === 0 || hits[i - 1].group !== hit.group) && <div className="pal-group">{hit.group}</div>}
-            <button className="pal-item" role="option" aria-selected={i === index} onMouseEnter={() => setActive(i)} onClick={() => open(hit)}>
-              <span className="t">{hit.title}</span><span className="m">{hit.meta}</span>
-            </button>
+            <div className="pal-row">
+              <button className="pal-item" role="option" aria-selected={i === index} onMouseEnter={() => setActive(i)} onClick={() => open(hit)}>
+                <span className="t">{hit.title}</span><span className="m">{hit.meta}</span>
+              </button>
+              {hit.conceptId && <TrackButton conceptId={hit.conceptId} name={hit.title} />}
+            </div>
           </div>
         ))}
       </div>

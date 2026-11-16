@@ -1,7 +1,9 @@
 from litgleaner.domain.mastery import (
     DEFAULT_POLICY,
+    EventKind,
     MasteryEvent,
     MasteryPolicy,
+    Rating,
     compute_mastery,
     is_due,
 )
@@ -103,3 +105,79 @@ def test_is_due_and_policy_hash_stable() -> None:
     assert is_due(state, "2026-11-02T00:00:00+00:00")
     assert DEFAULT_POLICY.policy_hash == MasteryPolicy().policy_hash
     assert MasteryPolicy(intervals=(2,)).policy_hash != DEFAULT_POLICY.policy_hash
+
+
+def _stance(kind: EventKind, at: str) -> MasteryEvent:
+    return MasteryEvent(f"s-{at}", "c1", kind, None, None, None, at)
+
+
+def _review(at: str, rating: Rating) -> MasteryEvent:
+    return MasteryEvent(f"r-{at}", "c1", "review", None, rating, None, at)
+
+
+def test_track_enters_review_plan_without_answer_or_level() -> None:
+    state = compute_mastery((_stance("track", "2026-11-01T10:00:00+00:00"),), seen=True)
+    assert state.level == 1
+    assert state.tracked and not state.dismissed
+    assert state.in_plan
+    assert state.due_at == "2026-11-02T10:00:00+00:00"
+
+
+def test_answer_enters_review_plan_from_first_answer_time() -> None:
+    state = compute_mastery((), seen=True, answered_at="2026-11-03T08:00:00+00:00")
+    assert state.answered and state.in_plan
+    assert state.due_at == "2026-11-04T08:00:00+00:00"
+
+
+def test_dismiss_leaves_plan_and_latest_stance_wins() -> None:
+    track = _stance("track", "2026-11-01T00:00:00+00:00")
+    dismiss = _stance("dismiss", "2026-11-02T00:00:00+00:00")
+    state = compute_mastery((track, dismiss), seen=True, answered_at="2026-11-01T00:00:00+00:00")
+    assert state.dismissed and not state.tracked and not state.in_plan
+    assert state.due_at is None
+    again = _stance("track", "2026-11-03T00:00:00+00:00")
+    state = compute_mastery((track, dismiss, again), seen=True)
+    assert state.tracked and not state.dismissed
+    assert state.due_at == "2026-11-04T00:00:00+00:00"
+
+
+def test_override_after_dismiss_clears_dismissal() -> None:
+    events = (
+        _stance("dismiss", "2026-11-01T00:00:00+00:00"),
+        _event("override", "2026-11-02T00:00:00+00:00", level=2),
+    )
+    state = compute_mastery(events, seen=True)
+    assert not state.dismissed and state.level == 2
+    assert state.due_at == "2026-11-03T00:00:00+00:00"
+
+
+def test_learning_concept_is_reviewed_but_self_rating_never_reaches_explain() -> None:
+    policy = MasteryPolicy(intervals=(1, 3, 7), remembers_to_apply=1)
+    events = (
+        _stance("track", "2026-11-01T00:00:00+00:00"),
+        _review("2026-11-02T00:00:00+00:00", "remembered"),
+        _review("2026-11-05T00:00:00+00:00", "remembered"),
+    )
+    state = compute_mastery(events, seen=True, policy=policy)
+    assert state.level == 1
+    assert state.reviews == 2 and state.step == 2
+    assert state.remembered == 0
+    assert state.first_reviewed_at == "2026-11-02T00:00:00+00:00"
+    assert state.due_at == "2026-11-12T00:00:00+00:00"
+
+
+def test_review_outside_plan_is_ignored() -> None:
+    state = compute_mastery((_review("2026-11-02T00:00:00+00:00", "remembered"),), seen=True)
+    assert state.reviews == 0 and state.due_at is None
+
+
+def test_last_activity_tracks_latest_event_or_answer() -> None:
+    events = (_stance("track", "2026-11-01T00:00:00+00:00"),)
+    state = compute_mastery(events, seen=True, answered_at="2026-11-05T00:00:00+00:00")
+    assert state.last_activity_at == "2026-11-05T00:00:00+00:00"
+
+
+def test_policy_hash_covers_daily_and_session_limits() -> None:
+    assert DEFAULT_POLICY.new_per_day == 5 and DEFAULT_POLICY.session_limit == 20
+    assert MasteryPolicy(new_per_day=6).policy_hash != DEFAULT_POLICY.policy_hash
+    assert MasteryPolicy(session_limit=10).policy_hash != DEFAULT_POLICY.policy_hash

@@ -108,19 +108,20 @@ def test_answer_evaluation_raises_mastery_and_schedules_review(guided):
     card = client.get(f"/api/papers/{paper_id}/guide").json()["cards"][0]
     assert card["evaluation"]["overall"] == "correct"
     assert card["evaluation"]["verdicts"][0]["concept_id"] == concept_id
-    cards = client.get("/api/knowledge/cards").json()
-    item = next(i for i in cards["items"] if i["summary"]["concept"]["id"] == concept_id)
-    assert item["mastery"]["level"] == 2
+    item = client.get(f"/api/knowledge/concepts/{concept_id}/personal").json()
+    assert item["mastery"]["level"] == 2 and item["status"] == "mastered"
     assert item["answers"][0]["text"] == "它研究这个问题的核心做法。"
-    assert not item["due"]
+    assert client.get("/api/knowledge/review").json()["items"] == []
     harness.clock.advance(days=1)
-    due = client.get("/api/knowledge/review").json()
-    assert [d["summary"]["concept"]["id"] for d in due] == [concept_id]
-    state = client.post(
-        f"/api/knowledge/concepts/{concept_id}/review", json={"rating": "remembered"}
-    ).json()
-    assert state["step"] == 1
-    assert client.get("/api/knowledge/review").json() == []
+    due = [d["concept_id"] for d in client.get("/api/knowledge/review").json()["items"]]
+    assert concept_id in due
+    assert set(due) == set(guide["questions"][0]["concept_ids"])
+    for answered in due:
+        state = client.post(
+            f"/api/knowledge/concepts/{answered}/review", json={"rating": "remembered"}
+        ).json()
+        assert state["step"] == 1
+    assert client.get("/api/knowledge/review").json()["items"] == []
 
 
 def test_revisions_append_and_wrong_answers_do_not_raise_level(guided):
@@ -134,12 +135,8 @@ def test_revisions_append_and_wrong_answers_do_not_raise_level(guided):
     card = client.get(f"/api/papers/{paper_id}/guide").json()["cards"][0]
     assert card["evaluation"]["verdicts"][0]["verdict"] == "misunderstood"
     concept_id = guide["questions"][0]["concept_ids"][0]
-    item = next(
-        i
-        for i in client.get("/api/knowledge/cards").json()["items"]
-        if i["summary"]["concept"]["id"] == concept_id
-    )
-    assert item["mastery"]["level"] <= 1
+    item = client.get(f"/api/knowledge/concepts/{concept_id}/personal").json()
+    assert item["mastery"]["level"] <= 1 and item["status"] == "learning"
     assert item["answers"][0]["verdict"] == "misunderstood"
     wrong = client.post(
         f"/api/papers/{paper_id}/answers/{card['card']['id']}/wrong", json={"reason": "评价错了"}
@@ -150,7 +147,7 @@ def test_revisions_append_and_wrong_answers_do_not_raise_level(guided):
 def test_user_override_and_knowledge_change_marks_guide_stale(guided):
     harness, client, paper_id = guided
     _generate(harness, client, paper_id)
-    concept_id = client.get("/api/knowledge/cards").json()["items"][0]["summary"]["concept"]["id"]
+    concept_id = client.get("/api/knowledge/concepts").json()["items"][0]["concept"]["id"]
     state = client.post(f"/api/knowledge/concepts/{concept_id}/level", json={"level": 3}).json()
     assert state["level"] == 3 and state["overridden"]
     page = client.get(f"/api/papers/{paper_id}/guide").json()
@@ -202,11 +199,7 @@ def test_partially_wrong_answers_are_not_quoted_as_anchor(guided):
     client.post(url, json={"question_index": 1, "text": "[[partial]] 漏了一点"})
     assert harness.run(only="evaluate").ok
     concept_id = guide["questions"][0]["concept_ids"][0]
-    item = next(
-        i
-        for i in client.get("/api/knowledge/cards").json()["items"]
-        if i["summary"]["concept"]["id"] == concept_id
-    )
+    item = client.get(f"/api/knowledge/concepts/{concept_id}/personal").json()
     assert item["answers"][0]["text"] == "完全正确的理解。"
     assert item["answers"][-1]["overall"] == "partial"
 

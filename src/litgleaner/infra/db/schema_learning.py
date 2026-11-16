@@ -93,7 +93,9 @@ def _mastery_event(metadata: MetaData) -> Table:
             "AND verdict IN ('correct','missing','misunderstood') "
             "AND overall IN ('correct','partial','incorrect')) "
             "OR (kind='review' AND level IS NULL AND verdict IS NULL "
-            "AND rating IN ('remembered','fuzzy','forgot'))",
+            "AND rating IN ('remembered','fuzzy','forgot')) "
+            "OR (kind IN ('track','dismiss') AND level IS NULL AND rating IS NULL "
+            "AND verdict IS NULL AND question_kind IS NULL AND overall IS NULL)",
             name="ck_mastery_event_kind",
         ),
         Index("ix_mastery_event_concept", "concept_id", "created_at", "id"),

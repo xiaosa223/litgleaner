@@ -47,3 +47,8 @@ test("概念检索显示原文来源，并按出现页跳转", () => {
   assert.match(found.meta, /^作者原文/);
   assert.equal(found.go, "/papers/p1?page=1");
 });
+
+test("只有概念结果带概念编号，供“要学”使用", () => {
+  const shown = paletteHits([hit("concept", { id: "c-9" }), hit("paper")]);
+  assert.deepEqual(shown.map((item) => item.conceptId), [null, "c-9"]);
+});

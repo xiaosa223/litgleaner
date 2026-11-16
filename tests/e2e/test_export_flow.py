@@ -11,6 +11,7 @@ from litgleaner.application.export import mine
 from litgleaner.application.stages.discover import resolve_record
 from litgleaner.domain.export import export_name
 from litgleaner.domain.knowledge import ConceptOccurrence
+from litgleaner.domain.mastery import MasteryEvent
 from litgleaner.domain.paper import SourceRecord
 from litgleaner.domain.qa import Answer, Citation, Question, Statement
 from litgleaner.domain.reading import NewAnnotation
@@ -134,7 +135,7 @@ def test_user_questions_model_answers_and_original_quotes_are_distinct_without_h
     assert "saved-producer" in text and "没有回答过这篇论文的引导问题" in text
 
 
-def test_concepts_export_original_definitions_locations_and_no_fabricated_mastery(harness):
+def test_concepts_export_only_personal_ones_with_original_definitions_and_locations(harness):
     ctx = harness.ctx
     id_ = _paper(harness)
     concept = ctx.store.knowledge.register("Original Concept", "en", ctx.now_iso())
@@ -152,10 +153,17 @@ def test_concepts_export_original_definitions_locations_and_no_fabricated_master
         ctx.now_iso(),
     )
     ctx.store.knowledge.add_occurrence(occurrence)
-    text = _files(ctx)[export_name("concepts", concept.id)].decode()
+    untracked = ctx.store.knowledge.register("Index Only Concept", "en", ctx.now_iso())
+    assert export_name("concepts", concept.id) not in _files(ctx)
+    ctx.store.learning.add_event(
+        MasteryEvent("track-1", concept.id, "track", None, None, None, ctx.now_iso())
+    )
+    files = _files(ctx)
+    text = files[export_name("concepts", concept.id)].decode()
+    assert export_name("concepts", untracked.id) not in files
     assert "作者原文定义（已核验）" in text and occurrence.definition in text
     assert "PDF 第 1 页" in text and "模型标注的角色：core" in text
-    assert "原始概念" in text and "producer" in text and "掌握程度" not in text
+    assert "原始概念" in text and "producer" in text and "掌握程度（系统按规则算出）" in text
 
 
 def test_raw_html_and_fences_cannot_escape_literal_user_content(harness):

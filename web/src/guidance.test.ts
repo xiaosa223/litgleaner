@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerNote, provenLevel, relationLabel, costHint, dueLabel, guideWaiting, lengthHint, translationOf, type GuidePage } from "./guidance.ts";
+import { answerNote, provenLevel, relationLabel, costHint, dueLabel, guideWaiting, lengthHint, type GuidePage } from "./guidance.ts";
 
 const page = (job: GuidePage["view"]["job"], cardState: GuidePage["cards"][number]["evaluation_state"] = "none"): GuidePage => ({
   view: { paper_id: "p", guide: null, stale: false, job, unavailable: null, plan: null },
@@ -22,16 +22,6 @@ test("费用提示区分未知、极小和常规金额", () => {
   assert.equal(costHint(0.0004), "费用不到 $0.001");
   assert.equal(costHint(0.004), "约 $0.004");
   assert.equal(costHint(0.12), "约 $0.12");
-});
-
-test("译名取中文别名，与原名相同时不重复", () => {
-  const summary = {
-    concept: { id: "c", name: "Attention" },
-    aliases: [{ name: "Attention", language: "en" }, { name: "注意力", language: "zh" }],
-    papers: 1, definition: null,
-  };
-  assert.equal(translationOf(summary), "注意力");
-  assert.equal(translationOf({ ...summary, aliases: [] }), "");
 });
 
 test("回答过长时提醒压缩，短回答不打扰", () => {

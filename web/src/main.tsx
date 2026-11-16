@@ -6,6 +6,7 @@ import "./tokens.css";
 import "./styles.css";
 import "./shell.css";
 import "./guide.css";
+import "./knowledge.css";
 import "./motion.css";
 import "./tailwind.css";
 

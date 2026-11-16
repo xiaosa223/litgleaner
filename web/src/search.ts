@@ -1,7 +1,7 @@
 import { paperPageLink } from "./pageLink.ts";
 import type { SearchHit } from "./types.ts";
 
-export interface PaletteHit { key: string; group: string; title: string; meta: string; go: string }
+export interface PaletteHit { key: string; group: string; title: string; meta: string; go: string; conceptId: string | null }
 
 const GROUPS: Record<SearchHit["kind"], string> = {
   paper: "论文", fulltext: "全文", note: "笔记", highlight: "高亮", extraction: "提取摘要", qa: "问答", concept: "概念",
@@ -17,5 +17,6 @@ export function paletteHits(hits: SearchHit[]): PaletteHit[] {
     title: hit.title,
     meta: [AUTHORS[hit.authorship], hit.page === null ? null : `第 ${hit.page + 1} 页`, hit.text].filter(Boolean).join(" · "),
     go: paperPageLink(hit.paper_id, hit.page),
+    conceptId: hit.kind === "concept" ? hit.id : null,
   })));
 }

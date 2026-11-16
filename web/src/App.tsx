@@ -5,6 +5,7 @@ import { api } from "./api";
 import { ChatPage } from "./pages/Chat";
 import { Knowledge } from "./pages/Knowledge";
 import { Library } from "./pages/Library";
+import { ReviewSession } from "./pages/ReviewSession";
 import { Settings } from "./pages/Settings";
 import { Today } from "./pages/Today";
 import { TopicPage, Topics } from "./pages/Topics";
@@ -58,7 +59,9 @@ export function App() {
     <ErrorBoundary>
     <ToastProvider>
     <ModelSetupProvider>
-      {route.name === "paper" ? <Reader key={route.paperId} paperId={route.paperId} /> : (
+      {route.name === "paper" && <Reader key={route.paperId} paperId={route.paperId} />}
+      {route.name === "review" && <ReviewSession />}
+      {route.name !== "paper" && route.name !== "review" && (
         <Shell route={route} onAdd={add} onSearch={() => setSearching(true)}>
           {route.name === "today" && <Today inbox={inbox} reload={reload} onAdd={add} />}
           {route.name === "topics" && <Topics inbox={inbox} />}

@@ -3,7 +3,10 @@
 import { Check, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
+import { ConceptStance } from "../ConceptStance";
 import { costHint, KIND_HINT, KIND_LABEL, TREATMENT_LABEL, type GuideConcept, type Quote, type Sourced } from "../guidance";
+import type { PaperConceptState } from "../knowledgeBase";
+import { usePaperConcepts } from "./PaperConcepts";
 import type { useGuide } from "../useGuide";
 import { AuthorQuote, ModelText, UserText, useToast } from "../ui";
 import { Wait } from "../Wait";
@@ -22,7 +25,9 @@ export function SourcedText({ item, onJump }: { item: Sourced; onJump: JumpQuote
   );
 }
 
-function ConceptItem({ concept, onJump, first }: { concept: GuideConcept; onJump: JumpQuote; first: boolean }) {
+function ConceptItem({ concept, onJump, first, state, onChanged }: {
+  concept: GuideConcept; onJump: JumpQuote; first: boolean; state: PaperConceptState | null; onChanged: () => void;
+}) {
   const [open, setOpen] = useState(first && concept.treatment === "full");
   return (
     <li className={`gconcept t-${concept.treatment}`}>
@@ -31,6 +36,7 @@ function ConceptItem({ concept, onJump, first }: { concept: GuideConcept; onJump
         <span className={`pill tr-${concept.treatment}`}>{TREATMENT_LABEL[concept.treatment]}</span>
         <ChevronRight className="chev" size={15} aria-hidden />
       </button>
+      {state && <ConceptStance conceptId={state.concept_id} status={state.status} name={state.name} onChanged={onChanged} />}
       {open && (
         <div className="gbody">
           {concept.anchor && <><div className="lbl">你之前写过</div><UserText text={concept.anchor} /></>}
@@ -121,7 +127,14 @@ export function PersonalGuide({ state, onJump }: { state: GuideState; onJump: Ju
   const { page, error } = state;
   if (!page) return error ? <div className="warnbox" role="alert">{error}</div> : <div className="skeleton" aria-busy aria-label="正在加载导读" />;
   if (page.view.unavailable && !page.view.guide) return <div className="gen-stale" role="status">{page.view.unavailable}</div>;
+  return <GuideBody state={state} page={page} onJump={onJump} />;
+}
+
+function GuideBody({ state, page, onJump }: { state: GuideState; page: NonNullable<GuideState["page"]>; onJump: JumpQuote }) {
+  const { error } = state;
   const guide = page.view.guide;
+  const concepts = usePaperConcepts(page.view.paper_id);
+  const changed = () => { concepts.reload(); state.reload(); };
   return (
     <div className="pguide">
       {error && <div className="warnbox" role="alert">{error}</div>}
@@ -147,7 +160,7 @@ export function PersonalGuide({ state, onJump }: { state: GuideState; onJump: Ju
             <div className="sec">
               <h4>先弄懂这几个概念</h4>
               <ul className="list gconcepts">
-                {guide.concepts.map((c, i) => <ConceptItem key={c.concept_id} concept={c} onJump={onJump} first={i === 0} />)}
+                {guide.concepts.map((c, i) => <ConceptItem key={c.concept_id} concept={c} onJump={onJump} first={i === 0} state={concepts.find(c.concept_id)} onChanged={changed} />)}
               </ul>
             </div>
           )}

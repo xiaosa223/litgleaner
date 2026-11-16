@@ -7,8 +7,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from litgleaner.application.export_format import label, literal, page_label
+from litgleaner.domain.concept_status import PERSONAL_STATUSES, concept_status
 from litgleaner.domain.guidance import AnswerCard, Evaluation, Guide
-from litgleaner.domain.mastery import DEFAULT_POLICY, MasteryEvent, compute_mastery
+from litgleaner.domain.mastery import DEFAULT_POLICY, MasteryEvent, MasteryState, compute_mastery
 from litgleaner.ports.export import ExportSnapshot
 
 LEVELS = ("没见过", "见过", "能解释", "能应用")
@@ -21,6 +22,7 @@ class LearningExport:
     paper_sections: Mapping[str, str]  # 论文 ID → “用户回答卡片”一节
     concept_sections: Mapping[str, str]  # 概念 ID → “掌握程度与回答”一节
     answer_cards: int
+    personal: frozenset[str]
 
 
 def _evaluation(evaluation: Evaluation, names: Mapping[str, str]) -> list[str]:
@@ -88,17 +90,43 @@ def _answers(
     return grouped
 
 
-def _concepts(
-    snapshot: ExportSnapshot, guides: Mapping[str, Guide], evaluations: Mapping[str, Evaluation]
-) -> dict[str, str]:
-    answers = _answers(snapshot, guides, evaluations)
+def _answered_at(snapshot: ExportSnapshot, guides: Mapping[str, Guide]) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for card in snapshot.learning.cards:
+        guide = guides.get(card.explanation_id)
+        if guide is None or card.question_index >= len(guide.questions):
+            continue
+        for cid in guide.questions[card.question_index].concept_ids:
+            result[cid] = min(result.get(cid, card.created_at), card.created_at)
+    return result
+
+
+def _states(snapshot: ExportSnapshot, guides: Mapping[str, Guide]) -> dict[str, MasteryState]:
     events: dict[str, list[MasteryEvent]] = {}
     for event in snapshot.learning.events:
         events.setdefault(event.concept_id, []).append(event)
+    answered = _answered_at(snapshot, guides)
     seen = _seen(snapshot)
+    return {
+        cid: compute_mastery(
+            events.get(cid, ()),
+            seen=cid in seen,
+            answered_at=answered.get(cid),
+            policy=DEFAULT_POLICY,
+        )
+        for cid in set(answered) | set(events)
+    }
+
+
+def _concepts(
+    snapshot: ExportSnapshot,
+    guides: Mapping[str, Guide],
+    evaluations: Mapping[str, Evaluation],
+    states: Mapping[str, MasteryState],
+) -> dict[str, str]:
+    answers = _answers(snapshot, guides, evaluations)
     sections: dict[str, str] = {}
-    for cid in set(answers) | set(events):
-        state = compute_mastery(events.get(cid, ()), seen=cid in seen, policy=DEFAULT_POLICY)
+    for cid, state in states.items():
         source = "系统按规则算出，用户改过" if state.overridden else "系统按规则算出"
         lines = [f"掌握程度（{source}）：{LEVELS[state.level]}"]
         if state.due_at:
@@ -130,8 +158,12 @@ def collect(snapshot: ExportSnapshot) -> LearningExport:
         cards = [c for c in snapshot.learning.cards if c.explanation_id == guide.id]
         if section := _paper_section(guide, cards, evaluations):
             papers.setdefault(guide.paper_id, []).append(section)
+    states = _states(snapshot, guides)
     return LearningExport(
         {pid: "\n\n".join(parts) for pid, parts in papers.items()},
-        _concepts(snapshot, guides, evaluations),
+        _concepts(snapshot, guides, evaluations, states),
         len(snapshot.learning.cards),
+        frozenset(
+            cid for cid, state in states.items() if concept_status(state, ()) in PERSONAL_STATUSES
+        ),
     )

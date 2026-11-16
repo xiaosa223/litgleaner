@@ -3,6 +3,7 @@ import type { PaperView } from "../types";
 import { AuthorQuote, ModelText } from "../ui";
 import type { useGuide } from "../useGuide";
 import { AnswerCards } from "./AnswerCards";
+import { PaperConcepts } from "./PaperConcepts";
 import type { JumpQuote } from "./PersonalGuide";
 
 interface Limitation {
@@ -42,6 +43,7 @@ export function CardTab({ paper, onMarkRead, guide, onJump, onOpenGuide }: {
           <ModelText text={data[key] as string} />
         </div>
       ))}
+      <PaperConcepts paperId={paper.paper_id} />
       {limitations.length > 0 && (
         <div className="step done">
           <h4><span className="num">{fields.length + 1}</span>不足</h4>

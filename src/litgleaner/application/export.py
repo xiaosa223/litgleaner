@@ -15,7 +15,7 @@ from litgleaner.application.export_markdown import concept_markdown, paper_markd
 from litgleaner.domain.errors import LitGleanerError
 from litgleaner.domain.export import ExportFile, export_name
 from litgleaner.domain.export_references import render_references
-from litgleaner.ports.export import ExportPaper, ExportSnapshot
+from litgleaner.ports.export import ExportConcept, ExportPaper, ExportSnapshot
 
 
 def _text(name: str, text: str) -> ExportFile:
@@ -26,14 +26,18 @@ def _json(name: str, value: Any) -> ExportFile:
     return _text(name, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
 
-def _readme(snapshot: ExportSnapshot, include_pdfs: bool) -> str:
+def _personal(snapshot: ExportSnapshot, learned: LearningExport) -> list[ExportConcept]:
+    return [item for item in snapshot.concepts if item.concept.id in learned.personal]
+
+
+def _readme(snapshot: ExportSnapshot, concepts: list[ExportConcept], include_pdfs: bool) -> str:
     lines = [
         "# 拾穗个人数据导出",
         "导出来自数据库快照，只供阅读和迁移，不反向导入。",
         "manifest.json 最后写入，列出其余文件的大小与 SHA-256；缺少清单表示导出未完成。",
         "作者原文、模型生成及用户所写分别标明；未核验的用户摘录与模型引文保留核验说明。",
         "正文显示的 PDF 页码从 1 开始；原始 JSON 的页码保持数据库的零基编号。",
-        "保存全部论文、提取和评估历史、有效笔记和高亮、问答及概念记录。",
+        "保存全部论文、提取和评估历史、有效笔记和高亮、问答；概念只导出个人知识库里（在学、已掌握）的。",
         "用户回答卡片（含全部修订）、模型评价和掌握程度写在各论文和概念文件中，三种内容分开标明。",
         f"PDF 导出：{'包含已有且校验通过的原 PDF' if include_pdfs else '默认不包含 PDF'}。"
         "缺失与无法读取的 PDF 见 manifest.json。",
@@ -50,7 +54,7 @@ def _readme(snapshot: ExportSnapshot, include_pdfs: bool) -> str:
     lines += ["\n## 概念"]
     lines += [
         f"- [{label(item.concept.name)}]({export_name('concepts', item.concept.id)})"
-        for item in snapshot.concepts
+        for item in concepts
     ]
     return "\n\n".join(lines) + "\n"
 
@@ -73,11 +77,12 @@ def _pdf(ctx: AppContext, item: ExportPaper) -> tuple[ExportFile | None, str | N
 def _content(
     snapshot: ExportSnapshot, learned: LearningExport, include_pdfs: bool
 ) -> Iterator[ExportFile]:
-    yield _text("README.md", _readme(snapshot, include_pdfs))
+    concepts = _personal(snapshot, learned)
+    yield _text("README.md", _readme(snapshot, concepts, include_pdfs))
     for item in snapshot.papers:
         cards = learned.paper_sections.get(item.paper.id, "")
         yield _text(export_name("papers", item.paper.id), paper_markdown(item, cards))
-    for concept in snapshot.concepts:
+    for concept in concepts:
         extra = learned.concept_sections.get(concept.concept.id, "")
         yield _text(export_name("concepts", concept.concept.id), concept_markdown(concept, extra))
     refs = render_references(tuple((item.paper, item.aliases) for item in snapshot.papers))
@@ -110,7 +115,7 @@ def mine(ctx: AppContext, *, include_pdfs: bool = False) -> Iterator[ExportFile]
         "format_version": 1,
         "created_at": ctx.now_iso(),
         "papers": len(snapshot.papers),
-        "concepts": len(snapshot.concepts),
+        "concepts": len(_personal(snapshot, learned)),
         "include_pdfs": include_pdfs,
         "files": [],
         "warnings": [],

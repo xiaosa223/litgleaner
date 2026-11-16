@@ -1,11 +1,11 @@
-"""掌握程度、用户改等级、复习自评与到期列表。全部不调用模型（第 12.7 节）。"""
+"""掌握程度、用户改等级、表态（要学、不用记）与复习自评。全部不调用模型（第 12.7 节）。"""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from ulid import ULID
 
-from litgleaner.application import concept_links, corrections, knowledge
+from litgleaner.application import concept_links, corrections
 from litgleaner.application.context import AppContext
 from litgleaner.domain.errors import InvalidRequest, NotFound
 from litgleaner.domain.guidance import AnswerCard, Guide
@@ -14,11 +14,13 @@ from litgleaner.domain.mastery import (
     MasteryEvent,
     MasteryState,
     Rating,
+    Stance,
     compute_mastery,
     is_due,
 )
 
 RATINGS: tuple[Rating, ...] = ("remembered", "fuzzy", "forgot")
+STANCES: tuple[Stance, ...] = ("track", "dismiss")
 _REVIEW_SCAN = 2000
 
 
@@ -45,25 +47,6 @@ _VERDICT_ORDER = {"correct": 0, None: 1, "missing": 2, "misunderstood": 3}
 _OVERALL_ORDER = {"correct": 0, None: 1, "partial": 2, "incorrect": 3}
 
 
-@dataclass(frozen=True)
-class ConceptCard:
-    summary: knowledge.ConceptSummary
-    mastery: MasteryState
-    due: bool
-    answers: tuple[UserAnswer, ...]
-    related: tuple[concept_links.RelatedView, ...] = ()
-    merged: tuple[concept_links.MergedName, ...] = ()  # 用户确认并入这个概念的其他写法
-
-
-@dataclass(frozen=True)
-class ConceptCards:
-    items: tuple[ConceptCard, ...]
-    total: int
-    due: int
-    limit: int
-    offset: int
-
-
 def states(
     ctx: AppContext, concept_ids: Iterable[str], *, before_paper: str | None = None
 ) -> dict[str, MasteryState]:
@@ -73,14 +56,31 @@ def states(
     every = {m for group in members.values() for m in group}
     events = ctx.store.learning.events(every)
     seen = ctx.store.learning.seen(every, before_paper)
+    answered = answered_at(ctx)
     return {
         cid: compute_mastery(
             [e for m in members[cid] for e in events.get(m, ())],
             seen=any(m in seen for m in members[cid]),
+            answered_at=min((answered[m] for m in members[cid] if m in answered), default=None),
             policy=DEFAULT_POLICY,
         )
         for cid in ids
     }
+
+
+def answered_at(ctx: AppContext) -> dict[str, str]:
+    first = ctx.store.learning.first_answers()
+    guides = ctx.store.learning.guides({explanation_id for explanation_id, _, _ in first})
+    result: dict[str, str] = {}
+    for explanation_id, index, created_at in first:
+        guide = guides.get(explanation_id)
+        if guide is None or index >= len(guide.questions):
+            continue
+        for concept_id in guide.questions[index].concept_ids:
+            current = result.get(concept_id)
+            if current is None or created_at < current:
+                result[concept_id] = created_at
+    return result
 
 
 def answers_by_concept(ctx: AppContext) -> dict[str, tuple[UserAnswer, ...]]:
@@ -131,36 +131,6 @@ def _answer(
     )
 
 
-def concept_cards(
-    ctx: AppContext,
-    *,
-    topic_id: str | None = None,
-    query: str = "",
-    limit: int = 200,
-    offset: int = 0,
-) -> ConceptCards:
-    page = knowledge.concepts(ctx, topic_id=topic_id, query=query, limit=limit, offset=offset)
-    mapping = concept_links.canonical(ctx)
-    kept = [item for item in page.items if item.concept.id not in mapping]  # 已并入别的概念的不单列
-    ids = [item.concept.id for item in kept]
-    mastery = states(ctx, ids)
-    answers = answers_by_concept(ctx)
-    now = ctx.now_iso()
-    items = tuple(
-        ConceptCard(
-            item,
-            mastery[item.concept.id],
-            is_due(mastery[item.concept.id], now),
-            answers.get(item.concept.id, ())[:3],
-            concept_links.related(ctx, item.concept.id),
-            concept_links.merged_into(ctx, item.concept.id),
-        )
-        for item in kept
-    )
-    hidden = len(page.items) - len(kept)
-    return ConceptCards(items, page.total - hidden, len(due_ids(ctx)), page.limit, page.offset)
-
-
 def _require(ctx: AppContext, concept_id: str) -> None:
     if ctx.store.knowledge.get(concept_id) is None:
         raise NotFound("概念不存在")
@@ -181,7 +151,7 @@ def set_level(ctx: AppContext, concept_id: str, level: int) -> MasteryState:
 
 
 def review(ctx: AppContext, concept_id: str, rating: str) -> MasteryState:
-    """复习自评，不调用模型。只有进入复习计划（能解释及以上）的概念才能自评。"""
+    """复习自评，不调用模型。只有在复习计划里且已到期的概念才能自评。"""
     _require(ctx, concept_id)
     if rating not in RATINGS:
         raise InvalidRequest("自评只能是 remembered、fuzzy 或 forgot")
@@ -192,32 +162,12 @@ def review(ctx: AppContext, concept_id: str, rating: str) -> MasteryState:
     return _record(ctx, event)
 
 
-def due_ids(ctx: AppContext) -> tuple[str, ...]:
-    """到期的概念，最早到期的在前。只有掌握事件的概念才可能在复习计划里。"""
-    now = ctx.now_iso()
-    mapping = concept_links.canonical(ctx)
-    roots = {mapping.get(cid, cid) for cid in ctx.store.learning.concepts_with_events()}
-    current = states(ctx, roots)
-    due = [(state.due_at or "", cid) for cid, state in current.items() if is_due(state, now)]
-    return tuple(cid for _, cid in sorted(due))
-
-
-def due_cards(ctx: AppContext, limit: int = 20) -> tuple[ConceptCard, ...]:
-    ids = due_ids(ctx)[: max(1, min(limit, 100))]
-    mastery = states(ctx, ids)
-    answers = answers_by_concept(ctx)
-    cards: list[ConceptCard] = []
-    for cid in ids:
-        concept = ctx.store.knowledge.get(cid)
-        if concept is None:
-            continue
-        cards.append(
-            ConceptCard(
-                knowledge.summary(ctx, concept), mastery[cid], True, answers.get(cid, ())[:3]
-            )
-        )
-    return tuple(cards)
-
-
 def guide_concept_states(ctx: AppContext, guide: Guide) -> Mapping[str, MasteryState]:
     return states(ctx, (item.concept_id for item in guide.concepts))
+
+
+def record_stance(ctx: AppContext, concept_id: str, stance: Stance) -> MasteryState:
+    _require(ctx, concept_id)
+    root = concept_links.canonical(ctx).get(concept_id, concept_id)
+    event = MasteryEvent(str(ULID()), root, stance, None, None, None, ctx.now_iso())
+    return _record(ctx, event)

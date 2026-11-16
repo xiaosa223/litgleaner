@@ -3,7 +3,6 @@ import { CloudOff, Coffee, Compass, FileText, RotateCw } from "lucide-react";
 import { HomeSurvey } from "../HomeSurvey";
 import { PaperCard } from "../PaperCard";
 import { api } from "../api";
-import { translationOf } from "../guidance";
 import { navigate, paths } from "../router";
 import type { Inbox } from "../types";
 import { useAsync, type Async } from "../useAsync";
@@ -33,7 +32,7 @@ function Welcome({ onAdd }: { onAdd: () => void }) {
 }
 
 export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: () => void; onAdd: () => void }) {
-  const [review] = useAsync(() => api.reviewDue(), []);
+  const [review] = useAsync((signal?: AbortSignal) => api.knowledgeSummary(signal), []);
   const now = new Date();
   const date = `${now.toLocaleDateString("zh-CN", { month: "long", day: "numeric" })} · ${now.toLocaleDateString("zh-CN", { weekday: "long" })}`;
   const head = <div className="screen-head"><h1>今天</h1><span className="sub">{date}</span></div>;
@@ -52,7 +51,7 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
   }
   const { reading, queued, recommended } = inbox.data;
   const fresh = recommended.filter((item) => !item.reading_status);
-  const due = review.state === "ready" ? review.data : [];
+  const due = review.state === "ready" ? review.data.due : 0;
   const nothing = reading.length + queued.length + recommended.length === 0;
 
   return (
@@ -66,17 +65,16 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
           {reading.map((item) => <PaperCard key={item.paper_id} item={item} onChange={reload} />)}
         </section>
       )}
-      {due.length > 0 && (
+      {due > 0 && (
         <section>
           <h2 className="block-title">今日复习</h2>
           <div className="pcard">
             <div className="pcard-top">
-              <div className="pcard-title" style={{ font: "600 15px var(--sans)" }}>{due.length} 个概念到了复习时间</div>
+              <div className="pcard-title" style={{ font: "600 15px var(--sans)" }}>{due} 个概念到了复习时间</div>
             </div>
-            <div className="pcard-by">{due.slice(0, 8).map((c) => translationOf(c.summary) || c.summary.concept.name).join("、")}{due.length > 8 ? " 等" : ""}</div>
             <div className="pcard-actions">
-              <button className="primary sm" onClick={() => navigate(`${paths.knowledge}#review`)}>开始复习</button>
-              <span className="tag">从你自己写过的回答出发，自评不花模型费用</span>
+              <button className="primary sm" onClick={() => navigate(paths.review)}>开始复习</button>
+              <span className="tag">一次一个，先回忆再看参照，自评不花模型费用</span>
             </div>
           </div>
         </section>

@@ -15,7 +15,7 @@
 .subtabs button, .tabs button, .seg button { transition: color var(--dur) ease; }
 
 /* ---------- 悬停和按下 ---------- */
-.ghost, .primary, .filter, .chip, .preset, .choice, .nav-btn, .nav-item, .menu-item, .pal-item, .concept, nav.toc a, select.pick, input.field, textarea.field {
+.ghost, .primary, .filter, .chip, .preset, .choice, .nav-btn, .nav-item, .menu-item, .pal-item, nav.toc a, select.pick, input.field, textarea.field {
   transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur) ease, transform var(--dur-fast) ease;
 }
 .primary:hover:not(:disabled) { opacity: .86; }
@@ -62,7 +62,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   [data-ind-anim]::after, .subtabs button, .tabs button, .seg button, .switch, .switch::after,
-  .ghost, .primary, .filter, .chip, .preset, .choice, .nav-btn, .nav-item, .menu-item, .pal-item, .concept, nav.toc a { transition: none; }
+  .ghost, .primary, .filter, .chip, .preset, .choice, .nav-btn, .nav-item, .menu-item, .pal-item, nav.toc a { transition: none; }
   .modal, .modal .box, .menu, .selbar, .selpop, .tip, .screen-in { animation: none; }
   .wait-text { animation: none; background: none; color: inherit; }
   .toast { animation: none; transform: translateX(-50%); }

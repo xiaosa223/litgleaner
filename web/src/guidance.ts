@@ -62,28 +62,17 @@ export function answerNote(verdict: UserAnswer["verdict"], overall: UserAnswer["
   if (overall === "partial" || overall === "incorrect") return "这个概念说对了，但这段回答里还有别处不准确";
   return null;
 }
-export interface ConceptSummary {
-  concept: { id: string; name: string };
-  aliases: { name: string; language: string | null }[];
-  papers: number;
-  definition: { quote: string; paper_id: string; page: number; stale: boolean } | null;
-}
 export interface RelatedView {
   link_id: string; kind: "prerequisite" | "similar" | "contrast"; direction: "out" | "in";
   concept_id: string; name: string; reason: string; confirmed: boolean;
 }
 export interface MergeView { merge_id: string; from_id: string; from_name: string; into_id: string; into_name: string; reason: string }
-export interface ConceptCard {
-  summary: ConceptSummary; mastery: MasteryState; due: boolean; answers: UserAnswer[];
-  related: RelatedView[]; merged: { merge_id: string; concept_id: string; name: string }[];
-}
 
 /** 关系的读法：前置是有方向的，相似、对比不分方向。 */
 export function relationLabel(item: RelatedView): string {
   if (item.kind === "prerequisite") return item.direction === "out" ? "先懂" : "是它的前置";
   return item.kind === "similar" ? "相似" : "对比";
 }
-export interface ConceptCards { items: ConceptCard[]; total: number; due: number }
 export type Rating = "remembered" | "fuzzy" | "forgot";
 
 export const KIND_LABEL: Record<QuestionKind, string> = { understand: "理解", compare: "对比", transfer: "迁移" };
@@ -111,12 +100,6 @@ export function costHint(usd: number | null): string {
   if (usd === null) return "会调用一次模型";
   if (usd < 0.001) return "费用不到 $0.001";
   return `约 $${usd < 0.01 ? usd.toFixed(3) : usd.toFixed(2)}`;
-}
-
-/** 概念的译名：优先阅读语言（中文）的别名。 */
-export function translationOf(summary: ConceptSummary): string {
-  const zh = summary.aliases.find((alias) => alias.language?.startsWith("zh") && alias.name !== summary.concept.name);
-  return zh?.name ?? "";
 }
 
 /** 字数提示：一到三句话，太长时提醒精简。 */

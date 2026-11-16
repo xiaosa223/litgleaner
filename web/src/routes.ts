@@ -5,6 +5,7 @@ export type Route =
   | { name: "topic"; topicId: string }
   | { name: "library" }
   | { name: "knowledge" }
+  | { name: "review" }
   | { name: "chat" }
   | { name: "settings" }
   | { name: "paper"; paperId: string };
@@ -17,6 +18,7 @@ export const paths = {
   topic: (id: string) => `/topics/${enc(id)}`,
   library: "/library",
   knowledge: "/knowledge",
+  review: "/knowledge/review",
   chat: "/chat",
   settings: "/settings",
   paper: (id: string) => `/papers/${enc(id)}`,
@@ -38,6 +40,7 @@ export function parseRoute(pathname: string): Route {
     if (id === null) return { name: "today" };
     if (head === "papers") return { name: "paper", paperId: id };
     if (head === "topics") return { name: "topic", topicId: id };
+    if (head === "knowledge" && id === "review") return { name: "review" };
     return { name: "today" };
   }
   if (head === "topics" || head === "library" || head === "knowledge" || head === "chat" || head === "settings") return { name: head };

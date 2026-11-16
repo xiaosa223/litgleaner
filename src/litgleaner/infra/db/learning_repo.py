@@ -6,7 +6,9 @@ from typing import Any, cast
 from sqlalchemy import Row, func, select
 from sqlalchemy.dialects.sqlite import insert
 
+from litgleaner.domain.concept_status import READ_STATUSES, ReadOccurrence
 from litgleaner.domain.guidance import AnswerCard, Evaluation, Guide
+from litgleaner.domain.knowledge import ConceptRole
 from litgleaner.domain.mastery import (
     EventKind,
     MasteryEvent,
@@ -172,6 +174,18 @@ class SqlLearningRepo:
         )
         return tuple(_card(row) for row in rows)
 
+    def first_answers(self) -> tuple[tuple[str, int, str], ...]:
+        rows = self._db.fetch(
+            select(
+                answer_card.c.explanation_id,
+                answer_card.c.question_index,
+                func.min(answer_card.c.created_at).label("first_at"),
+            )
+            .group_by(answer_card.c.explanation_id, answer_card.c.question_index)
+            .order_by(answer_card.c.explanation_id, answer_card.c.question_index)
+        )
+        return tuple((row.explanation_id, row.question_index, row.first_at) for row in rows)
+
     def add_evaluation(self, evaluation: Evaluation) -> Evaluation:
         with self._db.atomic():
             existing = self.evaluation(evaluation.card_id)
@@ -253,3 +267,22 @@ class SqlLearningRepo:
             )
             found.update(row.concept_id for row in rows)
         return frozenset(found)
+
+    def read_occurrences(self) -> tuple[ReadOccurrence, ...]:
+        rows = self._db.fetch(
+            select(
+                concept_occurrence.c.concept_id,
+                concept_occurrence.c.paper_id,
+                concept_occurrence.c.role,
+                reading_state.c.updated_at,
+            )
+            .join(reading_state, reading_state.c.paper_id == concept_occurrence.c.paper_id)
+            .where(reading_state.c.status.in_(READ_STATUSES))
+            .order_by(concept_occurrence.c.paper_id, concept_occurrence.c.concept_id)
+        )
+        return tuple(
+            ReadOccurrence(
+                row.concept_id, row.paper_id, cast(ConceptRole, row.role), row.updated_at
+            )
+            for row in rows
+        )

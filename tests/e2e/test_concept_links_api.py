@@ -46,18 +46,23 @@ def linked(harness: Harness):
         yield harness, client
 
 
+def _concept_id(client, name: str) -> str:
+    items = client.get("/api/knowledge/concepts", params={"q": name}).json()["items"]
+    return next(i["concept"]["id"] for i in items if i["concept"]["name"] == name)
+
+
+def _detail(client, name: str) -> dict:
+    return client.get(f"/api/knowledge/concepts/{_concept_id(client, name)}/personal").json()
+
+
 def test_guide_proposes_relations_that_users_confirm_or_delete(linked):
     harness, client = linked
     first = _paper_id(client, "Self-Attention")
     _guide(harness, client, first)
-    cards = {
-        c["summary"]["concept"]["name"]: c
-        for c in client.get("/api/knowledge/cards").json()["items"]
-    }
-    related = cards["Self-Attention"]["related"]
+    related = _detail(client, "Self-Attention")["related"]
     assert len(related) == 1 and related[0]["kind"] == "prerequisite"
     assert related[0]["name"] == "Softmax" and related[0]["confirmed"] is False
-    assert cards["Softmax"]["related"][0]["direction"] == "in"
+    assert _detail(client, "Softmax")["related"][0]["direction"] == "in"
     link = related[0]["link_id"]
     assert (
         client.post(
@@ -65,17 +70,9 @@ def test_guide_proposes_relations_that_users_confirm_or_delete(linked):
         ).status_code
         == 204
     )
-    cards = {
-        c["summary"]["concept"]["name"]: c
-        for c in client.get("/api/knowledge/cards").json()["items"]
-    }
-    assert cards["Self-Attention"]["related"][0]["confirmed"] is True
+    assert _detail(client, "Self-Attention")["related"][0]["confirmed"] is True
     client.post("/api/knowledge/decisions", json={"target": link, "decision": "rejected"})
-    cards = {
-        c["summary"]["concept"]["name"]: c
-        for c in client.get("/api/knowledge/cards").json()["items"]
-    }
-    assert cards["Self-Attention"]["related"] == []
+    assert _detail(client, "Self-Attention")["related"] == []
     assert (
         client.post(
             "/api/knowledge/decisions", json={"target": "nope", "decision": "confirmed"}
@@ -97,28 +94,23 @@ def test_confirmed_merge_shows_one_concept_with_combined_record(linked):
     assert [(m["from_name"], m["into_name"]) for m in merges] == [
         ("Attention Duplicate", "Self-Attention")
     ]
+    pending = _detail(client, "Self-Attention")["merges"]
+    assert [m["merge_id"] for m in pending] == [merges[0]["merge_id"]]
     client.post(
         "/api/knowledge/decisions", json={"target": merges[0]["merge_id"], "decision": "confirmed"}
     )
     assert client.get("/api/knowledge/merges").json() == []
-    names = [
-        c["summary"]["concept"]["name"] for c in client.get("/api/knowledge/cards").json()["items"]
-    ]
-    assert "Attention Duplicate" not in names
-    card = next(
-        c
-        for c in client.get("/api/knowledge/cards").json()["items"]
-        if c["summary"]["concept"]["name"] == "Self-Attention"
-    )
+    duplicate = _detail(client, "Attention Duplicate")
+    assert duplicate["name"] == "Self-Attention"
+    card = _detail(client, "Self-Attention")
+    names = [r["concept"]["name"] for r in client.get("/api/knowledge/mine").json()["items"]]
+    assert "Attention Duplicate" not in names and "Self-Attention" in names
     assert [m["name"] for m in card["merged"]] == ["Attention Duplicate"]
     assert card["mastery"]["level"] == 2
-    # 撤销合并：追加一条“不是”，重复概念重新单列
     undo = client.post(
         "/api/knowledge/decisions",
         json={"target": card["merged"][0]["merge_id"], "decision": "rejected"},
     )
     assert undo.status_code == 204
-    names = [
-        c["summary"]["concept"]["name"] for c in client.get("/api/knowledge/cards").json()["items"]
-    ]
-    assert "Attention Duplicate" in names
+    assert _detail(client, "Attention Duplicate")["name"] == "Attention Duplicate"
+    assert _detail(client, "Self-Attention")["merged"] == []
