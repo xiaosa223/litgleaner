@@ -90,6 +90,10 @@ main.doc.pdf-mode { overflow: hidden; padding: 0; display: flex; }
 /* 全文覆盖：页面始终是白纸，译文用固定的纸面颜色，不随主题变 */
 .ovl-wrap { display: contents; }
 .ovl { position: absolute; z-index: 2; overflow: hidden; background: #fff; color: #1a1a1a; font-family: var(--serif, serif); line-height: 1.38; text-align: justify; pointer-events: none; transition: opacity .15s; box-shadow: 0 0 0 2px #fff; }
+.ovl-overflow { position: absolute; z-index: 4; transform: translate(-100%, -50%); min-width: 22px; height: 20px; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--text); font-size: 11px; line-height: 18px; }
+.ovl-overflow:hover { border-color: var(--accent); color: var(--accent); }
+.ovl-fulltext { font: 15px/1.8 var(--sans); overflow-wrap: anywhere; }
+.ovl-fulltext p { margin: 0 0 12px; }
 .ovl.warn { outline: 1px dashed #c98a0b; outline-offset: 1px; }
 .ovl-wrap.peek .ovl { opacity: 0; }
 .ovl-mark { position: absolute; z-index: 4; transform: translate(-100%, -50%); padding: 0 5px; min-width: 18px; height: 18px; border-radius: 9px; border: 0; font-size: 11px; line-height: 18px; background: var(--accent); color: var(--on-accent); }

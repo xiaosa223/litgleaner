@@ -1,20 +1,23 @@
 // 全文覆盖（ARCHITECTURE 12.3）：译文按段落的 bbox 盖在原文位置上，保留版式。
 // 只覆盖已有译文的段落，其余仍显示原文；鼠标移到段落上时译文淡出，露出原文。
 // 校验失败、没有译文的段落不覆盖（12.3：校验失败的段落保留原文）。
-import { useLayoutEffect, useRef } from "react";
-import { fitFontSize, overlayBaseSize } from "./fit";
+import { useLayoutEffect, useRef, useState } from "react";
+import { fitFontSizeOrNull, overlayBaseSize } from "./fit";
 import type { FlowTranslation } from "./FlowView";
 import { rich } from "./text";
 import type { Block } from "./types";
 import { Wait } from "./Wait";
+import { Modal } from "./ui";
 
-const MIN_RATIO = 0.55; // 再小就看不清了，宁可让译文往下多占一点
+const MIN_RATIO = 0.55;
 const pct = (v: number) => `${(v / 10).toFixed(2)}%`;
 
 function OverlayText({ block, pageWidth, sentences, warn }: {
   block: Block; pageWidth: number; sentences: string[]; warn: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const [fontSize, setFontSize] = useState<number | null | undefined>(undefined);
+  const [showFull, setShowFull] = useState(false);
   const [x0, y0, x1, y1] = block.bbox!;
   const text = sentences.join(" ");
 
@@ -24,16 +27,32 @@ function OverlayText({ block, pageWidth, sentences, warn }: {
     element.style.height = pct(y1 - y0);
     const fits = (size: number) => {
       element.style.fontSize = `${size}px`;
-      return element.scrollHeight <= element.clientHeight + 1;
+      return element.scrollHeight <= element.clientHeight + 1 && element.scrollWidth <= element.clientWidth + 1;
     };
     const base = overlayBaseSize(pageWidth);
-    const size = fitFontSize(fits, base, base * MIN_RATIO);
-    if (!fits(size)) element.style.height = "auto"; // 最小字号也放不下：向下延伸，不截掉译文
+    setFontSize(fitFontSizeOrNull(fits, base, base * MIN_RATIO));
   }, [text, pageWidth, y0, y1]);
 
+  if (fontSize === null) {
+    return (
+      <>
+        <div ref={box} className="ovl" aria-hidden="true"
+          style={{ left: pct(x0), top: pct(y0), width: pct(x1 - x0), height: pct(y1 - y0), visibility: "hidden" }}>
+          {sentences.map((s, k) => <span key={k}>{rich(s)} </span>)}
+        </div>
+        <button className="ovl-overflow" style={{ left: pct(x1), top: pct(y0) }}
+          title="原文位置放不下完整译文，点击查看" onClick={() => setShowFull(true)}>译</button>
+        {showFull && (
+          <Modal title="完整译文" onClose={() => setShowFull(false)}>
+            <div className="ovl-fulltext">{sentences.map((s, k) => <p key={k}>{rich(s)}</p>)}</div>
+          </Modal>
+        )}
+      </>
+    );
+  }
   return (
     <div ref={box} className={`ovl${warn ? " warn" : ""}`} data-i={block.index}
-      style={{ left: pct(x0), top: pct(y0), width: pct(x1 - x0), minHeight: pct(y1 - y0) }}>
+      style={{ left: pct(x0), top: pct(y0), width: pct(x1 - x0), height: pct(y1 - y0), fontSize }}>
       {sentences.map((s, k) => <span key={k}>{rich(s)} </span>)}
     </div>
   );

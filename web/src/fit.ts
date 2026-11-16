@@ -20,3 +20,9 @@ export function fitFontSize(fits: (size: number) => boolean, max: number, min: n
   }
   return lo;
 }
+
+/** Return a fitting size, or null when even the minimum cannot fit. */
+export function fitFontSizeOrNull(fits: (size: number) => boolean, max: number, min: number): number | null {
+  const size = fitFontSize(fits, max, min);
+  return fits(size) ? size : null;
+}
