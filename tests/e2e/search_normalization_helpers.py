@@ -9,6 +9,7 @@ from litgleaner.domain.paper import SourceRecord
 from litgleaner.domain.qa import Answer, Question, Statement
 from litgleaner.domain.reading import NewAnnotation
 from litgleaner.ports.store import FullTextState
+from tests.e2e.qa_thread_helpers import paper_thread
 
 TAIL = "Straße Cafe\u0301 神经网络"
 
@@ -49,6 +50,7 @@ def qa(harness, id_):
         None,
         "zh-CN",
         ctx.now_iso(),
+        paper_thread(ctx, id_).id,
     )
     ctx.store.qa.add_question(question)
     ctx.store.qa.add_answer(

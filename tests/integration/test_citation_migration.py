@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, insert, text
 from sqlalchemy.exc import IntegrityError
 from tests.integration.relation_migration_helpers import (
     FTS_RAW_COLUMNS,
+    assert_qa_thread_snapshots,
     assert_search_upgrade_triggers,
 )
 
@@ -112,7 +113,7 @@ def test_0012_upgrade_preserves_old_facts_triggers_and_matches_metadata(tmp_path
     upgrade_database(url)
     upgrade_database(url)
     after, current = _snapshot(path)
-    assert before == after
+    assert_qa_thread_snapshots(before, after)
     assert_search_upgrade_triggers(triggers, current)
     assert sum(name.startswith("search_") for name in current) == 12
     engine = create_engine(url)

@@ -61,3 +61,17 @@ export function agentProbeMessage(code: string | null): string {
   if (code?.includes("timeout")) return "连接验证等待过久。请确认 Agent 已登录并能正常回答，再试一次。";
   return "连接验证未通过。请先在本机打开这个 Agent，确认登录和模型可用，再重试。";
 }
+
+export interface AnswererClient {
+  test: (agent: string) => Promise<AgentProbeResult>;
+  save: (body: AgentSettingsBody) => Promise<AgentSettingsView>;
+}
+
+export async function chooseAnswerer(view: AgentSettingsView, id: string | null, client: AnswererClient): Promise<{ view: AgentSettingsView | null; message: string }> {
+  if (id === null) return { view: await client.save(agentSettingsBody(view, null)), message: "论文问答已切回 API 模型。" };
+  const agent = view.agents.find((item) => item.id === id);
+  if (!agent || !canSelectAgent(agent)) return { view: null, message: "这个 Agent 现在不能用于问答，请到设置里查看。" };
+  const result = await client.test(id);
+  if (!result.ok) return { view: null, message: agentProbeMessage(result.code) };
+  return { view: await client.save(agentSettingsBody(view, id)), message: `${agent.name} 连接验证成功，已用于论文问答。` };
+}

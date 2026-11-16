@@ -1,16 +1,10 @@
 # 边读边问
 
-## 阅读页
+## 会话
 
-已解析论文的侧栏提供“问答”，不受界面预览开关影响。可以针对整篇提问，也可选中文字后点“问”；选区与原零基页码一起提交。每题独立检索并冻结必要上下文，不自动把上一轮模型回答当作新问题的作者证据。
+问答后端按 ADR 0019 使用会话。`scope=paper` 绑定已解析论文，接受选区和零基页码；`scope=library` 不绑定论文，不接受选区或页码，只在当前文库检索。两个入口共用冻结、核验和排队流程。前端对话界面由独立改动接入。
 
-选区完整保留，不静默截断；超过 6000 字符时提示缩小范围，服务端另行校验页码、原文与输入预算。跨论文身份标记显示冻结上下文中的论文标题，旧答案缺少标题时保留论文 ID。
-
-页面显示排队、重试、配置缺失、预算等待及失败状态；有未完成问题时每两秒只读刷新历史，完成后停止轮询。网络中断会保留草稿与同一请求 ID，切换侧栏标签也保留；再次点击“问”复用同一请求。刷新页面后恢复最近 200 个服务端问题和答案，尚未提交的草稿不跨刷新保存。
-
-每条回答保留模型概括或模型推断标记；作者原文附论文身份、核验标签和 PDF 页码，点击页码可回到原文。个人笔记及历史问题以用户来源显示，不伪造页码。保存关联笔记后，笔记正文仅复制用户问题，完整模型回答及出处经 `qa_question_id` 保留；刷新后仍识别已保存的关联。
-
-真实浏览器、模型及原 PDF 的单篇验收见 [2026-11-12 实测](experiments/2026-11-12-reader-qa-api.md)。
+会话标题默认为首问前 30 字，可修改为 1–60 字的非空白标题。会话列表按 `updated_at`、ID 倒序，`last_question` 是最近问题前 200 字。问题与回答只追加，不提供删除接口。
 
 ## 模型与接口
 
@@ -25,12 +19,91 @@ tasks:
 
 | 接口 | 用途 |
 |---|---|
-| `POST /api/papers/{paper_id}/qa` | 提交问题，返回 202 和问题记录、状态；接收 `text`、`request_id`，可带 `selection` 和零基 `page` |
-| `GET /api/papers/{paper_id}/qa` | 返回最近 50 个问题及答案，按时间、ID 正序；`limit` 可设 1–200 |
-| `GET /api/papers/{paper_id}/qa/{question_id}` | 查询单题状态和答案 |
-| `POST /api/papers/{paper_id}/qa/{question_id}/annotation` | 答案完成后保存关联批注：`body` 只存用户提问，`quote` 保留核验过的作者原文，`qa_question_id` 关联完整模型答案 |
+| `GET /api/qa/threads?scope=paper&paper_id=<id>` | 本篇会话列表 |
+| `GET /api/qa/threads?scope=library` | 全库会话列表 |
+| `POST /api/qa/threads` | 新建会话，201 |
+| `PATCH /api/qa/threads/{id}` | 修改标题 |
+| `GET /api/qa/threads/{id}/messages` | 最近 50 个问答视图，时间、ID 正序；`limit` 为 1–100 |
+| `POST /api/qa/threads/{id}/messages` | 提问，返回 202 和 QAView |
+| `GET /api/qa/questions/{id}` | 只读单题状态和答案 |
+| `GET /api/qa/questions/{id}/events` | 按问题订阅 SSE |
+| `POST /api/qa/questions/{id}/annotation` | 完成后保存为当前论文批注；全库问题拒绝此操作 |
 
-接口沿用启动会话、Host/Origin 和 CSRF 保护。调用方为每次新提问生成唯一 `request_id`，网络重试时沿用。相同论文、相同请求 ID 和内容返回原问题；同一请求 ID 用于不同内容时拒绝。问题和答案只追加，已保存答案不会因任务重复执行而重新计费。
+旧 `/api/papers/{paper_id}/qa` 系列接口已删除。所有写入沿用启动会话、Host/Origin、CSRF 保护。`request_id` 在同一会话内幂等：相同内容返回原问题，不同内容返回 422；不同会话可复用。读取、刷新、重复提交不调用模型。
+
+### JSON 示例
+
+新建论文会话：
+
+```http
+POST /api/qa/threads
+X-CSRF-Token: <session csrf>
+Content-Type: application/json
+
+{"scope":"paper","paper_id":"PAPER_ID"}
+```
+
+```json
+{"id":"THREAD_ID","scope":"paper","paper_id":"PAPER_ID","title":"","created_at":"2026-11-16T12:00:00+00:00","updated_at":"2026-11-16T12:00:00+00:00","last_question":null}
+```
+
+全库会话请求是 `{"scope":"library"}`。改名请求为 `PATCH /api/qa/threads/THREAD_ID`，正文 `{"title":"方法比较"}`，返回更新后的会话。
+
+提问：
+
+```http
+POST /api/qa/threads/THREAD_ID/messages
+X-CSRF-Token: <session csrf>
+Content-Type: application/json
+
+{"text":"这个方法为什么有效？","selection":"We found it works.","page":1,"request_id":"client-001"}
+```
+
+```json
+{"thread_id":"THREAD_ID","question":{"id":"QUESTION_ID","thread_id":"THREAD_ID","paper_id":"PAPER_ID","request_id":"client-001","text":"这个方法为什么有效？","selection":"We found it works.","page":1,"reading_language":"zh-CN","created_at":"2026-11-16T12:00:01+00:00"},"answer":null,"state":"queued","code":null}
+```
+
+会话消息接口返回 QAView 数组。完成后 `state=done`，`answer` 含 `question_id`、`statements`、模型和冻结清单；陈述例如：
+
+```json
+{"text":"该方法在这项实验中有效。","citations":[{"paper_id":"PAPER_ID","page":1,"quote":"We found it works."}],"inference":false,"note_citations":[],"mentioned_paper_ids":[]}
+```
+
+### 实时事件
+
+通道只属于同一 AppContext 的本进程执行。事件数据是 JSON，草稿是完整文字快照，收到新 `draft` 时替换旧草稿；schema 修复重试会先发送空草稿。草稿不带引文、不入库，不能保存为笔记。
+
+```text
+event: phase
+data: {"phase":"retrieving"}
+
+event: phase
+data: {"phase":"sending"}
+
+event: phase
+data: {"phase":"generating"}
+
+event: draft
+data: {"text":"该方法在这项实验中有效。"}
+
+event: phase
+data: {"phase":"verifying"}
+
+event: final
+data: {"question_id":"QUESTION_ID"}
+```
+
+`final` 在核验答案写库之后发送；客户端再 GET 单题或会话消息，用核验答案替换草稿。失败发送 `event: error` 与 `{"message":"可读原因"}`。问题未在此进程执行时发送一次 `event: not_live` 与 `{"message":"不在本进程执行"}` 后结束，应退回只读轮询。断开订阅不取消后台任务或计费。
+
+事件缓存默认每订阅 16 条、每问题 64 个订阅、最多 128 个执行中问题；满载时丢弃旧中间事件，终态保留到消费或通道结束。连接关闭会释放订阅。草稿按 200ms 或 400 字符节流，结束刷新。
+
+结构化网关优先使用可选 `StructuredStream`，结束后走与普通调用相同的 schema 校验、一次修复、预算检查和账本记录。未实现协议的适配器退回普通调用，只显示阶段。
+
+## 迁移与回滚
+
+`0027_qa_threads` 接在工作区 `0026` 后：旧记录按论文创建 ULID 会话并回填问题与答案，保留不可变与 FTS 触发器。旧论文数据升级、降级可无损往返。
+
+旧结构没有全库消息，也不允许同篇多个会话复用请求 ID。存在这两种新数据时，降级明确失败并保留当前数据和版本；需先备份并迁移这些数据，不能通过删除问答完成回滚。
 
 ## 来源与回答证据
 
@@ -51,7 +124,7 @@ tasks:
 
 引用核验只能证明引文存在于解析文字或规范用户记录，仍需以 PDF 原文核对关键数字和公式。
 
-关联批注保留问答的结构化来源：通过 `qa_question_id` 查询本篇单题接口即可读完整回答。模型回答继续只按模型来源进入检索，不复制进“用户笔记”的索引。用户编辑批注正文不会改写原问题或模型答案。
+关联批注保留问答的结构化来源：通过 `qa_question_id` 查询单题接口即可读完整回答。模型回答继续只按模型来源进入检索，不复制进“用户笔记”的索引。用户编辑批注正文不会改写原问题或模型答案。
 
 状态包括 `queued`、`retrying`、`done`、`failed`、`configuration_required` 和 `budget_exceeded`。新问题缺模型时返回稳定的 `model_configuration_required`，不写入问题或任务。预算耗尽时保留 pending，恢复预算后继续。模型费用按论文记录，提供方已报告用量的失败响应也计费。
 
@@ -67,7 +140,7 @@ FTS 的查询与搜索副本共用[统一字形协议](SEARCH.md)，支持全角
 
 ## 冻结、复核与历史
 
-新问题排队时冻结实际系统提示、清洗后的完整消息、研究画像、阅读语言、切分版本、主论文全文内容指纹及实际发送来源。请求生产者指纹包含记忆协议、输出 schema、提示词、请求模型和提供方；问题与任务按 `request_id` 同事务幂等保存。实际发送的来源、论文标题、关系摘要和模型背景必须与冻结清单对应。
+新问题排队时冻结实际系统提示、清洗后的完整消息、研究画像、阅读语言、切分版本、主论文全文内容指纹及实际发送来源。请求生产者指纹包含记忆协议、输出 schema、提示词、请求模型和提供方；问题与任务按会话和 `request_id` 同事务幂等保存。实际发送的来源、论文标题、关系摘要和模型背景必须与冻结清单对应。
 
 执行分三轮复核：
 
@@ -79,6 +152,6 @@ FTS 的查询与搜索副本共用[统一字形协议](SEARCH.md)，支持全角
 
 新答案保存完整 `context` 和 `request_producer_version`，任务清理后仍可独立核验。统一 [`stale`](STALE.md) 使用固定 **18 次 SELECT** 的批量快照，包括当前有效批注；事务外核验，不逐答案补查或进行向量推理。新答案指纹与证据完整且匹配时可为 `current`；旧答案缺少完整请求生产者时保留 `unknown`，已知失配仍优先标为 `stale`。
 
-问答继续分别按用户和模型身份进入全局 FTS 检索。[全局混合检索](SEARCH.md)仅对论文元数据叠加论文余弦，不把模型回答变成作者证据。阅读页已接入问答；自动多轮上下文、本机 agent 通道，以及尚无规范源表的回答卡片和可编辑读后卡片仍待接入。
+论文会话问答继续分别按用户和模型身份进入全局 FTS 检索。[全局混合检索](SEARCH.md)仅对论文元数据叠加论文余弦，不把模型回答变成作者证据。同一会话最近四轮已完成对话作为语义历史，最多 600 token；历史不是引用证据，仍计入总输入 4000 token。全库会话没有本篇原文优先档，其所有论文身份都按外部论文规则核验。尚无规范源表的回答卡片和可编辑读后卡片待对应功能接入。
 
 本功能使用隔离数据库及离线适配器验证；另已通过上述单篇真实 API、钥匙串、浏览器、选区及引文验收。跨论文记忆的真实模型质量、真实嵌入效果、Windows 真机仍待实测；当前进度见 [ROADMAP.md](ROADMAP.md)。

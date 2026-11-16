@@ -11,6 +11,8 @@ from litgleaner.ports.llm import (
     LLMResponse,
     StreamDone,
     StreamEvent,
+    StructuredDone,
+    StructuredEvent,
     TextDelta,
     TextRequest,
 )
@@ -91,6 +93,18 @@ class FakeLLM:
             raise self.fail_tasks[request.task].pop(0)
         data = self.overrides.get(request.task) or self._answer(request)
         return LLMResponse(data, request.model, 100, 20, _COST_PER_CALL)
+
+    def complete_stream(self, request: LLMRequest) -> Iterator[StructuredEvent]:
+        try:
+            response = self.complete(request)
+        except Exception as error:
+            yield StructuredDone(error=error)
+            return
+        text = json.dumps(dict(response.data), ensure_ascii=False)
+        middle = len(text) // 2
+        yield TextDelta(text[:middle])
+        yield TextDelta(text[middle:])
+        yield StructuredDone(response)
 
     def _answer(self, request: LLMRequest) -> Mapping[str, Any]:
         if fixed := _FIXED.get(request.task):

@@ -3,10 +3,12 @@ import type { Annotation, PaperView } from "../types";
 import { CardTab } from "./CardTab";
 import { GuideTab } from "./GuideTab";
 import { NotesTab } from "./NotesTab";
-import { QaTab } from "./QaTab";
+import { ChatView } from "../chat/ChatView";
+import { useThreads } from "../chat/useThreads";
 import { useGuide } from "../useGuide";
 import { useIndicator } from "../useMotion";
-import type { QaCitation, QaSelection } from "../qa";
+import type { QaCitation, QaScope, QaSelection } from "../qa";
+import { useMemo } from "react";
 
 export type Tab = "guide" | "qa" | "notes" | "card";
 
@@ -26,6 +28,8 @@ export function Panel(props: {
   ];
   const current = tabs.some(([key]) => key === tab) ? tab : "guide";
   const guide = useGuide(paper.paper_id);
+  const scope = useMemo<QaScope>(() => ({ scope: "paper", paperId: paper.paper_id }), [paper.paper_id]);
+  const threads = useThreads(scope);
   const tabsRef = useIndicator<HTMLDivElement>();
   const jump = (quote: { page: number; quote: string }) => onJumpCitation({ paper_id: paper.paper_id, ...quote });
   return (
@@ -34,7 +38,8 @@ export function Panel(props: {
         {tabs.map(([key, label]) => <button key={key} role="tab" aria-selected={current === key} onClick={() => onTab(key)}>{label}</button>)}
       </div>
       {canAsk && <div className="qa-panel" hidden={current !== "qa"}>
-        <QaTab paperId={paper.paper_id} selected={askQuote} onSelection={onAskQuote} onJump={onJumpCitation} onChange={onChange} onAnswered={onAnswered}
+        <ChatView scope={scope} threads={threads} quote={askQuote} onClearQuote={() => onAskQuote(null)} onJump={onJumpCitation}
+          onAnswered={onAnswered} onSaved={onChange} showThreads
           savedQuestions={paper.annotations.flatMap((note) => note.qa_question_id ? [note.qa_question_id] : [])} />
       </div>}
       {current !== "qa" && (

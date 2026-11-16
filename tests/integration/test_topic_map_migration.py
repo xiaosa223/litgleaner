@@ -12,8 +12,10 @@ from tests.integration.relation_migration_helpers import (
     CAPTURE_TRIGGERS,
     FTS_RAW_COLUMNS,
     LEARNING_TRIGGERS,
+    QA_THREAD_TRIGGERS,
     RELATION_TRIGGERS,
     assert_legacy_preserved,
+    assert_legacy_roundtrip,
     assert_search_upgrade_triggers,
 )
 from tests.integration.test_survey_migration import _legacy
@@ -113,6 +115,7 @@ def test_0016_preserves_existing_tables_facts_keys_triggers_and_matches_metadata
         | RELATION_TRIGGERS
         | CAPTURE_TRIGGERS
         | LEARNING_TRIGGERS
+        | QA_THREAD_TRIGGERS
     )
     engine = create_engine(url)
     try:
@@ -148,7 +151,7 @@ def test_0016_downgrade_drops_only_map_and_restores_old_schema_exactly(tmp_path)
     finally:
         store.dispose()
     command.downgrade(alembic_config(url), "0015")
-    assert _snapshot(path) == before
+    assert_legacy_roundtrip(before, _snapshot(path))
     with sqlite3.connect(path) as connection:
         assert (
             connection.execute(

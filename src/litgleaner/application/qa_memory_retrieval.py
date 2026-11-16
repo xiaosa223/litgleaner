@@ -47,18 +47,42 @@ def _merge(candidates: dict[str, Candidate], items: tuple[Candidate, ...]) -> No
         )
 
 
+def _relation_candidates(basis: StaleInputs, question: Question) -> list[PaperRelation]:
+    ranked = []
+    for row in basis.snapshot.relations:
+        if (
+            row.status != "valid"
+            or not {row.paper_a, row.paper_b} <= basis.snapshot.library_paper_ids
+        ):
+            continue
+        if question.paper_id is not None and question.paper_id not in (row.paper_a, row.paper_b):
+            continue
+        score = 0.0
+        if question.paper_id is None:
+            text = " ".join(
+                (
+                    row.explanation,
+                    row.evidence_a.quote,
+                    row.evidence_b.quote,
+                    basis.papers[row.paper_a].title,
+                    basis.papers[row.paper_b].title,
+                )
+            )
+            score = lexical_score(text, question)
+            if score == 0:
+                continue
+        ranked.append((score, row))
+    ranked.sort(
+        key=lambda item: (-item[0], item[1].source != "user", item[1].created_at, item[1].id)
+    )
+    return [row for _, row in ranked]
+
+
 def _relations(
     basis: StaleInputs, question: Question, budget: ScanBudget
 ) -> tuple[tuple[PaperRelation, ...], tuple[QASource, ...], tuple[str, ...]]:
     batches = {row.id: row for row in basis.snapshot.relate_batches}
-    candidates = sorted(
-        (
-            row
-            for row in basis.snapshot.relations
-            if row.status == "valid" and question.paper_id in (row.paper_a, row.paper_b)
-        ),
-        key=lambda row: (row.source != "user", row.created_at, row.id),
-    )
+    candidates = _relation_candidates(basis, question)
     chosen: list[PaperRelation] = []
     sources: list[QASource] = []
     warnings = ["关系候选超过64条，本次只核对前64条"] if len(candidates) > 64 else []
@@ -221,15 +245,20 @@ def collect(ctx: AppContext, question: Question, basis: StaleInputs) -> QARetrie
     budget = ScanBudget(2_000_000 - len(question.selection or ""), 4000 - bool(question.selection))
     warnings: list[str] = []
     candidates: dict[str, Candidate] = {}
-    try:
-        _merge(candidates, document_candidates(basis, question, question.paper_id, budget))
-    except ValueError:
-        warnings.append("本篇原文不可读，未加入正文候选")
+    if question.paper_id is not None:
+        try:
+            _merge(candidates, document_candidates(basis, question, question.paper_id, budget))
+        except ValueError:
+            warnings.append("本篇原文不可读，未加入正文候选")
     relations, relation_sources, relation_warnings = _relations(basis, question, budget)
     warnings.extend(relation_warnings)
     vectors, vector_warnings = prepare(ctx, question, basis)
     warnings.extend(vector_warnings)
-    allowed = tuple(sorted(basis.snapshot.library_paper_ids | {question.paper_id}))
+    allowed = tuple(
+        sorted(
+            basis.snapshot.library_paper_ids | ({question.paper_id} if question.paper_id else set())
+        )
+    )
     hits = ctx.store.search.qa_hits(question.text, allowed, limit=64)
     _merge(candidates, _hit_candidates(hits, basis, question, budget))
     for paper_id in vectors.paper_ids if vectors is not None else ():

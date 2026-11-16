@@ -82,8 +82,9 @@ def test_every_canonical_trigger_rebuilds_normalized_copies_and_deletes_stale_ro
         "INSERT INTO extraction(paper_id,input_hash,extractor_version,data,created_at) "
         "VALUES ('P','i2','v2','{\"summary\":\"ＮＥＷ Straße\"}','t2')",
         "DELETE FROM extraction WHERE input_hash='i2'",
-        "INSERT INTO qa_message(id,paper_id,role,request_id,text,data,created_at) "
-        "VALUES ('Q2','P','question','r2','ＮＥＷ Frage Straße','{}','t2')",
+        "INSERT INTO qa_message(id,paper_id,thread_id,role,request_id,text,data,created_at) "
+        "SELECT 'Q2','P',thread_id,'question','r2','ＮＥＷ Frage Straße','{}','t2' "
+        "FROM qa_message WHERE id='Q'",
         "DELETE FROM qa_message WHERE id='Q2'",
         "INSERT INTO concept_alias VALUES ('newalias','C','ＮＥＷ Alias','en','t')",
         "DELETE FROM concept_alias WHERE normalized_name='newalias'",

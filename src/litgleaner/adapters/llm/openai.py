@@ -1,10 +1,12 @@
 """OpenAI 的两种协议。base_url 写到 /v1 为止，国内厂商和中转站的兼容接口也走这里。"""
 
+from collections.abc import Iterator
 from typing import Any
 
 from litgleaner.adapters.llm.base import HttpLLM, Reply, StreamState, refused, truncated
+from litgleaner.adapters.llm.structured import complete_stream
 from litgleaner.domain.errors import TransientError
-from litgleaner.ports.llm import LLMRequest
+from litgleaner.ports.llm import LLMRequest, StructuredEvent
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
@@ -19,6 +21,9 @@ class OpenAIChatLLM(HttpLLM):
     protocol = "openai_chat"
     default_base_url = DEFAULT_BASE_URL
     default_max_tokens_field = "max_completion_tokens"
+
+    def complete_stream(self, request: LLMRequest) -> Iterator[StructuredEvent]:
+        return complete_stream(self, request)
 
     def _auth_headers(self, api_key: str) -> dict[str, str]:
         return _bearer(api_key)

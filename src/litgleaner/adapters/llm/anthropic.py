@@ -1,5 +1,6 @@
 """Anthropic Messages API（POST /v1/messages）。中转站的 base_url 写到域名为止，不带 /v1。"""
 
+from collections.abc import Iterator
 from typing import Any
 
 from litgleaner.adapters.llm.base import (
@@ -10,8 +11,9 @@ from litgleaner.adapters.llm.base import (
     token_count,
     truncated,
 )
+from litgleaner.adapters.llm.structured import complete_stream
 from litgleaner.domain.errors import TransientError
-from litgleaner.ports.llm import LLMRequest
+from litgleaner.ports.llm import LLMRequest, StructuredEvent
 
 API_VERSION = "2023-06-01"
 
@@ -20,6 +22,9 @@ class AnthropicMessagesLLM(HttpLLM):
     protocol = "anthropic_messages"
     default_base_url = "https://api.anthropic.com"
     default_max_tokens_field = "max_tokens"
+
+    def complete_stream(self, request: LLMRequest) -> Iterator[StructuredEvent]:
+        return complete_stream(self, request)
 
     def _auth_headers(self, api_key: str) -> dict[str, str]:
         return {"x-api-key": api_key, "anthropic-version": API_VERSION}

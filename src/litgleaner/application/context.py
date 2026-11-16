@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from litgleaner.application.activity import ActivityBoard
 from litgleaner.application.llm_gateway import LLMGateway
+from litgleaner.application.qa_live import QALive
 from litgleaner.domain.chunker import ChunkerConfig
 from litgleaner.domain.embedding import EmbeddingSettings
 from litgleaner.domain.glossary import Glossary
@@ -84,6 +85,7 @@ class AppContext:
     topic_drafts: TopicDraftStore | None = None  # 检索式草稿写在主题文件旁边（第 7.2 节）
 
     activity: ActivityBoard = field(default_factory=ActivityBoard)
+    qa_live: QALive = field(default_factory=QALive)
 
     def now_iso(self) -> str:
         return self.clock().isoformat()

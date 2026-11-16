@@ -11,7 +11,7 @@ from litgleaner.domain.goal_links import GoalLink
 from litgleaner.domain.identity import Alias
 from litgleaner.domain.knowledge import ConceptOccurrence
 from litgleaner.domain.paper import Paper
-from litgleaner.domain.qa import Answer, Citation, Question, Statement
+from litgleaner.domain.qa import Answer, Citation, QAThread, Question, Statement
 from litgleaner.domain.reading import NewAnnotation
 from litgleaner.domain.rubric import ScoreResult
 from litgleaner.infra.db.migrate import upgrade_database
@@ -56,6 +56,7 @@ def question(paper_id, index, created="t1"):
         0,
         "zh-CN",
         created,
+        paper_id,
     )
 
 
@@ -197,6 +198,7 @@ def test_all_assessments_and_policy_scores_preserve_versions_model_time_and_json
 def test_questions_and_answers_export_all_history_beyond_fifty_with_stable_time_id_order(store):
     for id_ in ("B", "A"):
         store.papers.insert(paper(id_))
+        store.qa.add_thread(QAThread(id_, "paper", id_, "", "t", "t"))
     questions = tuple(question("A", n, "t0" if n == 60 else "t1") for n in range(61))
     for item in reversed(questions):
         store.qa.add_question(item)
@@ -205,7 +207,7 @@ def test_questions_and_answers_export_all_history_beyond_fifty_with_stable_time_
     store.qa.add_question(foreign)
     store.qa.add_answer(answer(foreign))
     exported = {item.paper.id: item for item in store.export_snapshot().papers}
-    assert len(store.qa.questions("A")) == 50
+    assert len(store.qa.thread_questions("A")) == 50
     assert exported["A"].questions == tuple(sorted(questions, key=lambda q: (q.created_at, q.id)))
     replies = tuple(answer(item, item.created_at) for item in questions)
     assert exported["A"].answers == tuple(sorted(replies, key=lambda a: (a.created_at, a.id)))

@@ -10,6 +10,7 @@ from litgleaner.domain.evidence import clean_untrusted
 from litgleaner.domain.hashing import stable_hash
 from litgleaner.domain.paper_relation import PaperRelation
 from litgleaner.domain.qa import Question
+from litgleaner.domain.qa_identity import question_fingerprints
 from litgleaner.domain.qa_memory import CONTRACT, QASource
 
 
@@ -183,7 +184,12 @@ def _user_problem(
         return "问答已发送用户来源已删除或身份不符", None
     if source.kind == "question" and record.id == question.id:
         return "问答用户来源不是历史问题", None
-    if source.version != stable_hash(asdict(record)) or source.page != record.page:
+    versions = (
+        question_fingerprints(record)
+        if isinstance(record, Question)
+        else frozenset((stable_hash(asdict(record)),))
+    )
+    if source.version not in versions or source.page != record.page:
         return "问答已发送用户来源的版本或页码已变化", None
     text = record.body if source.kind == "note" else record.text
     if not isinstance(text, str) or not contains(source.text, text):

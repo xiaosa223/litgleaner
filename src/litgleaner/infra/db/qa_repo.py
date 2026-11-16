@@ -4,12 +4,14 @@ import json
 from dataclasses import asdict
 from typing import Any
 
-from sqlalchemy import Row, select
+from sqlalchemy import Row, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 
+from litgleaner.domain.language import LanguageCode
 from litgleaner.domain.qa import Answer, Citation, NoteCitation, Question, Statement
 from litgleaner.infra.db.database import Database
-from litgleaner.infra.db.schema import qa_message
+from litgleaner.infra.db.qa_threads_repo import SqlQAThreads
+from litgleaner.infra.db.schema import qa_message, qa_thread
 
 
 def _question(row: Row[Any]) -> Question:
@@ -23,6 +25,7 @@ def _question(row: Row[Any]) -> Question:
         row.page,
         data["reading_language"],
         row.created_at,
+        row.thread_id,
     )
 
 
@@ -52,29 +55,65 @@ def _answer(row: Row[Any]) -> Answer:
     )
 
 
-class SqlQARepo:
+def _answer_data(answer: Answer) -> tuple[dict[str, Any], int | None]:
+    data: dict[str, Any] = {
+        "statements": [asdict(statement) for statement in answer.statements],
+        "model": answer.model,
+        "producer_version": answer.producer_version,
+        "input_hash": answer.input_hash,
+    }
+    if answer.context:
+        data["context"] = dict(answer.context)
+    if answer.request_producer_version is not None:
+        data["request_producer_version"] = answer.request_producer_version
+    page = next(
+        (
+            citation.page
+            for statement in answer.statements
+            for citation in statement.citations
+            if citation.paper_id == answer.paper_id
+        ),
+        None,
+    )
+    return data, page
+
+
+class SqlQARepo(SqlQAThreads):
     def __init__(self, db: Database) -> None:
-        self._db = db
+        super().__init__(db)
 
     def add_question(self, question: Question) -> bool:
         data = {"selection": question.selection, "reading_language": question.reading_language}
-        return bool(
-            self._db.write(
-                insert(qa_message)
-                .values(
-                    id=question.id,
-                    paper_id=question.paper_id,
-                    role="question",
-                    parent_id=None,
-                    request_id=question.request_id,
-                    text=question.text,
-                    page=question.page,
-                    data=json.dumps(data, ensure_ascii=False),
-                    created_at=question.created_at,
+        with self._db.atomic():
+            inserted = bool(
+                self._db.write(
+                    insert(qa_message)
+                    .values(
+                        id=question.id,
+                        paper_id=question.paper_id,
+                        thread_id=question.thread_id,
+                        role="question",
+                        parent_id=None,
+                        request_id=question.request_id,
+                        text=question.text,
+                        page=question.page,
+                        data=json.dumps(data, ensure_ascii=False),
+                        created_at=question.created_at,
+                    )
+                    .on_conflict_do_nothing(index_elements=["thread_id", "request_id"])
                 )
-                .on_conflict_do_nothing(index_elements=["paper_id", "request_id"])
             )
-        )
+            if inserted:
+                self._db.write(
+                    update(qa_thread)
+                    .where(
+                        qa_thread.c.id == question.thread_id,
+                        qa_thread.c.title == "",
+                    )
+                    .values(title=question.text[:30])
+                )
+                self.touch_thread(question.thread_id, question.created_at)
+            return inserted
 
     def question(self, question_id: str) -> Question | None:
         rows = self._db.fetch(
@@ -85,25 +124,55 @@ class SqlQARepo:
         )
         return _question(rows[0]) if rows else None
 
-    def by_request(self, paper_id: str, request_id: str) -> Question | None:
+    def by_request(self, thread_id: str, request_id: str) -> Question | None:
         rows = self._db.fetch(
             select(qa_message).where(
-                qa_message.c.paper_id == paper_id,
+                qa_message.c.thread_id == thread_id,
                 qa_message.c.request_id == request_id,
                 qa_message.c.role == "question",
             )
         )
         return _question(rows[0]) if rows else None
 
-    def questions(self, paper_id: str, limit: int = 50) -> tuple[Question, ...]:
-        """取最近 limit 个问题，再按 created_at/id 正序返回；零或负 limit 返回空。"""
+    def thread_questions(self, thread_id: str, limit: int = 50) -> tuple[Question, ...]:
         if limit <= 0:
             return ()
         rows = self._db.fetch(
             select(qa_message)
             .where(
-                qa_message.c.paper_id == paper_id,
+                qa_message.c.thread_id == thread_id,
                 qa_message.c.role == "question",
+            )
+            .order_by(qa_message.c.created_at.desc(), qa_message.c.id.desc())
+            .limit(limit)
+        )
+        return tuple(_question(row) for row in reversed(rows))
+
+    def completed_questions(
+        self, thread_id: str, before: tuple[str, str], language: LanguageCode, limit: int = 4
+    ) -> tuple[Question, ...]:
+        if limit <= 0:
+            return ()
+        replies = qa_message.alias("replies")
+        completed = (
+            select(replies.c.id)
+            .where(
+                replies.c.parent_id == qa_message.c.id,
+                replies.c.role == "answer",
+                replies.c.created_at <= before[0],
+                func.json_array_length(replies.c.data, "$.statements") > 0,
+            )
+            .exists()
+        )
+        rows = self._db.fetch(
+            select(qa_message)
+            .where(
+                qa_message.c.thread_id == thread_id,
+                qa_message.c.role == "question",
+                qa_message.c.created_at <= before[0],
+                qa_message.c.id != before[1],
+                func.json_extract(qa_message.c.data, "$.reading_language") == language,
+                completed,
             )
             .order_by(qa_message.c.created_at.desc(), qa_message.c.id.desc())
             .limit(limit)
@@ -120,31 +189,25 @@ class SqlQARepo:
         return _answer(rows[0]) if rows else None
 
     def add_answer(self, answer: Answer) -> bool:
-        data: dict[str, Any] = {
-            "statements": [asdict(statement) for statement in answer.statements],
-            "model": answer.model,
-            "producer_version": answer.producer_version,
-            "input_hash": answer.input_hash,
-        }
-        if answer.context:
-            data["context"] = dict(answer.context)
-        if answer.request_producer_version is not None:
-            data["request_producer_version"] = answer.request_producer_version
-        page = next(
-            (
-                citation.page
-                for statement in answer.statements
-                for citation in statement.citations
-                if citation.paper_id == answer.paper_id
-            ),
-            None,
-        )
+        data, page = _answer_data(answer)
+        with self._db.atomic():
+            inserted = self._insert_answer(answer, data, page)
+            if inserted:
+                question = self.question(answer.question_id)
+                if question is not None:
+                    self.touch_thread(question.thread_id, answer.created_at)
+            return inserted
+
+    def _insert_answer(self, answer: Answer, data: dict[str, Any], page: int | None) -> bool:
         return bool(
             self._db.write(
                 insert(qa_message)
                 .values(
                     id=answer.id,
                     paper_id=answer.paper_id,
+                    thread_id=select(qa_message.c.thread_id)
+                    .where(qa_message.c.id == answer.question_id)
+                    .scalar_subquery(),
                     role="answer",
                     parent_id=answer.question_id,
                     request_id=None,

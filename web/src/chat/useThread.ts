@@ -1,0 +1,115 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError, missingModel } from "../api";
+import { mergeQa, qaWaiting, submission, type QaSelection, type QaSubmission, type QaView } from "../qa";
+import { applyLive, idleLive, parseLive, type LiveState } from "./live";
+
+const POLL_MS = 2000;
+const STREAM_POLL_MS = 5000;
+const EVENTS = ["phase", "draft", "final", "error", "not_live"];
+
+function useLiveAnswers(waiting: string[], onSettled: () => void) {
+  const [live, setLive] = useState<Map<string, LiveState>>(new Map());
+  const [streaming, setStreaming] = useState<Set<string>>(new Set());
+  const settled = useRef(onSettled);
+  settled.current = onSettled;
+  const key = waiting.join(",");
+  useEffect(() => {
+    const sources = key ? key.split(",").map((id) => {
+      const source = new EventSource(api.qaEventsUrl(id));
+      const stop = () => {
+        source.close();
+        setStreaming((current) => { const next = new Set(current); next.delete(id); return next; });
+      };
+      setStreaming((current) => new Set(current).add(id));
+      for (const kind of EVENTS) {
+        source.addEventListener(kind, (message) => {
+          const event = parseLive(kind, (message as MessageEvent<string | undefined>).data);
+          if (!event) return;
+          setLive((current) => new Map(current).set(id, applyLive(current.get(id) ?? idleLive, event)));
+          if (event.type === "final" || event.type === "error") { stop(); settled.current(); }
+          if (event.type === "not_live") stop();
+        });
+      }
+      source.onerror = stop;
+      return source;
+    }) : [];
+    return () => sources.forEach((source) => source.close());
+  }, [key]);
+  return { live, streaming };
+}
+
+export function useThread(threadId: string | null, ensureThread: () => Promise<string>) {
+  const [views, setViews] = useState<QaView[]>([]);
+  const [loading, setLoading] = useState(threadId !== null);
+  const [sending, setSending] = useState(false);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [modelMissing, setModelMissing] = useState(false);
+  const [version, setVersion] = useState(0);
+  const pending = useRef<{ thread: string; request: QaSubmission } | null>(null);
+  const shown = useRef(threadId);
+  shown.current = threadId;
+  const busy = useRef(false);
+  const mounted = useRef(true);
+  const reload = useCallback(() => setVersion((value) => value + 1), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => { setViews([]); setLoading(threadId !== null); }, [threadId]);
+
+  const waiting = views.filter(qaWaiting).map((view) => view.question.id);
+  const { live, streaming } = useLiveAnswers(waiting, reload);
+  const pollMs = waiting.length === 0 ? null : waiting.some((id) => !streaming.has(id)) ? POLL_MS : STREAM_POLL_MS;
+
+  useEffect(() => {
+    if (!threadId) return;
+    const abort = new AbortController();
+    api.qaMessages(threadId, abort.signal).then((rows) => {
+      setViews((current) => mergeQa(current, rows));
+      setReadError(null);
+    }, (cause: unknown) => {
+      if (!abort.signal.aborted) setReadError(cause instanceof Error ? cause.message : "问答记录读取失败");
+    }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    return () => abort.abort();
+  }, [threadId, version]);
+
+  useEffect(() => {
+    if (pollMs === null) return;
+    const timer = window.setTimeout(reload, pollMs);
+    return () => window.clearTimeout(timer);
+  }, [pollMs, views, reload]);
+
+  const send = async (text: string, selected: QaSelection | null): Promise<boolean> => {
+    if (busy.current) return false;
+    busy.current = true;
+    setSending(true);
+    setSendError(null);
+    setModelMissing(false);
+    try {
+      const target = threadId ?? await ensureThread();
+      const previous = pending.current?.thread === target ? pending.current.request : null;
+      const request = submission(text, selected, previous);
+      pending.current = { thread: target, request };
+      const view = await api.ask(target, request);
+      if (!mounted.current) return false;
+      pending.current = null;
+      if (view.thread_id === shown.current || shown.current === null) setViews((current) => mergeQa(current, [view]));
+      return true;
+    } catch (cause) {
+      if (!mounted.current) return false;
+      if (missingModel(cause) !== null) {
+        setSendError("还没有配置问答模型，配好后会自动提交这个问题。");
+        setModelMissing(true);
+      } else {
+        const rejected = cause instanceof ApiError && cause.status >= 400 && cause.status < 500;
+        setSendError((cause instanceof Error ? cause.message : "提问未能确认") + (rejected ? "" : "；再点一次发送会复用同一请求，不重复计费。"));
+      }
+      return false;
+    } finally {
+      busy.current = false;
+      if (mounted.current) setSending(false);
+    }
+  };
+  return { views, live, loading, sending, modelMissing, error: sendError ?? readError, reload, send };
+}

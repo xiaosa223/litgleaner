@@ -372,6 +372,7 @@ def test_0018_preserves_prior_facts_schema_fts_keys_triggers_and_roundtrips(tmp_
         | migrations.RELATION_TRIGGERS
         | migrations.CAPTURE_TRIGGERS
         | migrations.LEARNING_TRIGGERS
+        | migrations.QA_THREAD_TRIGGERS
     )
     engine = create_engine(url)
     try:
@@ -390,7 +391,7 @@ def test_0018_preserves_prior_facts_schema_fts_keys_triggers_and_roundtrips(tmp_
     store.embeddings.add(record())
     store.dispose()
     command.downgrade(alembic_config(url), "0017")
-    assert db_snapshot(path) == (before, keys, definitions, triggers)
+    migrations.assert_legacy_roundtrip((before, keys, definitions, triggers), db_snapshot(path))
     upgrade_database(url)
     store = SqlStore(url)
     try:

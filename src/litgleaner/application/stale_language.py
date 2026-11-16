@@ -133,6 +133,9 @@ def check_translations(basis: StaleInputs) -> tuple[StaleItem, ...]:
 def _planned_inputs(
     basis: StaleInputs, question: Question, reasons: list[str], unchecked: list[str]
 ) -> None:
+    if question.paper_id is None:
+        unchecked.append("历史全库问答缺少完整冻结输入")
+        return
     payload = basis.snapshot.ask_jobs.get(question.id, {})
     state = basis.snapshot.fulltexts.get(question.paper_id)
     expected = {"chunker": basis.ctx.settings.chunker.version}
@@ -168,7 +171,7 @@ def _answer_item(
         if question.reading_language != basis.ctx.settings.reading_language:
             reasons.append("阅读语言已变化")
         _planned_inputs(basis, question, reasons, unchecked)
-        if route is not None:
+        if route is not None and question.paper_id is not None:
             try:
                 system = route.prompt.render(
                     {"output_language": language_name(basis.ctx.settings.reading_language)}

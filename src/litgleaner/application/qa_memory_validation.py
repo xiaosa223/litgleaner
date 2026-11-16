@@ -21,6 +21,7 @@ from litgleaner.domain.evidence import clean_untrusted
 from litgleaner.domain.hashing import stable_hash
 from litgleaner.domain.paper_relation import PaperRelation
 from litgleaner.domain.qa import Question
+from litgleaner.domain.qa_identity import question_fingerprints
 from litgleaner.domain.qa_memory import QASource
 
 
@@ -37,7 +38,10 @@ def _relations(
         except (ValidationError, TypeError, ValueError):
             unchecked.append("问答冻结关系结构无效")
             continue
-        if record.id in frozen or question.paper_id not in {record.paper_a, record.paper_b}:
+        if record.id in frozen or (
+            question.paper_id is not None
+            and question.paper_id not in {record.paper_a, record.paper_b}
+        ):
             reasons.append("问答冻结关系重复或不属于当前论文")
         frozen[record.id] = record
     current = {record.id: record for record in basis.snapshot.relations}
@@ -218,7 +222,7 @@ def check_sources(
         sources, inputs = decode_manifest(manifest)
     except (ValueError, TypeError) as error:
         return (), (str(error),)
-    if manifest["question_hash"] != stable_hash(asdict(question)):
+    if manifest["question_hash"] not in question_fingerprints(question):
         reasons.append("问答冻结的问题身份或内容已变化")
     if inputs.get("sources") != actual_sources(sources):
         reasons.append("问答冻结来源与完整清洗消息不一致")
@@ -226,7 +230,9 @@ def check_sources(
     _actual_relations(relations, inputs, reasons)
     ids = _backgrounds(basis, question, manifest.get("backgrounds"), reasons, unchecked)
     _actual_backgrounds(manifest, inputs, reasons)
-    ids.update((question.paper_id, *(source.paper_id for source in sources)))
+    ids.update(source.paper_id for source in sources)
+    if question.paper_id is not None:
+        ids.add(question.paper_id)
     ids.update(
         paper for relation in relations.values() for paper in (relation.paper_a, relation.paper_b)
     )

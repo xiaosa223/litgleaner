@@ -13,6 +13,7 @@ from tests.integration.relation_migration_helpers import (
     FTS_RAW_COLUMNS,
     LEARNING_TABLES,
     assert_feedback_extension,
+    assert_qa_thread_extension,
     assert_search_upgrade_triggers,
 )
 
@@ -102,13 +103,21 @@ def test_0015_upgrade_preserves_old_facts_triggers_foreign_keys_and_matches_sche
     upgrade_database(url)
     upgrade_database(url)
     after, current, current_keys = _snapshot(path)
-    assert after.keys() == before.keys() | CAPTURE_TABLES | LEARNING_TABLES
+    assert after.keys() == before.keys() | CAPTURE_TABLES | LEARNING_TABLES | {"qa_thread"}
     assert all(after[name] == [] for name in CAPTURE_TABLES | LEARNING_TABLES)
     for table in before:
         if table == "feedback":
             assert_feedback_extension(
                 before[table], after[table], foreign_keys[table], current_keys[table]
             )
+        elif table == "qa_message":
+            assert_qa_thread_extension(before[table], after[table])
+            old_keys = {tuple(row[2:]) for row in foreign_keys[table]}
+            assert {tuple(row[2:]) for row in current_keys[table]} == old_keys | {
+                ("qa_thread", "thread_id", "id", "NO ACTION", "NO ACTION", "NONE")
+            }
+            (thread,) = after["qa_thread"]
+            assert thread == (after[table][0][-1], "paper", "P", "Original question", "t", "t")
         else:
             assert before[table] == after[table] and foreign_keys[table] == current_keys[table]
     assert_search_upgrade_triggers(triggers, current)

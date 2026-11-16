@@ -122,7 +122,7 @@ def _section_candidates(
 
 
 def balanced_candidates(
-    candidates: Mapping[str, Candidate], paper_id: str, *, limit: int = 64
+    candidates: Mapping[str, Candidate], paper_id: str | None, *, limit: int = 64
 ) -> tuple[Candidate, ...]:
     ranked = sorted(
         candidates.values(), key=lambda item: (-item.lexical - item.fts, item.source.id)

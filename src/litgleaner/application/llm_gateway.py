@@ -9,12 +9,16 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
+from litgleaner.application.llm_completion import (
+    LLMOutputInvalid,
+    LLMResult,
+    StructuredCompletion,
+)
 from litgleaner.domain.errors import (
     BudgetExceeded,
     LitGleanerError,
     ModelConfigurationRequired,
     TaskBudgetExceeded,
-    TransientError,
 )
 from litgleaner.domain.evidence import wrap_untrusted
 from litgleaner.domain.hashing import stable_hash
@@ -29,6 +33,16 @@ from litgleaner.ports.llm import (
     Thinking,
 )
 from litgleaner.ports.store import RunRepo
+
+__all__ = [
+    "LLMGateway",
+    "LLMOutputInvalid",
+    "LLMResult",
+    "Prompt",
+    "TaskRoute",
+    "TextResult",
+    "TextStream",
+]
 
 
 @dataclass(frozen=True)
@@ -54,13 +68,6 @@ class TaskRoute:
     prompt: Prompt
     provider_version: str = ""
     daily_budget_usd: float | None = None
-
-
-@dataclass(frozen=True)
-class LLMResult:
-    data: Mapping[str, Any]
-    model: str
-    prompt_version: str
 
 
 @dataclass(frozen=True)
@@ -101,17 +108,6 @@ class TextStream:
                     self.result = TextResult("".join(parts), event.model, route.prompt.version)
 
 
-class LLMOutputInvalid(TransientError):
-    """模型输出不符合结构。可能是偶发，有限重试，超过次数进入死信。"""
-
-
-@dataclass(frozen=True)
-class _CallInputs:
-    untrusted: str
-    schema: Mapping[str, Any]
-    paper_id: str | None
-
-
 @dataclass(frozen=True)
 class LLMGateway:
     routes: Mapping[str, TaskRoute]
@@ -140,52 +136,63 @@ class LLMGateway:
         *,
         paper_id: str | None = None,
     ) -> LLMResult:
-        route = self.require_route(task)
-        self.check_budget(task)
-        system = route.prompt.render(variables)
-        inputs = _CallInputs(untrusted, schema, paper_id)
-        response, problem = self._attempt(task, route, system, inputs)
-        if problem is not None:
-            try:
-                self.check_budget(task)
-            except BudgetExceeded:
-                raise LLMOutputInvalid(f"{task} 输出不符合结构：{problem}") from None
-            repair = (
-                f"{system}\n\n上一次输出不符合要求的 JSON 结构（{problem}），请严格按结构重新输出。"
-            )
-            response, problem = self._attempt(task, route, repair, inputs)
-        if problem is not None:
-            raise LLMOutputInvalid(f"{task} 输出不符合结构：{problem}")
-        return LLMResult(response.data, response.model, route.prompt.version)
+        stream = self._completion(task, variables, untrusted, schema, paper_id, streaming=False)
+        for _event in stream:
+            pass
+        if stream.result is None:
+            raise LLMOutputInvalid("模型未返回完成结果")
+        return stream.result
 
-    def _attempt(
+    def complete_stream(
         self,
         task: str,
-        route: TaskRoute,
-        system: str,
-        inputs: _CallInputs,
-    ) -> tuple[LLMResponse, str | None]:
+        variables: Mapping[str, str],
+        untrusted: str,
+        schema: Mapping[str, Any],
+        *,
+        paper_id: str | None = None,
+    ) -> StructuredCompletion:
+        return self._completion(task, variables, untrusted, schema, paper_id, streaming=True)
+
+    def _completion(
+        self,
+        task: str,
+        variables: Mapping[str, str],
+        untrusted: str,
+        schema: Mapping[str, Any],
+        paper_id: str | None,
+        *,
+        streaming: bool,
+    ) -> StructuredCompletion:
+        route = self.require_route(task)
+        if streaming:
+            self.check_budget(task)
         request = LLMRequest(
-            task=task,
-            model=route.model,
-            system=system,
-            user=wrap_untrusted(inputs.untrusted),
-            schema=inputs.schema,
+            task, route.model, route.prompt.render(variables), wrap_untrusted(untrusted), schema
         )
-        try:
-            response = route.llm.complete(request)
-        except LitGleanerError as error:
-            if (usage := error.model_usage) is not None:
-                failed = LLMResponse(
-                    {}, usage.model, usage.input_tokens, usage.output_tokens, usage.cost_usd
-                )
-                self._record(task, route, failed, ok=False, paper_id=inputs.paper_id)
-            raise
-        errors = sorted(Draft202012Validator(inputs.schema).iter_errors(response.data), key=str)
-        self._record(task, route, response, ok=not errors, paper_id=inputs.paper_id)
-        if not errors:
-            return response, None
-        return response, _problem(errors[0])
+        return StructuredCompletion(self, request, paper_id, streaming=streaming)
+
+    def validate_completion(
+        self, request: LLMRequest, response: LLMResponse, paper_id: str | None
+    ) -> str | None:
+        errors = sorted(Draft202012Validator(request.schema).iter_errors(response.data), key=str)
+        self._record(
+            request.task,
+            self.require_route(request.task),
+            response,
+            ok=not errors,
+            paper_id=paper_id,
+        )
+        return _problem(errors[0]) if errors else None
+
+    def record_completion_error(
+        self, task: str, error: LitGleanerError, paper_id: str | None
+    ) -> None:
+        if (usage := error.model_usage) is not None:
+            response = LLMResponse(
+                {}, usage.model, usage.input_tokens, usage.output_tokens, usage.cost_usd
+            )
+            self._record(task, self.require_route(task), response, ok=False, paper_id=paper_id)
 
     def stream(
         self,

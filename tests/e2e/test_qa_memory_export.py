@@ -10,6 +10,7 @@ from litgleaner.domain.export import export_name
 from litgleaner.domain.paper import SourceRecord
 from litgleaner.domain.qa import Answer, Citation, NoteCitation, Question, Statement
 from litgleaner.domain.reading import NewAnnotation
+from tests.e2e.qa_thread_helpers import paper_thread
 
 
 def _paper(harness, name):
@@ -17,7 +18,17 @@ def _paper(harness, name):
 
 
 def _question(harness, paper_id, id_, text="用户提问"):
-    question = Question(id_, paper_id, id_, text, None, None, "zh-CN", harness.ctx.now_iso())
+    question = Question(
+        id_,
+        paper_id,
+        id_,
+        text,
+        None,
+        None,
+        "zh-CN",
+        harness.ctx.now_iso(),
+        paper_thread(harness.ctx, paper_id).id,
+    )
     harness.ctx.store.qa.add_question(question)
     return question
 

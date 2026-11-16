@@ -13,6 +13,7 @@ from tests.integration.test_topic_export_repo import add_assessment, add_score
 from tests.integration.test_topic_map_repo import result as map_result
 
 from litgleaner.domain.identity import Alias
+from litgleaner.domain.qa import QAThread
 from litgleaner.infra.db import stale_repo
 from litgleaner.infra.db.migrate import upgrade_database
 from litgleaner.infra.db.schema import job
@@ -122,6 +123,7 @@ def test_translation_versions_and_nullable_paper_identity_remain_complete(store)
 
 def test_qa_has_no_default_fifty_window_and_preserves_response_producer_and_input(store):
     store.papers.insert(paper("P"))
+    store.qa.add_thread(QAThread("P", "paper", "P", "", "same-time", "same-time"))
     for n in reversed(range(55)):
         item = question("P", n, "same-time")
         store.qa.add_question(item)

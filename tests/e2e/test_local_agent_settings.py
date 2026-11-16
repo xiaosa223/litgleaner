@@ -5,11 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from litgleaner import bootstrap, service
+from litgleaner import bootstrap, service_models
 from litgleaner.application import qa
 from litgleaner.domain.reading import NewAnnotation
 from litgleaner.infra.config import load_config
 from litgleaner.ports.llm import LLMResponse
+from tests.e2e.qa_thread_helpers import paper_thread
 from tests.e2e.test_model_settings import connected, draft
 from tests.e2e.test_qa_memory_retrieval import MAIN, _paper
 
@@ -54,8 +55,8 @@ def agent_ui(harness, monkeypatch):
             id="pi", name="Pi", installed=True, supported=False, version="1.0", detail="暂未接入"
         ),
     )
-    monkeypatch.setattr(service, "discover_agents", lambda: items)
-    monkeypatch.setattr(service, "LocalAgentLLM", lambda *args: peer)
+    monkeypatch.setattr(service_models, "discover_agents", lambda: items)
+    monkeypatch.setattr(service_models, "LocalAgentLLM", lambda *args: peer)
     monkeypatch.setattr(bootstrap, "LocalAgentLLM", lambda *args: peer)
     ui = connected(harness)
     ui.peer = peer
@@ -160,7 +161,7 @@ def test_local_question_receives_real_paper_and_memory_and_verifies_citations(ag
         ]
     }
     response = ui.client.post(
-        f"/api/papers/{a}/qa",
+        f"/api/qa/threads/{paper_thread(ui.runtime.snapshot(), a).id}/messages",
         json={
             "text": "Explain survival treatment",
             "request_id": "local-question",

@@ -12,8 +12,10 @@ from sqlalchemy.exc import IntegrityError
 from tests.integration.relation_migration_helpers import (
     CAPTURE_TRIGGERS,
     LEARNING_TRIGGERS,
+    QA_THREAD_TRIGGERS,
     RELATION_TRIGGERS,
     assert_legacy_preserved,
+    assert_legacy_roundtrip,
     assert_search_upgrade_triggers,
 )
 from tests.integration.test_memory_repo import add_inbox, add_note, add_paper
@@ -98,7 +100,7 @@ def test_0019_preserves_all_old_data_constraints_and_fts_and_matches_complete_me
     assert_search_upgrade_triggers(triggers, current_triggers)
     assert (
         set(current_triggers) - set(triggers)
-        == RELATION_TRIGGERS | CAPTURE_TRIGGERS | LEARNING_TRIGGERS
+        == RELATION_TRIGGERS | CAPTURE_TRIGGERS | LEARNING_TRIGGERS | QA_THREAD_TRIGGERS
     )
     engine = create_engine(url)
     try:
@@ -114,7 +116,7 @@ def test_0019_preserves_all_old_data_constraints_and_fts_and_matches_complete_me
     finally:
         engine.dispose()
     command.downgrade(alembic_config(url), "0018")
-    assert _snapshot(path) == (before, keys, definitions, triggers)
+    assert_legacy_roundtrip((before, keys, definitions, triggers), _snapshot(path))
     upgrade_database(url)
     store = SqlStore(url)
     try:

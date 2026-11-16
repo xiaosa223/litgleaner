@@ -17,6 +17,7 @@ from litgleaner.domain.hashing import stable_hash
 from litgleaner.domain.paper import SourceRecord
 from litgleaner.ports.store import FullTextState
 from tests.e2e.conftest import Harness
+from tests.e2e.qa_thread_helpers import paper_history, queue_on_paper
 from tests.e2e.stale_language_helpers import legacy_question
 
 
@@ -322,7 +323,7 @@ def test_every_historical_answer_is_included_beyond_reader_history_limit(harness
     paper_id, key, _ = saved
     original = harness.ctx.store.stale_snapshot().answers[0]
     for number in range(60):
-        question = qa.queue(
+        question = queue_on_paper(
             harness.ctx, paper_id, "Explain alpha evidence", request_id=f"old-{number}"
         )
         assert harness.ctx.store.qa.add_answer(
@@ -339,8 +340,8 @@ def test_every_historical_answer_is_included_beyond_reader_history_limit(harness
             paper_id,
             harness.ctx.now_iso(),
         )
-    qa.queue(harness.ctx, paper_id, "A pending question", request_id="unanswered")
-    assert len(qa.history(harness.ctx, paper_id)) == 50
+    queue_on_paper(harness.ctx, paper_id, "A pending question", request_id="unanswered")
+    assert len(paper_history(harness.ctx, paper_id)) == 50
     results = check_answers(_basis(harness))
     assert len(results) == 61 and len({entry.id for entry in results}) == 61
     assert all(entry.status == "unknown" and not entry.reasons for entry in results)
@@ -353,7 +354,7 @@ def test_bad_document_only_affects_its_own_translation_and_answer(harness: Harne
     paper_id, _, _ = saved
     other = _paper(harness, "Another alpha study")
     _cache(harness, other)
-    question = qa.queue(harness.ctx, other, "Explain alpha evidence", request_id="other")
+    question = queue_on_paper(harness.ctx, other, "Explain alpha evidence", request_id="other")
     assert run_on_demand(harness.ctx).ok
     snapshot = harness.ctx.store.stale_snapshot()
     harness.ctx.blobs.put(snapshot.fulltexts[paper_id].doc_key, b"not a document archive")

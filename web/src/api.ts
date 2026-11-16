@@ -4,7 +4,7 @@ import type { ConceptCard, ConceptCards, GuidePage, MasteryState, MergeView, Met
 import type { Identified } from "./identify";
 import type { CatalogBody, CatalogResult, ModelBody, ModelSettingsView, ProbeResult } from "./modelForm";
 import type { AgentProbeResult, AgentSettingsBody, AgentSettingsView } from "./localAgents";
-import type { QaSubmission, QaView } from "./qa";
+import type { QaScope, QaSubmission, QaThread, QaView } from "./qa";
 import type { DraftPreview, DraftStatus, DraftView, QueryBody } from "./topicQuery";
 import type { BackfillPlan, ProfileBody, TopicDetail } from "./topicSettings";
 import type { CountBody, TermCounts } from "./termCounts";
@@ -201,12 +201,19 @@ export const api = {
   /** 按 DOI、arXiv 编号或链接添加论文，返回论文编号。 */
   addPaper: (item: Identified) => send<AddedPaper>("POST", "/api/inbox/papers", { text: item.value }),
   uploadPaper: (file: File, identifier: string | null) => upload<AddedPaper>("/api/inbox/files", file, identifier),
-  qaHistory: (id: string, signal?: AbortSignal) =>
-    get<QaView[]>(`${paperPath(id)}/qa?limit=200`, signal),
-  ask: (id: string, question: QaSubmission) =>
-    send<QaView>("POST", `${paperPath(id)}/qa`, question),
-  saveQa: (id: string, questionId: string) =>
-    send<Annotation>("POST", `${paperPath(id)}/qa/${encodeURIComponent(questionId)}/annotation`),
+  qaThreads: (scope: QaScope) =>
+    get<QaThread[]>(`/api/qa/threads?${new URLSearchParams(scope.scope === "paper" ? { scope: "paper", paper_id: scope.paperId } : { scope: "library" })}`),
+  createQaThread: (scope: QaScope) =>
+    send<QaThread>("POST", "/api/qa/threads", scope.scope === "paper" ? { scope: "paper", paper_id: scope.paperId } : { scope: "library" }),
+  renameQaThread: (threadId: string, title: string) =>
+    send<QaThread>("PATCH", `/api/qa/threads/${encodeURIComponent(threadId)}`, { title }),
+  qaMessages: (threadId: string, signal?: AbortSignal) =>
+    get<QaView[]>(`/api/qa/threads/${encodeURIComponent(threadId)}/messages?limit=100`, signal),
+  ask: (threadId: string, question: QaSubmission) =>
+    send<QaView>("POST", `/api/qa/threads/${encodeURIComponent(threadId)}/messages`, question),
+  saveQa: (questionId: string) =>
+    send<Annotation>("POST", `/api/qa/questions/${encodeURIComponent(questionId)}/annotation`),
+  qaEventsUrl: (questionId: string) => `/api/qa/questions/${encodeURIComponent(questionId)}/events`,
   guide: (id: string, signal?: AbortSignal) => get<GuidePage>(`${paperPath(id)}/guide`, signal),
   /** 用户确认后才生成导读：plan_hash 对应确认时看到的输入和费用。 */
   generateGuide: (id: string, planHash: string) => send<GuidePage>("POST", `${paperPath(id)}/guide`, { plan_hash: planHash }),

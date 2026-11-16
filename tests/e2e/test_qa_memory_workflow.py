@@ -20,6 +20,7 @@ from litgleaner.domain.errors import PermanentError
 from litgleaner.domain.reading import NewAnnotation
 from litgleaner.server.app import create_app
 from litgleaner.server.security import LocalSecurity
+from tests.e2e.qa_thread_helpers import queue_on_paper
 from tests.e2e.relate_flow_helpers import generate, respond
 from tests.e2e.relate_helpers import HERE, THERE, pair
 
@@ -52,7 +53,9 @@ def memory_case(harness, monkeypatch):
 
 
 def _queue(harness, a, request="ask-memory"):
-    return qa.queue(harness.ctx, a, "Compare attention alignment experiments", request_id=request)
+    return queue_on_paper(
+        harness.ctx, a, "Compare attention alignment experiments", request_id=request
+    )
 
 
 def test_queue_freezes_complete_memory_without_calling_paid_models(harness, memory_case):
@@ -201,7 +204,7 @@ def test_annotation_only_anchors_current_paper_author_quote(harness, memory_case
         client.get("/launch", params={"token": "memory-launch"})
         csrf = client.get("/api/session").json()["csrf_token"]
         response = client.post(
-            f"/api/papers/{a}/qa/{question.id}/annotation", headers={"x-csrf-token": csrf}
+            f"/api/qa/questions/{question.id}/annotation", headers={"x-csrf-token": csrf}
         )
     assert response.status_code == 201
     assert response.json()["paper_id"] == a and response.json()["quote"] is None
@@ -223,7 +226,7 @@ def test_relation_that_exceeds_budget_does_not_leave_orphan_evidence(
         return replace(found, relations=relations)
 
     monkeypatch.setattr(inputs, "collect", expanded)
-    question = qa.queue(
+    question = queue_on_paper(
         harness.ctx,
         a,
         "Compare attention alignment experiments " * 20,

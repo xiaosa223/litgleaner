@@ -4,7 +4,7 @@ import { mergeQa, qaStatementText, qaStatus, qaWaiting, selectForQa, submission,
 
 const view = (id: string, state: QaView["state"] = "queued"): QaView => ({
   question: { id, paper_id: "p", text: "为什么？", selection: null, page: null, request_id: id, created_at: "2026-11-12T00:00:00Z" },
-  state, answer: null, code: null,
+  state, answer: null, code: null, thread_id: "t",
 });
 
 test("未知提交结果的重试沿用请求 ID，修改问题、选区或页码才产生新请求", () => {

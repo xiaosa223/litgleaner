@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import {
-  agentProbeMessage, agentSettingsBody, agentStatus, canSelectAgent, toggleAgent,
+  agentStatus, canSelectAgent, chooseAnswerer, toggleAgent,
   type AgentSettingsBody, type AgentSettingsView, type LocalAgent,
 } from "./localAgents";
 import { Wait } from "./Wait";
@@ -61,33 +61,21 @@ export function LocalAgents({ onChanged }: { onChanged: () => void }) {
     }
   };
 
-  const select = async (agent: LocalAgent) => {
-    if (!view || busy || loading || !canSelectAgent(agent)) return;
-    setBusy(`probe:${agent.id}`);
+  const choose = async (id: string | null) => {
+    if (!view || busy || loading) return;
+    setBusy(id ? `probe:${id}` : "api");
     setMessage(null);
     try {
-      const result = await api.testAgent(agent.id);
+      const result = await chooseAnswerer(view, id, { test: api.testAgent, save: api.saveAgents });
       if (!alive.current) return;
-      if (!result.ok) {
-        setFailed(true);
-        setMessage(agentProbeMessage(result.code));
-        return;
-      }
-      await save(agentSettingsBody(view, agent.id), `${agent.name} 连接验证成功，已用于论文问答。`);
+      setFailed(result.view === null);
+      setMessage(result.message);
+      if (result.view) { setView(result.view); onChanged(); }
     } catch {
       if (alive.current) { setFailed(true); setMessage("暂时无法完成连接，请刷新列表确认当前设置，并检查 Agent 是否已登录。"); }
     } finally {
       if (alive.current) setBusy(null);
     }
-  };
-
-  const useApi = async () => {
-    if (!view || busy || loading) return;
-    setBusy("api");
-    setMessage(null);
-    try { await save(agentSettingsBody(view, null), "论文问答已切回 API 模型。"); }
-    catch { if (alive.current) { setFailed(true); setMessage("暂时无法确认保存结果，请刷新列表查看当前设置。"); } }
-    finally { if (alive.current) setBusy(null); }
   };
 
   return (
@@ -104,7 +92,7 @@ export function LocalAgents({ onChanged }: { onChanged: () => void }) {
         {view && <>
           <div className="local-agent-api">
             <div><b>API 模型</b><span className="d">{view.selected ? "翻译、导读和后台处理继续使用 API 模型。" : "论文问答使用模型设置中的 API；未配置时可在上方添加。"}</span></div>
-            <button className="ghost" onClick={() => void useApi()} disabled={loading || !!busy || view.selected === null}>{busy === "api" ? <Wait inButton>保存中</Wait> : view.selected === null ? "当前使用" : "切回 API"}</button>
+            <button className="ghost" onClick={() => void choose(null)} disabled={loading || !!busy || view.selected === null}>{busy === "api" ? <Wait inButton>保存中</Wait> : view.selected === null ? "当前使用" : "切回 API"}</button>
           </div>
           <ul className="local-agent-list" aria-label="发现的本机 Agent">
             {view.agents.map((agent) => <li key={agent.id} className={`local-agent-row${agent.selected ? " is-selected" : ""}`}>
@@ -115,7 +103,7 @@ export function LocalAgents({ onChanged }: { onChanged: () => void }) {
                 {agent.version && <span className="local-agent-version">{agent.version}</span>}
               </div>
               <div className="local-agent-actions">
-                <button className={agent.selected ? "ghost" : "primary"} disabled={loading || !!busy || !canSelectAgent(agent) || agent.selected} onClick={() => void select(agent)}>
+                <button className={agent.selected ? "ghost" : "primary"} disabled={loading || !!busy || !canSelectAgent(agent) || agent.selected} onClick={() => void choose(agent.id)}>
                   {busy === `probe:${agent.id}` ? <Wait inButton>验证中</Wait> : agent.selected ? "当前使用" : !agent.enabled ? "已禁用" : !agent.installed ? "未安装" : !agent.supported ? "暂不支持" : "验证并使用"}
                 </button>
                 <label className="local-agent-toggle"><input type="checkbox" role="switch" aria-label={`启用 ${agent.name}`} checked={agent.enabled} disabled={loading || !!busy} onChange={() => void toggle(agent)} /><span>{agent.enabled ? "启用" : "禁用"}</span></label>

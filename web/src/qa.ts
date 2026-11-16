@@ -11,11 +11,17 @@ export interface QaStatement {
   text: string; inference: boolean; citations: QaCitation[];
   note_citations: QaNoteCitation[]; mentioned_paper_ids: string[];
 }
+export type QaScope = { scope: "paper"; paperId: string } | { scope: "library" };
+export interface QaThread {
+  id: string; scope: "paper" | "library"; paper_id: string | null; title: string;
+  created_at: string; updated_at: string; last_question: string | null;
+}
 export interface QaView {
   question: {
-    id: string; paper_id: string; text: string; selection: string | null;
+    id: string; paper_id: string | null; text: string; selection: string | null;
     page: number | null; request_id: string; created_at: string;
   };
+  thread_id: string;
   answer: { id: string; statements: QaStatement[]; model: string; context?: { papers?: Record<string, string> } } | null;
   state: "queued" | "retrying" | "done" | "failed" | "configuration_required" | "budget_exceeded";
   code: string | null;

@@ -8,15 +8,27 @@ from litgleaner.domain.language import LanguageCode
 
 
 @dataclass(frozen=True)
+class QAThread:
+    id: str
+    scope: Literal["paper", "library"]
+    paper_id: str | None
+    title: str
+    created_at: str
+    updated_at: str
+    last_question: str | None = None
+
+
+@dataclass(frozen=True)
 class Question:
     id: str
-    paper_id: str
+    paper_id: str | None
     request_id: str
     text: str
     selection: str | None
     page: int | None
     reading_language: LanguageCode
     created_at: str
+    thread_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -46,7 +58,7 @@ class Statement:
 @dataclass(frozen=True)
 class Answer:
     id: str
-    paper_id: str
+    paper_id: str | None
     question_id: str
     statements: tuple[Statement, ...]
     model: str

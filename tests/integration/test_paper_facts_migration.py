@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 from tests.integration.relation_migration_helpers import (
     FTS_RAW_COLUMNS,
+    assert_qa_thread_snapshots,
     assert_search_upgrade_triggers,
 )
 
@@ -91,7 +92,7 @@ def test_0013_upgrades_existing_paper_defaults_and_preserves_all_prior_facts(tmp
     upgrade_database(url)
     upgrade_database(url)
     after, current = _snapshot(path)
-    assert before == after
+    assert_qa_thread_snapshots(before, after)
     assert_search_upgrade_triggers(triggers, current)
     store = SqlStore(url)
     try:
@@ -169,7 +170,7 @@ def test_0013_downgrade_removes_only_new_columns_and_validators_then_can_reupgra
         conn.execute("INSERT INTO memory_fts(memory_fts) VALUES ('integrity-check')")
     upgrade_database(url)
     reupgraded, current = _snapshot(path)
-    assert reupgraded == after
+    assert_qa_thread_snapshots(after, reupgraded)
     assert_search_upgrade_triggers(triggers, current)
     store = SqlStore(url)
     try:

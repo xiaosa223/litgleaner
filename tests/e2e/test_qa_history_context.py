@@ -18,6 +18,7 @@ from litgleaner.domain.evidence import wrap_untrusted
 from litgleaner.domain.qa import Answer, Question, Statement
 from litgleaner.domain.reading import NewAnnotation
 from tests.e2e.memory_helpers import add
+from tests.e2e.qa_thread_helpers import paper_thread, queue_on_paper
 from tests.e2e.relate_helpers import HERE, source
 
 
@@ -43,7 +44,17 @@ def history_case(harness):
 
 
 def _question(harness, paper_id, id_, text="Explain the comparison", *, language="zh-CN"):
-    return Question(id_, paper_id, id_, text, None, None, language, harness.ctx.now_iso())
+    return Question(
+        id_,
+        paper_id,
+        id_,
+        text,
+        None,
+        None,
+        language,
+        harness.ctx.now_iso(),
+        paper_thread(harness.ctx, paper_id).id,
+    )
 
 
 def _completed(harness, paper_id, id_, *, text="Earlier comparison", answer="Earlier answer"):
@@ -135,7 +146,7 @@ def test_queued_history_is_frozen_and_later_completed_turn_does_not_change_it(
     harness, history_case
 ):
     _completed(harness, history_case, "earlier")
-    current = qa.queue(
+    current = queue_on_paper(
         harness.ctx, history_case, "Why was that comparison useful?", request_id="now"
     )
     job = harness.ctx.store.jobs.get(qa.question_job_key(current.id))

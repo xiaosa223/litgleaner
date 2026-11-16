@@ -63,6 +63,20 @@ StreamEvent = TextDelta | Thinking | StreamDone
 
 
 @dataclass(frozen=True)
+class StructuredDone:
+    response: LLMResponse | None = None
+    error: Exception | None = None
+
+
+StructuredEvent = TextDelta | Thinking | StructuredDone
+
+
+@runtime_checkable
+class StructuredStream(Protocol):
+    def complete_stream(self, request: LLMRequest) -> Iterator[StructuredEvent]: ...
+
+
+@dataclass(frozen=True)
 class LLMCall:
     """账本里的一次模型调用。"""
 

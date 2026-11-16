@@ -1,5 +1,5 @@
-// 页面骨架：左侧常驻导航（今天、课题、文库、知识库、设置）、添加论文和全局检索（第 12.8 节）。
-import { Compass, GraduationCap, Library, Plus, Search, Settings as SettingsIcon, Sun, type LucideIcon } from "lucide-react";
+// 页面骨架：左侧常驻导航（今天、课题、文库、知识库、对话、设置）、添加论文和全局检索（第 12.8 节）。
+import { Compass, GraduationCap, Library, MessagesSquare, Plus, Search, Settings as SettingsIcon, Sun, type LucideIcon } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import mark from "./assets/mark.svg";
 import { MOD } from "./platform";
@@ -10,6 +10,7 @@ const NAV: { name: Route["name"]; also?: Route["name"]; label: string; path: str
   { name: "topics", also: "topic", label: "课题", path: paths.topics, icon: Compass },
   { name: "library", label: "文库", path: paths.library, icon: Library },
   { name: "knowledge", label: "知识库", path: paths.knowledge, icon: GraduationCap },
+  { name: "chat", label: "对话", path: paths.chat, icon: MessagesSquare },
 ];
 
 function NavLink({ path, label, icon: Icon, active }: { path: string; label: string; icon: LucideIcon; active: boolean }) {

@@ -19,7 +19,7 @@ from litgleaner.domain.qa_memory import CONTRACT, QASource
 
 _HISTORY_TOKEN_BUDGET = 600
 _HISTORY_LIMIT = 4
-_HISTORY_PURPOSE = "仅用于理解本篇论文的连续追问；历史回答不是证据，引用只能来自本轮 sources。"
+_HISTORY_PURPOSE = "仅用于理解同一会话的连续追问；历史回答不是证据，引用只能来自本轮 sources。"
 
 
 def producer_version(ctx: AppContext) -> str | None:
@@ -61,7 +61,9 @@ class _Builder:
         relations: list[dict[str, Any]],
         backgrounds: Mapping[str, Mapping[str, Any]],
     ) -> dict[str, Any]:
-        ids = {self.question.paper_id, *(source.paper_id for source in sources)}
+        ids = {source.paper_id for source in sources}
+        if self.question.paper_id is not None:
+            ids.add(self.question.paper_id)
         data: dict[str, Any] = {
             "paper_id": self.question.paper_id,
             "question": self.question.text,
@@ -107,6 +109,7 @@ class _Builder:
 
 def _main(builder: _Builder, found: QARetrieval) -> None:
     question, basis = builder.question, builder.basis
+    assert question.paper_id is not None
     if question.selection is not None:
         source = QASource(
             f"selection:{question.paper_id}",
@@ -175,7 +178,11 @@ def _excerpt(text: str, tokens: int) -> tuple[str, bool]:
 def _history_turns(ctx: AppContext, question: Question) -> list[dict[str, Any]]:
     """只读同篇最近已完成的对话；历史作为语义线索，不加入规范证据清单。"""
     turns: list[dict[str, Any]] = []
-    for previous in reversed(ctx.store.qa.questions(question.paper_id, limit=20)):
+    for previous in reversed(
+        ctx.store.qa.completed_questions(
+            question.thread_id, (question.created_at, question.id), question.reading_language
+        )
+    ):
         if (
             previous.id == question.id
             or previous.created_at > question.created_at
@@ -221,13 +228,15 @@ def _history(builder: _Builder, turns: list[dict[str, Any]]) -> None:
 
 def prepare(ctx: AppContext, question: Question) -> dict[str, Any]:
     basis = StaleInputs(ctx, ctx.store.stale_snapshot())
-    if question.paper_id not in basis.papers:
+    if question.paper_id is not None and question.paper_id not in basis.papers:
         raise NotFound(f"论文不存在：{question.paper_id}")
-    try:
-        document = basis.document(question.paper_id)
-    except ValueError as error:
-        raise InvalidRequest("这篇论文还没有可读取的解析正文，无法问答") from error
-    validate_selection(document, question.selection, question.page)
+    document = None
+    if question.paper_id is not None:
+        try:
+            document = basis.document(question.paper_id)
+        except ValueError as error:
+            raise InvalidRequest("这篇论文还没有可读取的解析正文，无法问答") from error
+        validate_selection(document, question.selection, question.page)
     route = ctx.llm.require_route("ask")
     system = route.prompt.render({"output_language": language_name(question.reading_language)})
     turns = _history_turns(ctx, question)
@@ -241,7 +250,8 @@ def prepare(ctx: AppContext, question: Question) -> dict[str, Any]:
     if not builder.fits([], [], {}):
         raise InvalidRequest("问答输入过长，请缩小问题或系统提示后重新提问")
     found = collect(ctx, question, basis)
-    _main(builder, found)
+    if question.paper_id is not None:
+        _main(builder, found)
     _memory(builder, found)
     _history(builder, turns)
     data = builder.data(builder.sources, builder.relations, builder.backgrounds)
@@ -256,8 +266,10 @@ def prepare(ctx: AppContext, question: Question) -> dict[str, Any]:
         "question_hash": stable_hash(asdict(question)),
         "profile_hash": stable_hash(builder.profile),
         "chunker": ctx.settings.chunker.version,
-        "document_hash": stable_hash(document.to_dict()),
-        "doc_key": basis.snapshot.fulltexts[question.paper_id].doc_key,
+        "document_hash": stable_hash(document.to_dict() if document is not None else None),
+        "doc_key": basis.snapshot.fulltexts[question.paper_id].doc_key
+        if question.paper_id is not None
+        else None,
         "sources": [asdict(source) for source in builder.sources],
         "relations": builder.relations,
         "backgrounds": builder.backgrounds,

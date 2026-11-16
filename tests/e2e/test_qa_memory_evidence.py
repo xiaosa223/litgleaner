@@ -21,6 +21,7 @@ from tests.e2e.qa_memory_evidence_helpers import (
     _relation,
     _setup,
 )
+from tests.e2e.qa_thread_helpers import paper_thread
 from tests.e2e.relate_helpers import HERE, THERE, source
 
 
@@ -121,6 +122,7 @@ def test_history_question_is_user_evidence_with_its_own_kind_and_version(harness
     previous = replace(
         question,
         id="previous-question",
+        thread_id=paper_thread(harness.ctx, b).id,
         paper_id=b,
         request_id="previous",
         text="I wonder whether this original approach transfers to my dataset.",

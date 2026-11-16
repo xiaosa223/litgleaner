@@ -35,7 +35,9 @@ def prepare(
             : ctx.settings.embedding.max_input_chars
         ]
         (vector,) = _embed(ctx, (text,), model)
-        allowed = basis.snapshot.library_paper_ids | {question.paper_id}
+        allowed = basis.snapshot.library_paper_ids | (
+            {question.paper_id} if question.paper_id else set()
+        )
         data = EmbeddingSnapshot(
             tuple(p for p in basis.snapshot.papers if p.id in allowed),
             basis.snapshot.fulltexts,

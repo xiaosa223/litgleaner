@@ -19,6 +19,7 @@ from litgleaner.domain.qa import Answer, Question, Statement
 from litgleaner.domain.reading import NewAnnotation
 from litgleaner.ports.store import FullTextState
 from tests.e2e.memory_helpers import add
+from tests.e2e.qa_thread_helpers import paper_thread
 from tests.e2e.relate_flow_helpers import change_prompt, generate, respond
 from tests.e2e.relate_helpers import pair
 
@@ -108,7 +109,12 @@ def test_fts_reads_canonical_author_user_notes_and_questions_but_not_model_answe
         NewAnnotation(other, "note", None, None, None, "My survival treatment observation."),
         harness.ctx.now_iso(),
     )
-    previous = replace(_question(harness, other), id="previous", request_id="previous")
+    previous = replace(
+        _question(harness, other),
+        id="previous",
+        request_id="previous",
+        thread_id=paper_thread(harness.ctx, other).id,
+    )
     harness.ctx.store.qa.add_question(previous)
     harness.ctx.store.qa.add_answer(
         Answer(

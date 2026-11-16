@@ -1,0 +1,265 @@
+import threading
+from dataclasses import replace
+
+from jsonschema import Draft202012Validator
+
+from litgleaner.adapters.llm.local_agent import LocalAgentLLM, discover_agents
+from litgleaner.application.context import AppContext
+from litgleaner.application.llm_gateway import Prompt, TaskRoute
+from litgleaner.application.topic_setup import define_topic, revise_topic, with_confirmed_query
+from litgleaner.application.topics import ACTIVE, activate_topic, pause_topic
+from litgleaner.bootstrap import LLMS, build_llm, build_model_client
+from litgleaner.domain.errors import (
+    BudgetExceeded,
+    ConfigError,
+    InvalidRequest,
+    LitGleanerError,
+    NotFound,
+)
+from litgleaner.domain.glossary import Glossary, GlossaryTerm
+from litgleaner.domain.topic import Topic, TopicQuery
+from litgleaner.infra.config import LoadedConfig, LocalAgentPreferences
+from litgleaner.infra.model_settings import ModelConfigFile, SecretOverlay, prepare, settings_view
+from litgleaner.infra.topic_files import TopicFiles
+from litgleaner.ports.llm import LLM, LLMCall, LLMRequest
+from litgleaner.ports.local_agents import AgentProbe, AgentSettingsView, AgentView
+from litgleaner.ports.model_settings import (
+    CatalogDraft,
+    ModelDraft,
+    ModelSettingsView,
+    probe_output_tokens,
+)
+from litgleaner.ports.secrets import SecretStore
+from litgleaner.ports.topic_settings import ProfileChange, TopicFields, TopicProfile
+
+
+class ModelRuntime:
+    """每次请求或调度取一个不可变快照；正在输出的流使用原来的快照。
+
+    在领读器里改模型设置或新建课题时写配置文件，再替换之后的快照。
+    """
+
+    def __init__(self, config: LoadedConfig, ctx: AppContext, secrets: SecretStore) -> None:
+        self._lock = threading.RLock()
+        self._file = ModelConfigFile(config, secrets)
+        self._topics = TopicFiles(config.settings_dir / "topics")
+        self._ctx = ctx
+        self._protocols = tuple(name for name in LLMS if not name.startswith("fake_"))
+
+    def snapshot(self) -> AppContext:
+        with self._lock:
+            return self._ctx
+
+    def view(self) -> ModelSettingsView:
+        with self._lock:
+            return settings_view(
+                self._file.config, self._file.secrets, self._protocols, set(self._ctx.llm.routes)
+            )
+
+    def client(self, draft: ModelDraft) -> LLM:
+        with self._lock:
+            probe = replace(draft, max_output_tokens=probe_output_tokens(draft))
+            candidate, name = prepare(self._file.config, probe, self._protocols)
+            return build_model_client(
+                candidate, draft.provider, SecretOverlay(self._file.secrets, name, draft.api_key)
+            )
+
+    def catalog_client(self, source: CatalogDraft) -> LLM:
+        with self._lock:
+            candidate, name = self._file.catalog(source, self._protocols)
+            secrets = SecretOverlay(self._file.secrets, name, source.api_key)
+            return build_model_client(candidate, source.provider, secrets)
+
+    def save(self, draft: ModelDraft) -> ModelSettingsView:
+        with self._lock:
+            candidate, name = prepare(self._file.config, draft, self._protocols)
+            secrets = SecretOverlay(self._file.secrets, name, draft.api_key)
+            try:
+                gateway = build_llm(
+                    candidate,
+                    self._ctx.store,
+                    self._ctx.clock,
+                    secrets,
+                )
+                view = settings_view(candidate, secrets, self._protocols, set(gateway.routes))
+            except ConfigError:
+                raise ConfigError("model_settings_invalid") from None
+            self._file.commit(candidate, name, draft.api_key)
+            self._ctx = replace(self._ctx, llm=gateway)
+            return view
+
+    def agents_view(self) -> AgentSettingsView:
+        discovered = discover_agents()
+        with self._lock:
+            preferences = self._file.config.llm.local_agents
+            return AgentSettingsView(
+                tuple(
+                    AgentView(
+                        item.id,
+                        item.name,
+                        item.installed,
+                        item.supported,
+                        item.id not in preferences.disabled,
+                        item.id == preferences.selected,
+                        item.version,
+                        item.detail,
+                    )
+                    for item in discovered
+                ),
+                preferences.selected,
+            )
+
+    def save_agents(self, selected: str | None, disabled: tuple[str, ...]) -> AgentSettingsView:
+        discovered = {item.id: item for item in discover_agents()}
+        if set(disabled) - discovered.keys() or (
+            selected is not None and selected not in discovered
+        ):
+            raise InvalidRequest("请选择列表中的本机 Agent")
+        if selected is not None:
+            item = discovered[selected]
+            if selected in disabled:
+                raise InvalidRequest("请先启用这个 Agent，再用于论文问答")
+            if not item.installed or not item.supported:
+                raise InvalidRequest("这个 Agent 暂时无法连接，请先安装或选择其他 Agent")
+        preferences = LocalAgentPreferences(
+            selected=selected, disabled=tuple(sorted(set(disabled)))
+        )
+        with self._lock:
+            config = self._file.config
+            candidate = replace(
+                config, llm=config.llm.model_copy(update={"local_agents": preferences})
+            )
+            gateway = build_llm(candidate, self._ctx.store, self._ctx.clock, self._file.secrets)
+            self._file.commit(candidate, None, None)
+            self._ctx = replace(self._ctx, llm=gateway)
+        return self.agents_view()
+
+    def test_agent(self, agent: str) -> AgentProbe:
+        info = next((item for item in discover_agents() if item.id == agent), None)
+        if info is None or not info.installed or not info.supported:
+            return AgentProbe(False, "agent_unavailable")
+        with self._lock:
+            if agent in self._file.config.llm.local_agents.disabled:
+                return AgentProbe(False, "agent_disabled")
+            ctx = self._ctx
+        return _test_agent(ctx, agent)
+
+    def create(self, fields: TopicFields) -> Topic:
+        with self._lock:
+            topic = define_topic(fields, self._ctx.topics.keys(), self._ctx.rubrics)
+            self._topics.create(topic)
+            self._ctx = replace(self._ctx, topics={**self._ctx.topics, topic.id: topic})
+            return topic
+
+    def apply_query(
+        self,
+        topic_id: str,
+        query: TopicQuery,
+        glossary: tuple[GlossaryTerm, ...],
+        anchor_dois: tuple[str, ...] = (),
+    ) -> Topic:
+        with self._lock:
+            before = self._topic(topic_id)
+            seeds = before.seeds.model_copy(update={"anchor_dois": anchor_dois})
+            after = before.model_copy(update={"query": query, "seeds": seeds})
+            terms = Glossary(target_lang=self._ctx.settings.reading_language, terms=glossary)
+            self._topics.update(before, after, terms)
+            self._ctx = with_confirmed_query(self._ctx, after, terms)
+            self._refresh_state(topic_id, activate_new=True)
+            return after
+
+    def update_profile(self, topic_id: str, profile: TopicProfile) -> ProfileChange:
+        with self._lock:
+            before = self._topic(topic_id)
+            after = revise_topic(before, profile)
+            if after != before:
+                self._topics.update(before, after)
+                self._ctx = replace(self._ctx, topics={**self._ctx.topics, topic_id: after})
+            self._refresh_state(topic_id, activate_new=False)
+            return ProfileChange(after, after.topic_hash != before.topic_hash)
+
+    def set_tracking(self, topic_id: str, *, active: bool) -> None:
+        with self._lock:
+            if not active:
+                pause_topic(self._ctx, topic_id)
+            elif not self._topic(topic_id).query.terms:
+                raise InvalidRequest("topic_query_missing")
+            else:
+                activate_topic(self._ctx, topic_id)
+
+    def _topic(self, topic_id: str) -> Topic:
+        if (topic := self._ctx.topics.get(topic_id)) is None:
+            raise NotFound(f"未找到主题：{topic_id}")
+        return topic
+
+    def _refresh_state(self, topic_id: str, *, activate_new: bool) -> None:
+        """启用中的课题立即换成新定义；暂停的保持暂停，从未启用的只在确认检索式时启用。"""
+        state = self._ctx.store.judgments.get_topic_state(topic_id)
+        if (state is None and activate_new) or (state is not None and state.status == ACTIVE):
+            activate_topic(self._ctx, topic_id)
+
+
+def _test_agent(ctx: AppContext, agent: str) -> AgentProbe:
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["ok"],
+        "properties": {"ok": {"type": "boolean", "const": True}},
+    }
+    client = LocalAgentLLM(f"local_{agent}", {"agent": agent, "timeout_seconds": 60})
+    try:
+        return _probe_response(ctx, client, schema)
+    except BudgetExceeded:
+        return AgentProbe(False, "budget_exceeded")
+    except Exception as error:
+        if isinstance(error, LitGleanerError) and (usage := error.model_usage) is not None:
+            ctx.store.runs.record_llm_call(
+                LLMCall(
+                    "configuration_test",
+                    usage.model,
+                    "local-agent-probe-1",
+                    usage.input_tokens,
+                    usage.output_tokens,
+                    usage.cost_usd,
+                    False,
+                ),
+                ctx.now_iso(),
+            )
+        return AgentProbe(False, "agent_test_failed")
+    finally:
+        client.close()
+
+
+def _probe_response(
+    ctx: AppContext, client: LocalAgentLLM, schema: dict[str, object]
+) -> AgentProbe:
+    gateway = replace(
+        ctx.llm,
+        routes={"ask": TaskRoute(client, "default", Prompt("ask", "connection test"))},
+    )
+    gateway.check_budget("ask")
+    response = client.complete(
+        LLMRequest(
+            "ask",
+            "default",
+            "Return only the JSON object requested. Do not use tools.",
+            'Connection test. Return {"ok":true}.',
+            schema,
+        )
+    )
+    valid = Draft202012Validator(schema).is_valid(response.data)
+    ctx.store.runs.record_llm_call(
+        LLMCall(
+            "configuration_test",
+            response.model,
+            "local-agent-probe-1",
+            response.input_tokens,
+            response.output_tokens,
+            response.cost_usd,
+            valid,
+        ),
+        ctx.now_iso(),
+    )
+    if not valid:
+        return AgentProbe(False, "agent_test_failed")
+    return AgentProbe(True)

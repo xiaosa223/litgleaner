@@ -10,7 +10,7 @@ from tests.integration.test_export_repo import paper
 from tests.integration.test_qa_repo import answer, question
 
 from litgleaner.domain.document import Block
-from litgleaner.domain.qa import Citation, NoteCitation, Statement
+from litgleaner.domain.qa import Citation, NoteCitation, QAThread, Statement
 from litgleaner.domain.reading import NewAnnotation
 from litgleaner.domain.search_text import normalize_search_text
 from litgleaner.infra.db import stale_repo
@@ -27,6 +27,7 @@ def store(tmp_path):
     result = SqlStore(url)
     for key in ("P1", "P2", "outside"):
         result.papers.insert(paper(key))
+        result.qa.add_thread(QAThread(key, "paper", key, "", "t", "t"))
     yield result
     result.dispose()
 
@@ -130,6 +131,7 @@ def test_legacy_answer_json_omits_new_fields_and_restores_defaults(store):
         insert(qa_message).values(
             id=reply.id,
             paper_id=reply.paper_id,
+            thread_id=item.thread_id,
             role="answer",
             parent_id=reply.question_id,
             request_id=None,

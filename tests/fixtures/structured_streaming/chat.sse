@@ -1,0 +1,8 @@
+data: {"model": "m1", "choices": [{"delta": {"content": "{\"answer\":"}}]}
+
+data: {"model": "m1", "choices": [{"delta": {"content": "\"论文\"}"}}]}
+
+data: {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+
+data: {"usage": {"prompt_tokens": 100, "completion_tokens": 20}, "choices": []}
+

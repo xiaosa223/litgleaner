@@ -15,6 +15,7 @@ from litgleaner.domain.evidence import clean_untrusted, wrap_untrusted
 from litgleaner.domain.hashing import stable_hash
 from litgleaner.domain.language import language_name
 from litgleaner.domain.qa import Question
+from litgleaner.domain.qa_identity import question_fingerprints
 from litgleaner.domain.qa_memory import CONTRACT
 
 
@@ -24,24 +25,21 @@ def check(
     reasons, unchecked = [], []
     if manifest.get("contract") != CONTRACT:
         unchecked.append("缺少可核对的问答记忆协议")
-    if manifest.get("question_hash") != stable_hash(asdict(question)):
+    if manifest.get("question_hash") not in question_fingerprints(question):
         reasons.append("问题或选区已经变化")
     if question.reading_language != basis.ctx.settings.reading_language:
         reasons.append("阅读语言已变化")
     if manifest.get("chunker") != basis.ctx.settings.chunker.version:
         reasons.append("切分规则已变化")
-    state = basis.snapshot.fulltexts.get(question.paper_id)
+    state = (
+        basis.snapshot.fulltexts.get(question.paper_id) if question.paper_id is not None else None
+    )
     if state is not None and manifest.get("doc_key") != state.doc_key:
         reasons.append("原文归档已变化")
     if manifest.get("profile_hash") != stable_hash(research_profile(basis)):
         reasons.append("研究画像已变化")
-    try:
-        if manifest.get("document_hash") != stable_hash(
-            basis.document(question.paper_id).to_dict()
-        ):
-            reasons.append("原文内容已变化")
-    except ValueError as error:
-        unchecked.append(str(error))
+    if question.paper_id is not None:
+        _document(basis, question, manifest, reasons, unchecked)
     if not _actual_inputs(basis, question, manifest):
         reasons.append("实际问答消息与规范问题、选区或画像不符")
     _producer(basis, question, manifest, reasons, unchecked)
@@ -49,6 +47,23 @@ def check(
     return tuple(dict.fromkeys((*reasons, *source_reasons))), tuple(
         dict.fromkeys((*unchecked, *source_unchecked))
     )
+
+
+def _document(
+    basis: StaleInputs,
+    question: Question,
+    manifest: Mapping[str, Any],
+    reasons: list[str],
+    unchecked: list[str],
+) -> None:
+    assert question.paper_id is not None
+    try:
+        if manifest.get("document_hash") != stable_hash(
+            basis.document(question.paper_id).to_dict()
+        ):
+            reasons.append("原文内容已变化")
+    except ValueError as error:
+        unchecked.append(str(error))
 
 
 def _actual_inputs(basis: StaleInputs, question: Question, manifest: Mapping[str, Any]) -> bool:
@@ -97,7 +112,12 @@ def _metadata_scope(manifest: Mapping[str, Any]) -> tuple[set[str], set[str]]:
     }
     authors = {source["paper_id"] for source in manifest["sources"] if source["kind"] == "author"}
     library = (set(manifest["papers"]) - {main_id}) | endpoints
-    documents = {main_id} | authors | set(manifest["backgrounds"]) | endpoints
+    documents = (
+        ({main_id} if main_id is not None else set())
+        | authors
+        | set(manifest["backgrounds"])
+        | endpoints
+    )
     return library, documents
 
 

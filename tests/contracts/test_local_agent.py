@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from litgleaner.adapters.llm import local_agent as module
+from litgleaner.adapters.llm import local_agent_args as args_module
 from litgleaner.adapters.llm.local_agent import LocalAgentLLM
 from litgleaner.domain.errors import PermanentError, TransientError
 from litgleaner.ports.llm import LLMRequest, StreamDone, TextDelta, TextRequest, Thinking
@@ -278,7 +279,7 @@ def test_special_mcp_names_fail_closed(monkeypatch: pytest.MonkeyPatch, tmp_path
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     (tmp_path / "config.toml").write_text('[mcp_servers."server.with.dots"]\ncommand="private"\n')
     with pytest.raises(PermanentError, match="特殊字符"):
-        module._codex_config_overrides()
+        args_module._codex_config_overrides()
 
 
 def test_windows_npm_wrapper_is_launched_without_cmd(

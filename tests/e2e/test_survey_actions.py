@@ -13,6 +13,7 @@ from litgleaner.application.translation import cached_translations
 from litgleaner.domain.identity import Alias
 from litgleaner.infra.db.schema import llm_call
 from tests.e2e.conftest import Harness
+from tests.e2e.qa_thread_helpers import queue_on_paper
 from tests.e2e.test_survey_flow import ROOT, TOPIC, setup
 
 
@@ -103,7 +104,7 @@ def test_explicit_question_works_while_survey_holds_paper(harness: Harness, held
             }
         ]
     }
-    question = qa.queue(ctx, paper_id, "What worked?", request_id=f"survey-held-{held_state}")
+    question = queue_on_paper(ctx, paper_id, "What worked?", request_id=f"survey-held-{held_state}")
     ctx = replace(ctx, llm=replace(ctx.llm, daily_budget_usd=1))
     report = run_on_demand(ctx)
     asked = next(stage for stage in report.stages if stage.name == "ask")

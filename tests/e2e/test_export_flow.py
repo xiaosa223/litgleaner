@@ -15,6 +15,7 @@ from litgleaner.domain.paper import SourceRecord
 from litgleaner.domain.qa import Answer, Citation, Question, Statement
 from litgleaner.domain.reading import NewAnnotation
 from litgleaner.ports.store import FullTextState
+from tests.e2e.qa_thread_helpers import paper_thread
 
 
 def _paper(harness, title="An original title", **fields):
@@ -98,6 +99,7 @@ def test_user_questions_model_answers_and_original_quotes_are_distinct_without_h
 ):
     ctx = harness.ctx
     id_ = _paper(harness)
+    thread = paper_thread(ctx, id_)
     for index in range(60):
         question = Question(
             f"q{index}",
@@ -108,6 +110,7 @@ def test_user_questions_model_answers_and_original_quotes_are_distinct_without_h
             0,
             "zh-CN",
             ctx.now_iso(),
+            thread.id,
         )
         ctx.store.qa.add_question(question)
         ctx.store.qa.add_answer(
@@ -124,7 +127,7 @@ def test_user_questions_model_answers_and_original_quotes_are_distinct_without_h
         )
     files = _files(ctx)
     text = _markdown(files, id_)
-    assert len(ctx.store.qa.questions(id_)) == 50
+    assert len(ctx.store.qa.thread_questions(thread.id)) == 50
     for index in range(60):
         assert f"用户问题 {index}" in text and f"模型推断 {index}" in text
     assert "模型推断" in text and "作者原文" in text and "PDF 第 3 页" in text

@@ -1,0 +1,139 @@
+import { List, MessageSquarePlus, MessagesSquare } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../api";
+import { useModelSetup } from "../ModelSetup";
+import { qaStatus, type QaCitation, type QaScope, type QaSelection, type QaView } from "../qa";
+import { useToast } from "../ui";
+import { Wait } from "../Wait";
+import { Answer } from "./Answer";
+import { AnswererPicker, useAnswerer } from "./Answerer";
+import { Composer } from "./Composer";
+import { LiveAnswer } from "./LiveAnswer";
+import { idleLive, type LiveState } from "./live";
+import { useThread } from "./useThread";
+import type { useThreads } from "./useThreads";
+import "./chat.css";
+
+const SUGGESTIONS: Record<QaScope["scope"], string[]> = {
+  paper: ["这篇论文解决了什么问题？", "方法和已有做法的关键区别在哪？", "实验结论有哪些局限？"],
+  library: ["我读过的论文里，哪些用了对比学习？", "比较我文库里几种方法的优缺点", "我的笔记里提到过哪些没解决的问题？"],
+};
+
+function Turn({ view, live, answerer, paperId, onJump, saved, onSave }: {
+  view: QaView; live: LiveState; answerer: string | null; paperId: string | null;
+  onJump: ((citation: QaCitation) => void) | null; saved: boolean; onSave: (() => void) | null;
+}) {
+  const { question, answer, state } = view;
+  return (
+    <section className="chat-turn" aria-label="一问一答">
+      <div className="chat-user">
+        {question.selection && <div className="chat-user-quote">“{question.selection}”{question.page !== null && ` · 第 ${question.page + 1} 页`}</div>}
+        {question.text}
+      </div>
+      {answer ? (
+        <div>
+          <Answer answer={answer} paperId={paperId} onJump={onJump} />
+          <div className="chat-answer-foot">
+            <span>{answer.model} · {answer.statements.some((s) => s.citations.length) ? "引文已核验" : "没有可核验的原文引用"}</span>
+            {onSave && <button disabled={saved} onClick={onSave}>{saved ? "已存为笔记" : "存为笔记"}</button>}
+          </div>
+        </div>
+      ) : state === "failed" || state === "configuration_required" || state === "budget_exceeded" ? (
+        <div className="chat-system" role="status">{live.ended === "error" && live.error ? live.error : qaStatus(view)}</div>
+      ) : (
+        <LiveAnswer live={live} answerer={answerer} fallback={qaStatus(view)} />
+      )}
+    </section>
+  );
+}
+
+export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswered, savedQuestions = [], onSaved, showThreads, onShowList }: {
+  scope: QaScope; threads: ReturnType<typeof useThreads>; quote: QaSelection | null; onClearQuote: (() => void) | null;
+  onJump: ((citation: QaCitation) => void) | null; onAnswered?: () => void; savedQuestions?: string[];
+  onSaved?: () => void; showThreads: boolean; onShowList?: () => void;
+}) {
+  const paperId = scope.scope === "paper" ? scope.paperId : null;
+  const { views, live, loading, sending, modelMissing, error, reload, send } = useThread(threads.current, threads.ensure);
+  const answerer = useAnswerer();
+  const [draft, setDraft] = useState("");
+  const [saved, setSaved] = useState<Set<string>>(new Set());
+  const toast = useToast();
+  const requireModel = useModelSetup();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const answered = views.filter((view) => view.answer).length;
+  const draftLength = [...live.values()].reduce((sum, state) => sum + state.draft.join("").length, 0);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [views.length, answered, draftLength]);
+  useEffect(() => { if (answered && onAnswered) onAnswered(); }, [answered, onAnswered]);
+  useEffect(() => { if (quote) input.current?.focus(); }, [quote]);
+  const lastState = views[views.length - 1]?.state;
+  const prompted = useRef(false);
+  useEffect(() => {
+    if (lastState !== "configuration_required") prompted.current = false;
+    else if (!prompted.current) { prompted.current = true; requireModel("ask", reload); }
+  }, [lastState, requireModel, reload]);
+
+  const ask = async () => {
+    if (!draft.trim() || sending) return;
+    const sentQuote = quote;
+    const sent = draft;
+    if (await send(sent, sentQuote)) {
+      setDraft((current) => (current === sent ? "" : current));
+      if (onClearQuote && sentQuote) onClearQuote();
+      threads.reload();
+    }
+  };
+  const askRef = useRef(ask);
+  askRef.current = ask;
+  useEffect(() => { if (modelMissing) requireModel("ask", () => void askRef.current()); }, [modelMissing, requireModel]);
+  const save = async (id: string) => {
+    try {
+      await api.saveQa(id);
+      setSaved((current) => new Set(current).add(id));
+      onSaved?.();
+      toast("已存为笔记，保留问题、回答及原文出处");
+    } catch (cause) { toast(cause instanceof Error ? cause.message : "保存失败"); }
+  };
+  const title = threads.threads.find((item) => item.id === threads.current)?.title || "新对话";
+
+  return (
+    <div className="chat">
+      <div className="chat-head">
+        {onShowList && <button className="ghost iconbtn chat-list-btn" title="会话列表" aria-label="会话列表" onClick={onShowList}><List size={15} aria-hidden /></button>}
+        {showThreads ? (
+          <select className="chat-title" aria-label="切换会话" value={threads.current ?? ""} onChange={(event) => threads.select(event.target.value || null)}>
+            {threads.current === null && <option value="">新对话</option>}
+            {threads.threads.map((item) => <option key={item.id} value={item.id}>{item.title || "新对话"}</option>)}
+          </select>
+        ) : <span className="chat-title">{title}</span>}
+        {showThreads && <button className="ghost iconbtn" title="新对话" aria-label="新对话" onClick={threads.startNew}><MessageSquarePlus size={15} aria-hidden /></button>}
+        <AnswererPicker view={answerer.view} onView={answerer.setView} />
+      </div>
+      <div className="chat-scroll">
+        <div className="chat-stream">
+          {loading && <div className="tag"><Wait>正在读取对话…</Wait></div>}
+          {!loading && views.length === 0 && (
+            <div className="chat-empty">
+              <MessagesSquare size={20} aria-hidden />
+              <h3>{scope.scope === "paper" ? "问这篇论文" : "问你的文库"}</h3>
+              <p>{scope.scope === "paper"
+                ? "选中原文再提问会带上这段；回答附原文页码，没有依据的部分标为模型推断。"
+                : "回答只引用你文库里的论文原文和你自己的笔记，每条引文都会核对；找不到依据时会直接说证据不足。"}</p>
+              <div className="chat-suggest">{SUGGESTIONS[scope.scope].map((text) => <button key={text} onClick={() => { setDraft(text); input.current?.focus(); }}>{text}</button>)}</div>
+            </div>
+          )}
+          {views.map((view) => (
+            <Turn key={view.question.id} view={view} live={live.get(view.question.id) ?? idleLive} answerer={answerer.name} paperId={paperId}
+              onJump={onJump} saved={saved.has(view.question.id) || savedQuestions.includes(view.question.id)}
+              onSave={scope.scope === "paper" ? () => void save(view.question.id) : null} />
+          ))}
+          {error && <div className="chat-system" role="alert">{error}</div>}
+          <div ref={end} />
+        </div>
+      </div>
+      <Composer draft={draft} onDraft={setDraft} onSend={() => void ask()} sending={sending} quote={quote} onClearQuote={onClearQuote}
+        placeholder={quote ? "针对这段提问" : scope.scope === "paper" ? "针对整篇提问" : "问你读过的论文"} inputRef={input}
+        note="提问会使用模型额度；草稿未经核验，以核验后的回答为准。" />
+    </div>
+  );
+}

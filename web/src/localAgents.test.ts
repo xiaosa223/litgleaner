@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  agentProbeMessage, agentSettingsBody, agentStatus, canSelectAgent, toggleAgent,
+  agentProbeMessage, agentSettingsBody, agentStatus, canSelectAgent, chooseAnswerer, toggleAgent,
   type AgentSettingsView, type LocalAgent,
 } from "./localAgents.ts";
 
@@ -56,4 +56,22 @@ test("探测错误转换为用户能执行的下一步，不回显原始错误",
 
 test("过期的 Agent 标识不会误改其他设置", () => {
   assert.throws(() => toggleAgent(view(), "unknown"), /刷新列表/);
+});
+
+test("选回答者：本机 Agent 先验证再保存，验证失败不保存；选 API 直接保存", async () => {
+  const view: AgentSettingsView = { agents: [{ ...claude, selected: false }, { ...codex, enabled: true }], selected: null };
+  const saved: unknown[] = [];
+  const client = {
+    test: async (id: string) => ({ ok: id === "codex", code: id === "codex" ? null : "agent_timeout" }),
+    save: async (body: unknown) => { saved.push(body); return { ...view, selected: (body as { selected: string | null }).selected }; },
+  };
+  const ok = await chooseAnswerer(view, "codex", client);
+  assert.equal(ok.view?.selected, "codex");
+  assert.equal(ok.message, "Codex 连接验证成功，已用于论文问答。");
+  const bad = await chooseAnswerer(view, "claude", client);
+  assert.equal(bad.view, null);
+  assert.match(bad.message, /等待过久/);
+  const back = await chooseAnswerer({ ...view, selected: "codex" }, null, client);
+  assert.equal(back.view?.selected, null);
+  assert.equal(saved.length, 2);
 });

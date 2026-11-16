@@ -6,7 +6,7 @@
 
 import json
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Annotated, Any, ClassVar, Literal
 
@@ -265,7 +265,9 @@ class HttpLLM:
         最后一个事件是 StreamDone；出错时先给出 StreamDone（带已知用量）再抛出。
         """
         as_request = LLMRequest(request.task, request.model, request.system, request.user, {})
-        body = self._stream_body(as_request)
+        yield from self._stream(as_request, self._stream_body(as_request))
+
+    def _stream(self, request: LLMRequest, body: dict[str, Any]) -> Generator[StreamEvent]:
         field_name = self._options.max_tokens_field or self.default_max_tokens_field
         self._set_output_limit(body, field_name, self._options.max_output_tokens)
         state = StreamState()
@@ -307,7 +309,7 @@ class HttpLLM:
             raise truncated(self.service)
 
     def _done(
-        self, request: TextRequest, state: StreamState, error: LitGleanerError | None
+        self, request: LLMRequest, state: StreamState, error: LitGleanerError | None
     ) -> StreamDone:
         """成功但接口没给用量时按文本长度估算，不能当作免费；失败时只记已知用量。"""
         tokens_in, tokens_out = state.input_tokens, state.output_tokens

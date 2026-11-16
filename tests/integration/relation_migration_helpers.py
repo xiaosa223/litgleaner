@@ -2,9 +2,13 @@
 
 import re
 
+from ulid import ULID
+
 FTS_RAW_COLUMNS = "rowid,kind,id,paper_id,page,authorship,source_version,title,text"
 _SEARCH_TRIGGERS = ("search_", "qa_search_", "knowledge_search_")
 _NORMALIZE = "litgleaner_search_normalize_v1"
+
+QA_THREAD_TRIGGERS = {"qa_validate_thread"}
 
 CAPTURE_TABLES = {"source_capture_attempt", "source_capture_input"}
 LEARNING_TABLES = {
@@ -67,7 +71,7 @@ def assert_search_upgrade_triggers(before, current):
         assert name in current
         upgraded = current[name]
         if not name.startswith(_SEARCH_TRIGGERS):
-            assert upgraded == sql
+            assert upgraded == _thread_trigger(name, sql)
             continue
         assert upgraded.count(f"BEGIN SELECT {_NORMALIZE}(NULL);") == 1
         inserts = sql.count("INSERT INTO memory_fts")
@@ -78,6 +82,97 @@ def assert_search_upgrade_triggers(before, current):
             assert upgraded.count(f"{_NORMALIZE}(projected.title)") == inserts
             assert upgraded.count(f"{_NORMALIZE}(projected.text)") == inserts
         assert _restore_search_trigger(upgraded, inserts) == sql
+
+
+def _thread_trigger(name, sql):
+    if name == "qa_validate_identity":
+        assert sql.count("role IS NOT new.role OR") == 1
+        return sql.replace(
+            "role IS NOT new.role OR", "thread_id IS NOT new.thread_id OR role IS NOT new.role OR"
+        )
+    if name == "qa_validate_parent":
+        assert sql.count("paper_id=new.paper_id") == 1
+        return sql.replace(
+            "paper_id=new.paper_id", "paper_id IS new.paper_id AND thread_id=new.thread_id"
+        )
+    return sql
+
+
+def assert_qa_thread_extension(before, after):
+    assert len(before) == len(after)
+    assert before == [row[:-1] for row in after]
+    threads = {}
+    for original, upgraded in zip(before, after, strict=True):
+        assert len(original) == 9 and len(upgraded) == 10
+        thread_id = upgraded[-1]
+        assert str(ULID.from_str(thread_id)) == thread_id
+        paper_id = original[1]
+        assert threads.setdefault(paper_id, thread_id) == thread_id
+    assert len(set(threads.values())) == len(threads)
+
+
+def assert_qa_thread_snapshots(before, after):
+    assert before.keys() == after.keys()
+    assert_qa_thread_extension(before["qa_message"], after["qa_message"])
+    assert {key: value for key, value in before.items() if key != "qa_message"} == {
+        key: value for key, value in after.items() if key != "qa_message"
+    }
+
+
+def _assert_qa_thread_definition(before, after, *, threaded=True):
+    original, _old_rootpage = before
+    upgraded, rootpage = after
+    original = re.sub(r"\s+", "", original)
+    upgraded = re.sub(r"\s+", "", upgraded).replace('"qa_message"', "qa_message")
+    replacements = [
+        ("idVARCHARPRIMARYKEYNOTNULL,", "idVARCHARNOTNULL,"),
+        ("parent_idVARCHARREFERENCESqa_message(id),", "parent_idVARCHAR,"),
+        ("created_atVARCHARNOTNULL,", "created_atVARCHARNOTNULL,PRIMARYKEY(id),"),
+    ]
+    if threaded:
+        replacements.extend(
+            [
+                ("paper_idVARCHARREFERENCESpaper(id),", "paper_idVARCHARNOTNULL,"),
+                ("thread_idVARCHARNOTNULLREFERENCESqa_thread(id),", ""),
+                ("UNIQUE(thread_id,request_id)", "UNIQUE(paper_id,request_id)"),
+            ]
+        )
+    else:
+        replacements.append(
+            ("paper_idVARCHARNOTNULLREFERENCESpaper(id),", "paper_idVARCHARNOTNULL,")
+        )
+    for current, previous in replacements:
+        assert upgraded.count(current) == 1
+        upgraded = upgraded.replace(current, previous, 1)
+    upgraded = upgraded[:-1] + (
+        ",FOREIGNKEY(paper_id)REFERENCESpaper(id),FOREIGNKEY(parent_id)REFERENCESqa_message(id))"
+    )
+    assert upgraded == original
+    assert type(rootpage) is int and rootpage > 0
+
+
+def _assert_qa_thread_preserved(
+    before, after, keys, current_keys, *, definitions, current_definitions
+):
+    assert_qa_thread_extension(before, after)
+    original = {tuple(row[2:]) for row in keys}
+    extra = ("qa_thread", "thread_id", "id", "NO ACTION", "NO ACTION", "NONE")
+    assert {tuple(row[2:]) for row in current_keys} == original | {extra}
+    assert len(current_keys) == len(keys) + 1
+    _assert_qa_thread_definition(definitions, current_definitions)
+
+
+def assert_legacy_roundtrip(before, after):
+    rows, keys, definitions, triggers = before
+    current_rows, current_keys, current_definitions, current_triggers = after
+    assert rows == current_rows and keys == current_keys and triggers == current_triggers
+    assert definitions.keys() == current_definitions.keys()
+    _assert_qa_thread_definition(
+        definitions["qa_message"], current_definitions["qa_message"], threaded=False
+    )
+    assert {key: value for key, value in definitions.items() if key != "qa_message"} == {
+        key: value for key, value in current_definitions.items() if key != "qa_message"
+    }
 
 
 def _restore_search_trigger(upgraded, inserts):
@@ -130,6 +225,16 @@ def _assert_wait_source_definition(before, current):
 def assert_legacy_preserved(before, after, keys, current_keys, *, definitions, current_definitions):
     assert before.keys() == after.keys() == keys.keys() == current_keys.keys()
     for table in before:
+        if table == "qa_message":
+            _assert_qa_thread_preserved(
+                before[table],
+                after[table],
+                keys[table],
+                current_keys[table],
+                definitions=definitions[table],
+                current_definitions=current_definitions[table],
+            )
+            continue
         if table != "feedback":
             if table == "job":
                 assert after[table] == [(*row, None) for row in before[table]]

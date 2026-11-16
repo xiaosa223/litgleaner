@@ -10,6 +10,10 @@ from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import create_engine, insert, text
 from sqlalchemy.exc import IntegrityError
+from tests.integration.relation_migration_helpers import (
+    assert_qa_thread_snapshots,
+    assert_search_upgrade_triggers,
+)
 
 from litgleaner.infra.db.database import Database
 from litgleaner.infra.db.migrate import alembic_config, upgrade_database
@@ -83,13 +87,8 @@ def test_upgrade_preserves_all_old_rows_triggers_and_matches_schema(tmp_path):
     upgrade_database(url)
     upgrade_database(url)
     after, current = _snapshot(path)
-    assert before == after
-    for name, sql in triggers.items():
-        if name.startswith(("search_", "qa_search_")):
-            if "INSERT INTO memory_fts" in sql:
-                assert "litgleaner_search_normalize_v1" in current[name]
-        else:
-            assert current[name] == sql
+    assert_qa_thread_snapshots(before, after)
+    assert_search_upgrade_triggers(triggers, current)
     assert sum(name.startswith("search_") for name in current) == 12
     engine = create_engine(url)
     try:
@@ -255,7 +254,7 @@ def test_downgrade_removes_only_knowledge_and_reupgrade_preserves_qa_and_annotat
         conn.execute("INSERT INTO memory_fts(memory_fts) VALUES ('integrity-check')")
     upgrade_database(url)
     after, _current = _snapshot(path)
-    assert after == before
+    assert_qa_thread_snapshots(before, after)
     store = SqlStore(url)
     try:
         assert store.knowledge.count(None, "") == 0

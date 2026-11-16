@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from ulid import ULID
 
 from litgleaner.domain.paper import Paper
-from litgleaner.domain.qa import Answer, Citation, Question, Statement
+from litgleaner.domain.qa import Answer, Citation, QAThread, Question, Statement
 from litgleaner.domain.reading import NewAnnotation
 from litgleaner.infra.db.migrate import upgrade_database
 from litgleaner.infra.db.schema import qa_message
@@ -24,11 +24,13 @@ def store(tmp_path: Path):
     store = SqlStore(url)
     for id_ in ("P1", "P2"):
         store.papers.insert(Paper(id_, f"Paper {id_}", id_, None, ("A",), None, None, None, "t"))
+        store.qa.add_thread(QAThread(id_, "paper", id_, "", "t", "t"))
     yield store
     store.dispose()
 
 
 def question(**changes):
+    changes.setdefault("thread_id", changes.get("paper_id", "P1"))
     return replace(
         Question(str(ULID()), "P1", str(ULID()), "我的天文问题 quasar", None, 2, "zh-CN", "t1"),
         **changes,
@@ -70,8 +72,8 @@ def test_question_roundtrip_preserves_user_text_selection_language_and_zero_page
     )
     assert store.qa.add_question(item)
     assert store.qa.question(item.id) == item
-    assert store.qa.by_request(item.paper_id, item.request_id) == item
-    assert store.qa.questions("P2") == () and store.papers.get("P1") is not None
+    assert store.qa.by_request(item.thread_id, item.request_id) == item
+    assert store.qa.thread_questions("P2") == () and store.papers.get("P1") is not None
     row = store._db.fetch(select(qa_message))[0]
     assert (row.text, row.page, row.request_id, row.paper_id) == (
         item.text,
@@ -112,7 +114,7 @@ def test_question_request_is_idempotent_and_never_replaces_original_words(store)
     assert not store.qa.add_question(changed)
     assert store.qa.by_request("P1", first.request_id) == first
     assert store.qa.question(changed.id) is None
-    other = replace(changed, paper_id="P2")
+    other = replace(changed, paper_id="P2", thread_id="P2")
     assert store.qa.add_question(other) and store.qa.by_request("P2", first.request_id) == other
 
 
@@ -173,15 +175,15 @@ def test_answer_parent_must_be_an_existing_question_in_same_paper(store, invalid
         invalid = replace(invalid, paper_id="P2")
     with pytest.raises(IntegrityError, match="qa_parent_invalid"):
         store.qa.add_answer(invalid)
-    assert store.qa.questions("P2") == ()
+    assert store.qa.thread_questions("P2") == ()
     assert store.qa.answer(item.id) == (
         reply if invalid_parent in {"answer", "answered_other_paper"} else None
     )
 
 
 def test_missing_paper_and_invalid_candidate_are_not_hidden_by_idempotency(store):
-    with pytest.raises(IntegrityError, match="FOREIGN KEY"):
-        store.qa.add_question(question(paper_id="missing"))
+    with pytest.raises(IntegrityError, match="qa_thread_invalid"):
+        store.qa.add_question(question(paper_id="missing", thread_id="P1"))
     item = question()
     store.qa.add_question(item)
     for invalid in (replace(item, page=-1), replace(item, text="")):
@@ -199,10 +201,10 @@ def test_latest_questions_are_returned_in_stable_chronological_order(store):
         store.qa.add_question(item)
     store.qa.add_answer(answer(items[-1]))
     ordered = sorted(items, key=lambda item: (item.created_at, item.id))
-    assert store.qa.questions("P1") == tuple(ordered[-50:])
-    assert store.qa.questions("P1", 3) == tuple(ordered[-3:])
-    assert store.qa.questions("P1", 100) == tuple(ordered)
-    assert store.qa.questions("P1", 0) == store.qa.questions("P1", -1) == ()
+    assert store.qa.thread_questions("P1") == tuple(ordered[-50:])
+    assert store.qa.thread_questions("P1", 3) == tuple(ordered[-3:])
+    assert store.qa.thread_questions("P1", 100) == tuple(ordered)
+    assert store.qa.thread_questions("P1", 0) == store.qa.thread_questions("P1", -1) == ()
 
 
 def test_question_and_answer_search_hits_keep_authorship_id_and_first_citation_page(store):

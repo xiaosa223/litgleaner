@@ -45,6 +45,7 @@ def _question(**changes):
     return {
         "id": str(ULID()),
         "paper_id": "P1",
+        "thread_id": "P1",
         "role": "question",
         "parent_id": None,
         "request_id": str(ULID()),
@@ -61,6 +62,8 @@ def db(tmp_path: Path):
     url = _legacy(tmp_path / "qa.db")
     upgrade_database(url)
     database = Database(url)
+    database.write(text("INSERT INTO qa_thread VALUES ('P1','paper','P1','','t','t')"))
+    database.write(text("INSERT INTO qa_thread VALUES ('P2','paper','P2','','t','t')"))
     yield database
     database.dispose()
 
@@ -174,7 +177,7 @@ def test_database_rejects_answer_request_id_and_unknown_paper(db):
     db.write(insert(qa_message).values(**item))
     with pytest.raises(IntegrityError, match="CHECK"):
         db.write(insert(qa_message).values(**_question(role="answer", parent_id=item["id"])))
-    with pytest.raises(IntegrityError, match="FOREIGN KEY"):
+    with pytest.raises(IntegrityError, match="qa_thread_invalid"):
         db.write(insert(qa_message).values(**_question(paper_id="absent")))
 
 
@@ -223,7 +226,7 @@ def test_qa_trigger_projection_uses_columns_and_deletion_removes_only_qa_hit(db)
 @pytest.mark.parametrize("operation", ["insert", "update"])
 @pytest.mark.parametrize("invalid", ["missing", "other_question", "answer", "other_paper"])
 def test_annotation_link_rejects_wrong_parent_on_insert_and_update(db, operation, invalid):
-    item, other = _question(), _question(paper_id="P2")
+    item, other = _question(), _question(paper_id="P2", thread_id="P2")
     reply = _question(role="answer", parent_id=item["id"], request_id=None)
     for row in (item, other, reply):
         db.write(insert(qa_message).values(**row))
@@ -275,6 +278,7 @@ def test_annotation_question_reference_is_a_real_foreign_key(db):
 def _add_linked_question_answer_and_annotation(url):
     database = Database(url)
     item = _question()
+    database.write(text("INSERT INTO qa_thread VALUES ('P1','paper','P1','','t','t')"))
     database.write(insert(qa_message).values(**item))
     database.write(
         insert(annotation).values(

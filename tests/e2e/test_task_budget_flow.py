@@ -10,6 +10,7 @@ from litgleaner.application.stages.extract import extraction_producer_version
 from litgleaner.domain.errors import RateLimited, TaskBudgetExceeded
 from litgleaner.ports.store import JobSpec
 from tests.e2e.conftest import Harness, paper
+from tests.e2e.qa_thread_helpers import paper_thread
 from tests.e2e.test_model_settings import SETTINGS, connected, draft
 from tests.e2e.test_model_settings import model_ui as mock_model_ui
 
@@ -213,12 +214,13 @@ def test_qa_pending_view_reports_ask_cap_without_queue_execution(harness: Harnes
     before = harness.llm_calls()
     ui = connected(harness)
     response = ui.client.post(
-        f"/api/papers/{paper_id}/qa", json={"text": "研究问题是什么？", "request_id": "budget-test"}
+        f"/api/qa/threads/{paper_thread(harness.ctx, paper_id).id}/messages",
+        json={"text": "研究问题是什么？", "request_id": "budget-test"},
     )
     assert response.status_code == 202
     assert response.json()["state"] == response.json()["code"] == "budget_exceeded"
     question_id = response.json()["question"]["id"]
-    status = ui.client.get(f"/api/papers/{paper_id}/qa/{question_id}").json()
+    status = ui.client.get(f"/api/qa/questions/{question_id}").json()
     assert status["state"] == "budget_exceeded" and status["answer"] is None
     assert harness.llm_calls() == before
 
