@@ -36,7 +36,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **发现冲突就停下讨论，不擅自偏离**。冲突包括：用户的需求与架构决策矛盾；按架构做法实现不了或代价明显过高；架构文档没有覆盖到这个新概念；现有代码已经和文档不一致。此时向用户说明：冲突点（引用章节号与原文）、可选方案及各自代价、你的推荐。用户拍板前不写偏离设计的代码；与冲突无关、已授权的部分可以继续做。
 - **决策变了先改文档**：用户同意调整设计后，先更新 ARCHITECTURE.md 或在 `docs/adr/` 新增一条记录（背景、决策、后果），再改代码。不允许“代码先行、文档以后补”。
 - **不绕过机械检查**：`import-linter` 契约、`tests/architecture/` 规则、契约测试、类型检查失败时修实现的根因。不靠新增 `noqa`、`type: ignore`、`skip`，放宽阈值，或只为躲过检查而改名来变绿。认为规则本身该改，同样属于架构冲突，先讨论。
-- 文档中标为“故意不做”的东西（第 16 节：消息队列、PostgreSQL、向量数据库（本地向量存 SQLite 是允许的，见 ADR 0010）、动态插件、公开的网页服务、多数据库、切分器接口、MCP 写入工具）在触发条件出现前不引入；用户要求引入时先指出对应条款。
+- 文档中标为“故意不做”的东西（第 16 节：消息队列、PostgreSQL、向量数据库（本地向量存 SQLite 是允许的，见 ADR 0010）、动态插件、公开的网页服务、多数据库、切分器接口、MCP 写入工具、其他界面语言与多语言库、知识库与外部笔记软件双向同步）在触发条件出现前不引入；用户要求引入时先指出对应条款。
 - 完成一项功能后更新 ROADMAP.md 的进度和已知差异，不往 ARCHITECTURE.md 里写进度。
 
 ## 保持代码库干净
@@ -120,7 +120,7 @@ uv run pytest tests/architecture
 
 ### 适配器注册
 
-`bootstrap.py` 是唯一把配置名映射到具体实现的地方，用显式字典（`SOURCES`、`FULLTEXT`、`PARSERS`、`LLMS`、`PUBLISHERS`、`LIBRARIES`、`RENDERERS`），不做动态插件加载。加一个适配器 = 适配器文件 + 注册表一行 + `config/*.yaml` 一段 + 通过 `tests/contracts/` 的统一契约测试（外部响应录制到 `tests/fixtures/<vendor>/`）。密钥通过 `SecretStore` 读取，环境变量优先于系统钥匙串；配置只写 `credentials_env` / `optional_env` 密钥名，`BuildArgs.secret()` 会拒绝未声明的名字。设置接口与持久化说明见 `docs/MODEL-SETUP.md`。
+`bootstrap.py` 是唯一把配置名映射到具体实现的地方，用显式字典（`SOURCES`、`FULLTEXT`、`PARSERS`、`LLMS`、`PUBLISHERS`、`LIBRARIES`、`RENDERERS`、`EMBEDDERS`），不做动态插件加载。加一个适配器 = 适配器文件 + 注册表一行 + `config/*.yaml` 一段 + 通过 `tests/contracts/` 的统一契约测试（外部响应录制到 `tests/fixtures/<vendor>/`）。密钥通过 `SecretStore` 读取，环境变量优先于系统钥匙串；配置只写 `credentials_env` / `optional_env` 密钥名，`BuildArgs.secret()` 会拒绝未声明的名字。设置接口与持久化说明见 `docs/MODEL-SETUP.md`。
 
 同一个 API 的元数据发现（`Source`）和全文获取（`FullTextProvider`）是两个独立适配器。HTTP 限速、错误分类、密钥脱敏、原始响应留档统一由 `adapters/common/http.py` 负责；第三方 PDF 一律走 `adapters/common/download.py`（SSRF、大小、文件头校验）；游标窗口用 `adapters/common/window.py`。适配器只抛 `domain/errors.py` 中的统一错误类型，重试和退避由调度负责。
 
