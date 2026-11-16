@@ -117,16 +117,31 @@ def _assert_unpriced_cost_definition(before, current):
     assert current_rootpage == rootpage
 
 
+def _assert_wait_source_definition(before, current):
+    original, rootpage = before
+    upgraded, current_rootpage = current
+    extension = ", wait_source VARCHAR"
+    assert original.count(extension) == 0
+    assert upgraded.count(extension) == 1
+    assert upgraded.replace(extension, "", 1) == original
+    assert current_rootpage == rootpage
+
+
 def assert_legacy_preserved(before, after, keys, current_keys, *, definitions, current_definitions):
     assert before.keys() == after.keys() == keys.keys() == current_keys.keys()
     for table in before:
         if table != "feedback":
-            assert before[table] == after[table]
+            if table == "job":
+                assert after[table] == [(*row, None) for row in before[table]]
+            else:
+                assert before[table] == after[table]
             assert keys[table] == current_keys[table]
             if table == "memory_fts":
                 _assert_search_index_definition(definitions[table], current_definitions[table])
             elif table == "llm_call":
                 _assert_unpriced_cost_definition(definitions[table], current_definitions[table])
+            elif table == "job":
+                _assert_wait_source_definition(definitions[table], current_definitions[table])
             else:
                 assert definitions[table] == current_definitions[table]
             continue

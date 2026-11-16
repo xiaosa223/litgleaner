@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from litgleaner.application.activity import ActivityBoard
 from litgleaner.application.llm_gateway import LLMGateway
 from litgleaner.domain.chunker import ChunkerConfig
 from litgleaner.domain.embedding import EmbeddingSettings
@@ -81,6 +82,8 @@ class AppContext:
     documents: DocumentText | None = None  # 上传文档的文字抽取（ADR 0012）
     source_capture: SourceCapture | None = None
     topic_drafts: TopicDraftStore | None = None  # 检索式草稿写在主题文件旁边（第 7.2 节）
+
+    activity: ActivityBoard = field(default_factory=ActivityBoard)
 
     def now_iso(self) -> str:
         return self.clock().isoformat()

@@ -23,13 +23,36 @@ uv run litgleaner run --stage survey
 | `POST /api/topics/{topic_id}/survey/preview` | 获取来源结果并保存预览 |
 | `GET /api/topics/{topic_id}/survey/plans/{plan_id}` | 读取保存的预览 |
 | `POST /api/topics/{topic_id}/survey`，`{"plan_id":"..."}` | 幂等确认并排队 |
-| `GET /api/topics/{topic_id}/survey/runs/{run_id}` | 任务状态及各轮结果；进行中时附 `progress`：当前第几轮/共几轮、本轮候选数、候选是否已收录，以及初筛到评分六个子阶段各自的完成、排队、失败任务数和同时处理的任务数上限 `workers`（并发阶段为 `jobs.concurrency`，其余为 1；只读任务计数和配置，零模型调用，ADR 0016） |
+| `GET /api/topics/{topic_id}/survey/runs/{run_id}` | 任务状态及各轮结果；进行中时附 `progress`：当前第几轮/共几轮、本轮候选数、候选是否已收录，以及初筛到评分六个子阶段各自的完成、排队、失败任务数和同时处理的任务数上限 `workers`（并发阶段为 `jobs.concurrency`，其余为 1；只读任务计数和配置，零模型调用，ADR 0016）；`papers` 本轮每篇候选的阶段、状态、理由、全文来源和分数（最多 300 行），`fulltext` 按提供方的全文篇数，`attention` 需要用户处理的等待（ADR 0021） |
+| `POST /api/topics/{topic_id}/survey/runs/{run_id}/retry-waiting` | 把本轮等待用户操作的全文任务改为立即到期，幂等，不调用模型（ADR 0021） |
 | `GET /api/topics/{topic_id}/survey/rounds?limit=100` | 最近若干轮事实，按轮号正序返回；上限 1000 |
 | `GET /api/surveys/active` | 有进行中调研的课题及其运行编号（每个课题取最新一条），供首页“课题调研”显示状态；只读任务表（ADR 0015 决定 7） |
 
 预览包含候选、来源回执、原始响应位置、未覆盖范围、本地拒绝数、已知论文数，以及首轮的 `triage_calls`、`fulltext_candidates`、`extract_calls` 和 `assess_calls`。全文候选数表示预计进入全文路径的论文总数，含已解析且可复用的论文。后续步骤数量按待初筛论文全部通过、未知全文能够取得的条件估算；已保存的负初筛、提取和评估会复用。
 
 `estimated_usd` 是本次所有已确认轮次的初筛费用估算；`estimated_pipeline_usd` 加上提取和评估估算。首轮使用当前可复用结果计算调用数，尚未发现的后续轮次按候选上限计算。单次价格使用该任务实际历史费用均值，没有历史时为 `null`，零次调用为零。估算不是费用硬上限；实际开销以同轮 scope 的费用账本为准，包含已报告用量的失败响应，所有任务共享每日预算。
+
+## 逐篇进度与全文等待
+
+`progress` 保留原有计数，并增加以下只读字段：
+
+| 字段 | 结构与含义 |
+|---|---|
+| `papers` | 本轮 `work.paper_ids` 的论文，按最近变化时间倒序，同时间按论文编号倒序，最多 300 行；候选尚未收录时为空 |
+| `papers[].paper_id`、`title` | 论文编号与标题 |
+| `papers[].stage` | 已到达的最远子阶段：`triage/acquire/parse/extract/assess/score`；包括复用的已有结果 |
+| `papers[].state` | `queued` 排队、`running` 本进程正在处理、`done` 已完成当前最远阶段、`dropped` 初筛不相关或本地关键词过滤未通过、`failed` 失败（包括待自动重试）、`waiting` 前置或外部任务延期 |
+| `papers[].note` | 初筛未通过、本地过滤、失败或等待原因，最多 160 字；无原因时为 `null` |
+| `papers[].fulltext_source` | 已有 PDF 的提供方，优先读取 `fulltext.provider`，缺失时读取 PDF artifact 的 `producer`；均未记录时为 `null`，不从许可文案猜测 |
+| `papers[].score` | 当前课题与评分规则的阅读价值分；未评分时为 `null` |
+| `fulltext` | `[{"provider":"提供方名","count":12},{"provider":"missing","count":4}]`；按本轮全部候选统计，不受论文列表 300 行限制；`missing` 只计已结束取全文而没有 PDF 的论文，不含未尝试、正在处理或等待的论文 |
+| `attention` | `[{"provider":"提供方名","message":"请完成登录","paper_id":"…","since":"ISO 时间"}]`；仅列 acquire 的 `WaitingForWork` 用户待办，普通限流或外部处理延期不列入；提供方名从任务的 `wait_source` 列读取；旧任务未记录时为 `null` |
+
+活动记录只驻留当前进程，上限 512 条，处理结束即清除；从其他进程执行的任务无法显示 `running`。提供方在尝试前登记于内部活动记录中，`fulltext_source` 只表示已取得 PDF 的来源。等待异常通过结构化 `source` 字段传递提供方名，迁移 `0026` 在任务表增加可空 `wait_source` 列以便重启后还原待办；异常消息保留原文，其他处理结果清空等待来源。
+
+`POST /api/topics/{topic_id}/survey/runs/{run_id}/retry-waiting` 返回 `{"retried":1}`。仅把本轮尚未到期、明确等待用户操作的 acquire 子任务改为立即到期，保留错误、尝试次数和其他任务时间；重复调用返回 `{"retried":0}`。已经到期、结束的运行、未收录的轮次均不修改任务；未知运行或课题不匹配返回 404，无 CSRF 返回 403。实际执行仍由现有调度器推进。
+
+一次有工作集的进度读取固定增加一次批量事实查询和一次本轮任务查询；原六阶段计数查询保持固定次数，候选增多不会增加查询次数。读取不调用模型、不联网；当前课题或评分配置缺失时仍可读取已保存的结果。
 
 ## 边界与恢复
 

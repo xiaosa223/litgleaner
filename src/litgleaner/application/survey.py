@@ -6,6 +6,7 @@ from ulid import ULID
 
 from litgleaner.application.context import AppContext
 from litgleaner.application.survey_estimate import counts, estimates
+from litgleaner.application.survey_jobs import child_prefix
 from litgleaner.application.survey_plan import (
     assert_current,
     fingerprint,
@@ -130,3 +131,15 @@ def status(ctx: AppContext, topic_id: str, run_id: str) -> SurveyStatus:
     )
     progress = survey_progress(ctx, plan, run_id, rounds) if job.status == "pending" else None
     return SurveyStatus(run_id, job.status, rounds, job.last_error, progress)
+
+
+def retry_waiting(ctx: AppContext, topic_id: str, run_id: str) -> int:
+    with ctx.store.atomic():
+        current = status(ctx, topic_id, run_id)
+        if current.status != "pending" or current.progress is None:
+            return 0
+        iteration = current.progress.iteration
+        if ctx.store.surveys.get_work(run_id, iteration) is None:
+            return 0
+        prefix = child_prefix(run_id, iteration, "acquire")
+        return ctx.store.jobs.retry_waiting(prefix, ctx.now_iso())

@@ -222,7 +222,7 @@ export function SurveyTab({ topicId, onRoute }: { topicId: string; onRoute?: () 
     : null;
   return (
     <>
-      {flow && <SurveyFlow state={flow} />}
+      {flow && <SurveyFlow state={flow} topicId={topicId} />}
       {run && !running && run.status === "dead" && <div className="degraded" role="alert">{jobText(run.status, run.last_error)}</div>}
       {rounds.length === 0 ? flow === null && (
         <div className="empty">

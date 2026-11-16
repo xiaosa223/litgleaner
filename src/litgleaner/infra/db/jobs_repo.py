@@ -11,6 +11,7 @@ from litgleaner.infra.db.database import Database
 from litgleaner.infra.db.schema import job, llm_call
 from litgleaner.ports.llm import LLMCall
 from litgleaner.ports.store import Job, JobSpec, JobStatus
+from litgleaner.ports.survey_progress import ProgressJob
 
 _RETRY_DEAD = """
 WITH eligible AS MATERIALIZED (
@@ -32,7 +33,8 @@ WITH eligible AS MATERIALIZED (
         ) ELSE 0 END
     )
 )
-UPDATE job SET status='pending',attempts=0,next_run_at=:now,updated_at=:now,first_deferred_at=NULL,
+UPDATE job SET status='pending',attempts=0,next_run_at=:now,updated_at=:now,
+    first_deferred_at=NULL,wait_source=NULL,
     payload=CASE WHEN stage='extract' AND json_valid(payload)
         THEN json_set(payload,'$.retry_current',json('true')) ELSE payload END
 WHERE key IN (SELECT key FROM eligible)
@@ -49,6 +51,7 @@ def _to_job(row: Row[Any]) -> Job:
         attempts=row.attempts,
         last_error=row.last_error,
         first_deferred_at=row.first_deferred_at,
+        wait_source=row.wait_source,
     )
 
 
@@ -77,6 +80,7 @@ class SqlJobRepo:
                     "next_run_at": now,
                     "updated_at": now,
                     "first_deferred_at": None,
+                    "wait_source": None,
                 },
                 where=job.c.status == "done",
             )
@@ -95,6 +99,7 @@ class SqlJobRepo:
                 next_run_at=now,
                 updated_at=now,
                 first_deferred_at=None,
+                wait_source=None,
             )
         )
 
@@ -114,7 +119,7 @@ class SqlJobRepo:
         self._db.write(
             update(job)
             .where(job.c.key == key)
-            .values(status="done", last_error=None, updated_at=now)
+            .values(status="done", last_error=None, updated_at=now, wait_source=None)
         )
 
     def mark_retry(self, key: str, error: str, next_run_at: str, now: str) -> None:
@@ -124,12 +129,21 @@ class SqlJobRepo:
             .values(
                 attempts=job.c.attempts + 1,
                 last_error=error,
+                wait_source=None,
                 next_run_at=next_run_at,
                 updated_at=now,
             )
         )
 
-    def postpone(self, key: str, error: str, next_run_at: str, now: str) -> None:
+    def postpone(
+        self,
+        key: str,
+        error: str,
+        next_run_at: str,
+        now: str,
+        *,
+        wait_source: str | None = None,
+    ) -> None:
         """推迟但不计失败次数，用于额度用完、外部任务仍在处理等情况。"""
         self._db.write(
             update(job)
@@ -139,6 +153,7 @@ class SqlJobRepo:
                 next_run_at=next_run_at,
                 updated_at=now,
                 first_deferred_at=func.coalesce(job.c.first_deferred_at, now),
+                wait_source=wait_source,
             )
         )
 
@@ -146,11 +161,20 @@ class SqlJobRepo:
         self._db.write(
             update(job)
             .where(job.c.key == key)
-            .values(status="dead", attempts=job.c.attempts + 1, last_error=error, updated_at=now)
+            .values(
+                status="dead",
+                attempts=job.c.attempts + 1,
+                last_error=error,
+                updated_at=now,
+                wait_source=None,
+            )
         )
 
     def clear_external_wait(self, key: str) -> None:
         self._db.write(update(job).where(job.c.key == key).values(first_deferred_at=None))
+
+    def clear_wait_source(self, key: str) -> None:
+        self._db.write(update(job).where(job.c.key == key).values(wait_source=None))
 
     def list_by_status(self, status: JobStatus) -> tuple[Job, ...]:
         rows = self._db.fetch(select(job).where(job.c.status == status).order_by(job.c.key))
@@ -164,6 +188,40 @@ class SqlJobRepo:
             .group_by(job.c.status)
         )
         return {str(row.status): int(row.n) for row in rows}
+
+    def list_by_prefix(self, prefix: str) -> tuple[ProgressJob, ...]:
+        rows = self._db.fetch(
+            select(job)
+            .where(job.c.key >= prefix, job.c.key < prefix + "\U0010ffff")
+            .order_by(job.c.key)
+        )
+        return tuple(
+            ProgressJob(
+                row.key,
+                json.loads(row.payload),
+                row.status,
+                row.last_error,
+                row.first_deferred_at,
+                row.updated_at,
+                row.next_run_at,
+                row.wait_source,
+            )
+            for row in rows
+        )
+
+    def retry_waiting(self, prefix: str, now: str) -> int:
+        return self._db.write(
+            update(job)
+            .where(
+                job.c.key >= prefix,
+                job.c.key < prefix + "\U0010ffff",
+                job.c.stage == "survey_child",
+                job.c.status == "pending",
+                job.c.next_run_at > now,
+                job.c.last_error.startswith("WaitingForWork:", autoescape=True),
+            )
+            .values(next_run_at=now)
+        )
 
     def retry_dead(self, now: str) -> int:
         # 固定更新前的 eligible，父任务本次复活不能反过来使终态 child 变为可重试。

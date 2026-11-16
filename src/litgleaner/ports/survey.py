@@ -3,6 +3,7 @@
 from typing import Protocol
 
 from litgleaner.domain.survey import NewSurveyRound, SurveyPreview, SurveyRound, SurveyWork
+from litgleaner.ports.survey_progress import PaperFact
 
 
 class SurveyRepo(Protocol):
@@ -17,3 +18,13 @@ class SurveyRepo(Protocol):
     def append_round(self, item: NewSurveyRound) -> SurveyRound: ...
     def rounds(self, topic_id: str, limit: int = 100) -> tuple[SurveyRound, ...]: ...
     def round_for(self, run_id: str, iteration: int) -> SurveyRound | None: ...
+    def progress_facts(
+        self,
+        paper_ids: tuple[str, ...],
+        topic_id: str,
+        topic_hash: str,
+        *,
+        anchor_dois: tuple[str, ...] = (),
+        semantic_hash: str = "",
+        policy_hash: str = "",
+    ) -> tuple[PaperFact, ...]: ...

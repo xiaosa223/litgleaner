@@ -51,6 +51,16 @@ class Deferred(TransientError):
 class WaitingForWork(Deferred):
     """等待本地前置任务或用户恢复，不设外部任务等待期限。"""
 
+    def __init__(
+        self,
+        message: str,
+        retry_after_seconds: int = DEFAULT_RETRY_AFTER_SECONDS,
+        *,
+        source: str | None = None,
+    ) -> None:
+        super().__init__(message, retry_after_seconds)
+        self.source = source
+
 
 class RateLimited(Deferred):
     """触发外部频率限制或额度用完。"""

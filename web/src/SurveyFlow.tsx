@@ -3,6 +3,8 @@ import { useMemo, useState, type CSSProperties } from "react";
 import "./surveyFlow.css";
 import { papersInProgress, previewedScene, queuedScene, searchingScene, stageScene, COLUMNS, GATES } from "./surveyScene";
 import { SurveyStage, type StageLayout } from "./SurveyStage";
+import { AttentionCard, FulltextBar, PaperFlow } from "./SurveyPaperFlow";
+import type { PaperFilter } from "./surveyPapers";
 import { searchingSteps, surveyDoing, surveySteps, type SurveyProgress, type SurveyStep } from "./surveySteps";
 import { jobText, type SurveyStatus } from "./topicView";
 import { useRolling } from "./useMotion";
@@ -18,13 +20,17 @@ const ICONS: Record<string, LucideIcon> = {
   extract: Sparkles, assess: Scale, score: Gauge, finish: Flag,
 };
 
-function Step({ step }: { step: SurveyStep }) {
+const PAPER_STAGES = new Set(["triage", "acquire", "parse", "extract", "assess", "score"]);
+
+function Step({ step, picked, onPick }: { step: SurveyStep; picked: boolean; onPick: ((key: string) => void) | null }) {
   const Icon = step.state === "done" ? Check : ICONS[step.key] ?? Flag;
   const count = step.total === 0 ? "" : step.state === "active" && step.key !== "collect" ? `${step.done}/${step.total}` : `${step.total} 篇`;
+  const body = <><span className="sflow-label"><Icon size={14} aria-hidden />{step.label}</span>
+    <span className="sflow-count">{count}{step.dead > 0 && <em>{step.dead} 篇失败</em>}</span></>;
+  const pickable = onPick && PAPER_STAGES.has(step.key);
   return (
-    <li className={`sflow-step ${step.state}`} title={step.hint} aria-current={step.state === "active" ? "step" : undefined}>
-      <span className="sflow-label"><Icon size={14} aria-hidden />{step.label}</span>
-      <span className="sflow-count">{count}{step.dead > 0 && <em>{step.dead} 篇失败</em>}</span>
+    <li className={`sflow-step ${step.state}${picked ? " picked" : ""}`} title={step.hint} aria-current={step.state === "active" ? "step" : undefined}>
+      {pickable ? <button aria-pressed={picked} title="只看停在这一步的论文" onClick={() => onPick(picked ? "all" : step.key)}>{body}</button> : body}
     </li>
   );
 }
@@ -76,12 +82,16 @@ function describe(state: SurveyFlowState) {
 
 const TITLES: Record<SurveyFlowState["kind"], string> = { searching: "正在检索来源", previewed: "检索完成，等待确认", running: "调研进行中" };
 
-export function SurveyFlow({ state }: { state: SurveyFlowState }) {
+export function SurveyFlow({ state, topicId }: { state: SurveyFlowState; topicId: string }) {
   const [layout, setLayout] = useState<StageLayout>({ compact: false, painted: true, columnPx: null });
+  const [filter, setFilter] = useState<PaperFilter>("all");
   const progress = state.kind === "running" ? state.run?.progress ?? null : null;
   const candidates = state.kind === "previewed" ? state.candidates : null;
   const view = useMemo(() => describe(state), [state.kind, progress, candidates]);
   const activeIndex = view.steps?.findIndex((s) => s.state === "active") ?? -1;
+  const papers = progress?.papers ?? [];
+  const fetching = papers.find((p) => p.stage === "acquire" && p.state === "running") ?? null;
+  const runId = state.kind === "running" ? state.run?.run_id ?? null : null;
   const active = view.steps?.[activeIndex] ?? null;
   const columns = layout.columnPx === null ? undefined : ({ "--sflow-col": `${layout.columnPx}px` } as CSSProperties);
   return (
@@ -90,12 +100,21 @@ export function SurveyFlow({ state }: { state: SurveyFlowState }) {
         <b>{state.kind === "previewed" ? TITLES.previewed : <Wait noRole timer={state.kind === "searching"}>{TITLES[state.kind]}</Wait>}</b>
         {view.round && <span className="sflow-round">{view.round}</span>}
       </div>
+      {runId && <AttentionCard items={progress?.attention ?? []} topicId={topicId} runId={runId} />}
       <SurveyStage scene={view.scene} focusColumn={Math.min(GATES, Math.max(1, activeIndex))} onLayout={setLayout} />
-      {view.steps && <ol className="sflow-steps" style={columns}>{view.steps.slice(0, COLUMNS).map((step) => <Step key={step.key} step={step} />)}</ol>}
+      {view.steps && (
+        <ol className="sflow-steps" style={columns}>
+          {view.steps.slice(0, COLUMNS).map((step) => (
+            <Step key={step.key} step={step} picked={filter === step.key} onPick={papers.length ? setFilter : null} />
+          ))}
+        </ol>
+      )}
       <div className="sflow-now">
         {active && !layout.painted && <ActiveBar step={active} />}
         <div className="sflow-doing" role="status">{view.status}</div>
       </div>
+      <FulltextBar counts={progress?.fulltext ?? []} active={fetching} />
+      <PaperFlow papers={papers} filter={filter} onFilter={setFilter} />
       <div className="pcard-by">{view.note}</div>
     </section>
   );

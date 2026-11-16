@@ -1,0 +1,136 @@
+import { ArrowUpRight, Check, ChevronDown, CircleAlert, Hourglass, LogIn, Minus } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { topicApi } from "./api";
+import { paperPageLink } from "./pageLink";
+import {
+  fulltextSegments, paperFilters, providerLabel, shownPapers, stageTrail,
+  type Attention, type FulltextCount, type PaperFilter, type PaperProgress, type TrailState,
+} from "./surveyPapers";
+import { ModelText, useToast } from "./ui";
+import { Wait } from "./Wait";
+
+const STATE_TEXT: Record<PaperProgress["state"], string> = {
+  queued: "排队中", running: "处理中", done: "已完成", dropped: "未通过初筛", failed: "失败", waiting: "等你处理",
+};
+
+export function AttentionCard({ items, topicId, runId }: { items: Attention[]; topicId: string; runId: string }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  if (items.length === 0) return null;
+  const retry = async () => {
+    setBusy(true);
+    try {
+      const { retried } = await topicApi.retryWaiting(topicId, runId);
+      toast(retried ? `已重新排队 ${retried} 篇，马上继续取全文` : "没有在等待的任务，可能已经自动继续了");
+    } catch (cause) { toast(cause instanceof Error ? cause.message : "重试失败"); }
+    finally { setBusy(false); }
+  };
+  const first = items[0];
+  return (
+    <div className="sp-attention" role="alert">
+      <LogIn size={18} aria-hidden />
+      <div className="sp-attention-text">
+        <b>{providerLabel(first.provider)} 在等你操作</b>
+        <span>{first.message}</span>
+        {items.length > 1 && <span className="tag">共 {items.length} 篇在等待，处理一次即可。</span>}
+      </div>
+      <button className="primary sm" disabled={busy} onClick={() => void retry()}>{busy ? <Wait inButton>正在提交…</Wait> : "我已处理，立即重试"}</button>
+    </div>
+  );
+}
+
+export function FulltextBar({ counts, active }: { counts: FulltextCount[]; active: PaperProgress | null }) {
+  const segments = fulltextSegments(counts);
+  if (segments.length === 0) return null;
+  return (
+    <div className="sp-ft" aria-label="全文来源">
+      <div className="sp-ft-bar" aria-hidden>
+        {segments.map((s) => <i key={s.provider} className={s.provider === "missing" ? "missing" : ""} style={{ flexGrow: s.share }} />)}
+      </div>
+      <div className="sp-ft-legend">
+        {segments.map((s) => <span key={s.provider} className={s.provider === "missing" ? "missing" : ""}>{s.label} <b>{s.count}</b></span>)}
+        {active && <span className="sp-ft-now"><Wait noRole timer={false}>{null}</Wait>正在取：{active.title}</span>}
+      </div>
+    </div>
+  );
+}
+
+function TrailIcon({ state }: { state: TrailState }) {
+  if (state === "done") return <Check size={12} aria-hidden />;
+  if (state === "failed" || state === "dropped") return <CircleAlert size={12} aria-hidden />;
+  if (state === "waiting") return <Hourglass size={12} aria-hidden />;
+  return <Minus size={12} aria-hidden />;
+}
+
+function PaperRow({ paper, open, onToggle }: { paper: PaperProgress; open: boolean; onToggle: () => void }) {
+  const trail = stageTrail(paper);
+  return (
+    <li className={`sp-row ${paper.state}${open ? " open" : ""}`} data-k={paper.paper_id}>
+      <button className="sp-row-head" aria-expanded={open} onClick={onToggle}>
+        <span className="sp-dot" aria-hidden />
+        <span className="sp-title">{paper.title}</span>
+        <span className="sp-meta">
+          {paper.score !== null && <b>{Math.round(paper.score)}</b>}
+          <span>{trail.find((t) => t.stage === paper.stage)?.label} · {STATE_TEXT[paper.state]}</span>
+        </span>
+        <ChevronDown size={14} aria-hidden className="sp-chev" />
+      </button>
+      {open && (
+        <div className="sp-detail">
+          <ol className="sp-trail">
+            {trail.map((t) => <li key={t.stage} className={t.state}><TrailIcon state={t.state} />{t.label}</li>)}
+          </ol>
+          {paper.note && (paper.state === "dropped" ? <ModelText text={paper.note} /> : <p className="tag">{paper.note}</p>)}
+          <div className="sp-detail-foot">
+            {paper.fulltext_source && <span className="tag">全文来自 {providerLabel(paper.fulltext_source)}</span>}
+            {paper.score !== null && <span className="tag">阅读价值 {Math.round(paper.score)} / 100</span>}
+            {paper.fulltext_source && <a href={paperPageLink(paper.paper_id, null)}>打开阅读<ArrowUpRight size={12} aria-hidden /></a>}
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function useReorder(list: HTMLOListElement | null, keys: string): void {
+  const tops = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    if (!list) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const next = new Map<string, number>();
+    for (const row of list.querySelectorAll<HTMLElement>(":scope > li")) {
+      const key = row.dataset.k!;
+      const top = row.offsetTop;
+      next.set(key, top);
+      const before = tops.current.get(key);
+      if (!still && before !== undefined && before !== top) {
+        row.animate([{ transform: `translateY(${before - top}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22, 1, .36, 1)" });
+      }
+    }
+    tops.current = next;
+  }, [list, keys]);
+}
+
+export function PaperFlow({ papers, filter, onFilter }: { papers: PaperProgress[]; filter: PaperFilter; onFilter: (filter: PaperFilter) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [list, setList] = useState<HTMLOListElement | null>(null);
+  const shown = shownPapers(papers, filter);
+  useReorder(list, shown.map((p) => `${p.paper_id}:${p.state}`).join("|"));
+  if (papers.length === 0) return null;
+  return (
+    <div className="sp-flow">
+      <div className="sp-filters" role="group" aria-label="按阶段筛选论文">
+        {paperFilters(papers).map((f) => (
+          <button key={f.key} aria-pressed={filter === f.key} onClick={() => onFilter(f.key)}>{f.label}<span>{f.count}</span></button>
+        ))}
+      </div>
+      <ol className="sp-list" ref={setList}>
+        {shown.map((paper) => (
+          <PaperRow key={paper.paper_id} paper={paper} open={open === paper.paper_id}
+            onToggle={() => setOpen(open === paper.paper_id ? null : paper.paper_id)} />
+        ))}
+      </ol>
+      {shown.length === 0 && <p className="tag">这一组暂时没有论文。</p>}
+    </div>
+  );
+}

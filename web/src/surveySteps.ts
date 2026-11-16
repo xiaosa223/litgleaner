@@ -1,6 +1,11 @@
+import type { Attention, FulltextCount, PaperProgress } from "./surveyPapers";
+
 export interface StageProgress { name: string; done: number; pending: number; dead: number; workers?: number }
 
-export interface SurveyProgress { iteration: number; rounds: number; candidates: number; collected: boolean; stages: StageProgress[] }
+export interface SurveyProgress {
+  iteration: number; rounds: number; candidates: number; collected: boolean; stages: StageProgress[];
+  papers?: PaperProgress[]; fulltext?: FulltextCount[]; attention?: Attention[];
+}
 
 export type StepState = "done" | "active" | "todo";
 

@@ -8,6 +8,8 @@ from sqlalchemy.dialects.sqlite import insert
 from litgleaner.domain.survey import NewSurveyRound, SurveyPreview, SurveyRound, SurveyWork
 from litgleaner.infra.db.database import Database
 from litgleaner.infra.db.schema import survey_preview, survey_round, survey_work
+from litgleaner.infra.db.survey_progress import progress_facts
+from litgleaner.ports.survey_progress import PaperFact
 
 _HELD_PAPERS = """
 SELECT DISTINCT item.value AS paper_id
@@ -39,6 +41,26 @@ def _nonempty(*values: str) -> None:
 class SqlSurveyRepo:
     def __init__(self, db: Database) -> None:
         self._db = db
+
+    def progress_facts(
+        self,
+        paper_ids: tuple[str, ...],
+        topic_id: str,
+        topic_hash: str,
+        *,
+        anchor_dois: tuple[str, ...] = (),
+        semantic_hash: str = "",
+        policy_hash: str = "",
+    ) -> tuple[PaperFact, ...]:
+        return progress_facts(
+            self._db,
+            paper_ids,
+            topic_id,
+            topic_hash,
+            anchor_dois=anchor_dois,
+            semantic_hash=semantic_hash,
+            policy_hash=policy_hash,
+        )
 
     def add_preview(self, preview: SurveyPreview) -> bool:
         _nonempty(preview.id, preview.topic_id, preview.topic_hash, preview.fingerprint)

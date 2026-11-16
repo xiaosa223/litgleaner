@@ -8,7 +8,14 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from litgleaner.application.reading_route import ReadingRoute, reading_route
-from litgleaner.application.survey import SurveyStatus, get_preview, preview, queue, status
+from litgleaner.application.survey import (
+    SurveyStatus,
+    get_preview,
+    preview,
+    queue,
+    retry_waiting,
+    status,
+)
 from litgleaner.application.survey_active import ActiveSurvey, active_surveys
 from litgleaner.application.survey_plan import require_topic
 from litgleaner.application.topic_profile import ProfileGuess, infer_profile
@@ -76,9 +83,16 @@ def _install_active_route(app: FastAPI) -> None:
         return active_surveys(ctx)
 
 
+def _install_retry_route(app: FastAPI) -> None:
+    @app.post("/api/topics/{topic_id}/survey/runs/{run_id}/retry-waiting")
+    def survey_retry_waiting(ctx: Context, topic_id: str, run_id: str) -> dict[str, int]:
+        return {"retried": retry_waiting(ctx, topic_id, run_id)}
+
+
 def install_topic_routes(app: FastAPI) -> None:
     _install_document_route(app)
     _install_active_route(app)
+    _install_retry_route(app)
     install_topic_map_routes(app)
     install_topic_draft_routes(app)
     install_topic_settings_routes(app)

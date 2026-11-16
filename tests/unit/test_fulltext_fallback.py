@@ -3,7 +3,7 @@
 import pytest
 
 from litgleaner.application.stages.fulltext import first_available
-from litgleaner.domain.errors import AuthFailed, RateLimited
+from litgleaner.domain.errors import AuthFailed, RateLimited, WaitingForWork
 from litgleaner.ports.fulltext import FullText, FullTextRequest
 
 REQUEST = FullTextRequest("P", "Paper", ())
@@ -53,3 +53,36 @@ def test_retryable_error_is_preferred_over_permanent_one():
     providers = (Provider("a", AuthFailed("key")), Provider("b", RateLimited("busy")))
     with pytest.raises(RateLimited):
         first_available(providers, REQUEST)
+
+
+def test_attempt_callback_precedes_each_provider_and_stops_after_success():
+    attempted = []
+
+    class Observed(Provider):
+        def fetch(self, request):
+            assert attempted[-1] == self.name
+            return super().fetch(request)
+
+    providers = (
+        Observed("a", None),
+        Observed("b", FullText(PDF, "open", "b")),
+        Observed("c", None),
+    )
+    assert first_available(providers, REQUEST, on_attempt=attempted.append).provider == "b"
+    assert attempted == ["a", "b"]
+
+
+def test_waiting_error_preserves_provider_and_retry_delay_after_fallback():
+    providers = (Provider("campus", WaitingForWork("请登录", 19)), Provider("other", None))
+    with pytest.raises(WaitingForWork, match=r"^请登录$") as caught:
+        first_available(providers, REQUEST)
+    assert caught.value.retry_after_seconds == 19
+    assert caught.value.source == "campus"
+
+
+def test_waiting_error_source_is_optional_and_keyword_only():
+    assert WaitingForWork("local", 12).source is None
+    error = WaitingForWork("original message", 12, source="provider")
+    assert str(error) == "original message" and error.source == "provider"
+    with pytest.raises(TypeError):
+        WaitingForWork("local", 12, "provider")

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from litgleaner.application.activity import current_job_key
 from litgleaner.application.context import AppContext
 from litgleaner.application.stages.base import Stage
 from litgleaner.domain.errors import (
@@ -70,7 +71,13 @@ def _fail(ctx: AppContext, stage: Stage, job: Job, error: Exception) -> tuple[bo
             )
         later = (now + timedelta(seconds=error.retry_after_seconds)).isoformat()
         with ctx.store.atomic():
-            ctx.store.jobs.postpone(job.key, message, later, now.isoformat())
+            ctx.store.jobs.postpone(
+                job.key,
+                message,
+                later,
+                now.isoformat(),
+                wait_source=error.source if isinstance(error, WaitingForWork) else None,
+            )
             if isinstance(error, WaitingForWork):
                 ctx.store.jobs.clear_external_wait(job.key)
         return False, message
@@ -139,11 +146,35 @@ class _Tally:
     dead: int = 0
 
 
-def _attempt(ctx: AppContext, stage: Stage, job: Job) -> Exception | None:
+def _activity_paper(ctx: AppContext, job: Job) -> str | None:
+    if isinstance(paper_id := job.payload.get("paper_id"), str):
+        return paper_id
+    if "assessment_id" in job.payload:
+        assessment = ctx.store.judgments.get_assessment(job.payload["assessment_id"])
+        return assessment.paper_id if assessment else None
+    return None
+
+
+def _register_activity(ctx: AppContext, stage: Stage, job: Job) -> None:
     try:
+        if paper_id := _activity_paper(ctx, job):
+            ctx.activity.register(
+                job.key, paper_id, getattr(stage, "delegate", stage).name, ctx.now_iso()
+            )
+    except Exception:
+        logger.exception("任务 %s 的活动登记失败", job.key)
+
+
+def _attempt(ctx: AppContext, stage: Stage, job: Job) -> Exception | None:
+    token = current_job_key.set(job.key)
+    try:
+        _register_activity(ctx, stage, job)
         stage.process(ctx, job.payload)
     except Exception as error:
         return error
+    finally:
+        ctx.activity.clear(job.key)
+        current_job_key.reset(token)
     return None
 
 
@@ -155,9 +186,11 @@ def _settle(
         tally.done += 1
         return None
     if isinstance(error, ModelConfigurationRequired):
+        ctx.store.jobs.clear_wait_source(job.key)
         logger.info("%s", error)
         return _STOP_CONFIG
     if isinstance(error, BudgetExceeded):
+        ctx.store.jobs.clear_wait_source(job.key)
         logger.warning("%s", error)
         return _STOP_BUDGET
     logger.warning("任务失败 %s", job.key, exc_info=not isinstance(error, PermanentError))

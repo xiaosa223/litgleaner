@@ -253,6 +253,7 @@ job = Table(
     Column("next_run_at", String, nullable=False),
     Column("last_error", Text),
     Column("first_deferred_at", String),
+    Column("wait_source", String),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     Index("ix_job_due", "stage", "status", "next_run_at"),

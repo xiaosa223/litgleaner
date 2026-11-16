@@ -2,15 +2,16 @@
 
 import hashlib
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
+from litgleaner.application.activity import current_job_key
 from litgleaner.application.citations import ingest_parsed
 from litgleaner.application.context import AppContext
 from litgleaner.application.documents import load_chunks, pdf_key, save_document, save_parser_raw
 from litgleaner.application.stages.base import Stage
 from litgleaner.application.topics import active_topics
-from litgleaner.domain.errors import LitGleanerError, PermanentError
+from litgleaner.domain.errors import LitGleanerError, PermanentError, WaitingForWork
 from litgleaner.ports.fulltext import FullText, FullTextProvider, FullTextRequest
 from litgleaner.ports.store import Artifact, FullTextState, JobSpec
 
@@ -19,17 +20,26 @@ _PDF_MAGIC = b"%PDF-"
 
 
 def first_available(
-    providers: Sequence[FullTextProvider], request: FullTextRequest
+    providers: Sequence[FullTextProvider],
+    request: FullTextRequest,
+    *,
+    on_attempt: Callable[[str], None] | None = None,
 ) -> FullText | None:
     """按配置顺序尝试。单个来源出错不影响后面的来源；都没拿到且有过错误时，
     抛出第一个错误交给调度重试，而不是把论文错标成“没有全文”。"""
     errors: list[LitGleanerError] = []
     for provider in providers:
+        if on_attempt is not None:
+            on_attempt(provider.name)
         try:
             found = provider.fetch(request)
         except LitGleanerError as error:
             logger.warning("全文来源 %s 出错：%s", provider.name, error)
-            errors.append(error)
+            errors.append(
+                WaitingForWork(str(error), error.retry_after_seconds, source=provider.name)
+                if isinstance(error, WaitingForWork)
+                else error
+            )
             continue
         if found is None:
             continue
@@ -40,6 +50,22 @@ def first_available(
     if retryable or errors:
         raise (retryable or errors)[0]
     return None
+
+
+def _acquire(ctx: AppContext, request: FullTextRequest) -> FullText | None:
+    active_key = current_job_key.get()
+    key = active_key or f"acquire:{request.paper_id}"
+    if active_key is None:
+        ctx.activity.register(key, request.paper_id, "acquire", ctx.now_iso())
+    try:
+        return first_available(
+            ctx.fulltext,
+            request,
+            on_attempt=lambda provider: ctx.activity.set_provider(key, provider),
+        )
+    finally:
+        if active_key is None:
+            ctx.activity.clear(key)
 
 
 class AcquireStage(Stage):
@@ -67,7 +93,7 @@ class AcquireStage(Stage):
         if paper is None:
             raise ValueError(f"论文不存在：{paper_id}")
         request = FullTextRequest(paper_id, paper.title, ctx.store.papers.aliases_of(paper_id))
-        found = first_available(ctx.fulltext, request)
+        found = _acquire(ctx, request)
         now = ctx.now_iso()
         sha256 = hashlib.sha256(found.content).hexdigest() if found else ""
         key = pdf_key(sha256) if found else ""

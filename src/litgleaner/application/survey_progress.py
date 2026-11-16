@@ -1,11 +1,14 @@
-"""进行中调研的阶段进度：只读任务计数和并发配置，不调用模型、不联网。"""
+"""进行中调研的阶段计数、逐篇状态与全文等待，只读本地事实。"""
 
 from dataclasses import dataclass
 
 from litgleaner.application.context import AppContext
 from litgleaner.application.stages.base import Stage
 from litgleaner.application.survey_jobs import CHILD_STAGES, child_prefix
+from litgleaner.application.survey_papers import Attention, FulltextCount, PaperProgress, summarize
+from litgleaner.domain.identity import normalize_doi
 from litgleaner.domain.survey import SurveyPreview, SurveyRound
+from litgleaner.domain.topic import TopicQuery
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,9 @@ class SurveyProgress:
     candidates: int
     collected: bool
     stages: tuple[StageProgress, ...]
+    papers: tuple[PaperProgress, ...] = ()
+    fulltext: tuple[FulltextCount, ...] = ()
+    attention: tuple[Attention, ...] = ()
 
 
 def _stage_progress(
@@ -47,10 +53,37 @@ def survey_progress(
         return None
     work = ctx.store.surveys.get_work(run_id, iteration)
     initial_candidates = len(plan.candidates) if iteration == 1 else 0
+    papers: tuple[PaperProgress, ...] = ()
+    fulltext: tuple[FulltextCount, ...] = ()
+    attention: tuple[Attention, ...] = ()
+    if work is not None:
+        topic = ctx.topics.get(work.topic_id)
+        rubric = ctx.rubrics.get(topic.rubric) if topic else None
+        facts = ctx.store.surveys.progress_facts(
+            work.paper_ids,
+            work.topic_id,
+            work.topic_hash,
+            anchor_dois=tuple(
+                normalized
+                for value in (topic.seeds.anchor_dois if topic else ())
+                if (normalized := normalize_doi(value))
+            ),
+            semantic_hash=rubric.semantic_hash if rubric else "",
+            policy_hash=rubric.policy_hash if rubric else "",
+        )
+        prefix = child_prefix(run_id, iteration)
+        jobs = ctx.store.jobs.list_by_prefix(prefix)
+        active = tuple(a for a in ctx.activity.snapshot() if a.key.startswith(prefix))
+        papers, fulltext, attention = summarize(
+            facts, jobs, active, topic.query if topic else TopicQuery()
+        )
     return SurveyProgress(
         iteration=iteration,
         rounds=total,
         candidates=len(work.paper_ids) if work is not None else initial_candidates,
         collected=work is not None,
+        papers=papers,
+        fulltext=fulltext,
+        attention=attention,
         stages=tuple(_stage_progress(ctx, run_id, iteration, stage) for stage in CHILD_STAGES),
     )
