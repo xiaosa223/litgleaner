@@ -1,11 +1,12 @@
 """个性化导读、引导问题与回答评价（第 12.7 节）。引用一律是已核验的作者原文，页码零基。"""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.mastery import Overall, QuestionKind, Verdict, evaluation_level
+from litgleaner.domain.review_prompt import PromptForm
 
 Treatment = Literal["full", "remind", "brief"]
 GUIDE_SCHEMA_VERSION = "guide-v2"
@@ -59,6 +60,10 @@ class SectionHint(FrozenModel):
     why: Text
 
 
+class RecallQuestion(GuideQuestion):
+    form: PromptForm
+
+
 class Guide(FrozenModel):
     id: str
     paper_id: str
@@ -98,11 +103,24 @@ class Evaluation(FrozenModel):
 class AnswerCard(FrozenModel):
     id: str
     paper_id: str
-    explanation_id: str
+    explanation_id: str | None
     question_index: int = Field(ge=0, le=2)
     revision: int = Field(ge=1)
     text: str = Field(min_length=1, max_length=2000)
     created_at: str
+    concept_id: str | None = None
+    review_key: str | None = None
+    review_question: RecallQuestion | None = None
+
+    @model_validator(mode="after")
+    def check_origin(self) -> Self:
+        recall = (self.concept_id, self.review_key, self.review_question)
+        if self.explanation_id is not None:
+            if any(value is not None for value in recall):
+                raise ValueError("导读回答不能包含复习来源")
+        elif not all(value is not None for value in recall):
+            raise ValueError("复习回答必须包含概念、复习标识与题目")
+        return self
 
 
 def treatment_for(level: int) -> Treatment:

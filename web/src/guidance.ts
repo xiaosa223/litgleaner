@@ -53,6 +53,7 @@ export interface UserAnswer {
   card_id: string; paper_id: string; paper_title: string; question: string; text: string; created_at: string;
   verdict: "correct" | "missing" | "misunderstood" | null;
   overall: "correct" | "partial" | "incorrect" | null;
+  is_recall: boolean;
 }
 
 /** 回答旁的评价提示：理解偏了的要明确提醒，避免复习时把错误理解当参照。 */

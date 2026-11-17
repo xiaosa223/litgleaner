@@ -14,6 +14,7 @@ from litgleaner.application import (
     knowledge_pending,
     learning,
     personal_knowledge,
+    review_recall,
     review_session,
 )
 from litgleaner.domain.errors import NotFound
@@ -47,6 +48,12 @@ class DecisionBody(_Body):
 
 class ReviewBody(_Body):
     rating: Literal["remembered", "fuzzy", "forgot"]
+    card_id: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+class RecallBody(_Body):
+    text: str = Field(min_length=1, max_length=2000)
+    review_key: str = Field(min_length=1, max_length=200)
 
 
 class StanceBody(_Body):
@@ -128,7 +135,21 @@ def _install_knowledge(app: FastAPI) -> None:
 
     @app.post("/api/knowledge/concepts/{concept_id}/review")
     def review(ctx: Context, concept_id: str, body: ReviewBody) -> MasteryState:
+        if body.card_id is not None:
+            return review_recall.rate(ctx, concept_id, body.card_id, body.rating)
         return learning.review(ctx, concept_id, body.rating)
+
+    @app.post("/api/knowledge/concepts/{concept_id}/recall", status_code=201)
+    def save_recall(ctx: Context, concept_id: str, body: RecallBody) -> review_recall.RecallView:
+        return review_session.save_recall(ctx, concept_id, body.review_key, body.text)
+
+    @app.get("/api/knowledge/recalls/{card_id}")
+    def recall(ctx: Context, card_id: str) -> review_recall.RecallView:
+        return review_recall.view(ctx, review_recall.require(ctx, card_id))
+
+    @app.post("/api/knowledge/recalls/{card_id}/evaluate", status_code=202)
+    def evaluate_recall(ctx: Context, card_id: str) -> review_recall.RecallView:
+        return review_recall.evaluate(ctx, card_id)
 
     @app.get("/api/knowledge/review")
     def review_queue(ctx: Context) -> review_session.ReviewSession:

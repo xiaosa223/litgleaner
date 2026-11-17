@@ -46,3 +46,22 @@ def test_trigger_helper_rejects_changed_where_delete_and_raw_projection(
     assert changed != current[name]
     with pytest.raises(AssertionError):
         assert_search_upgrade_triggers(before, current | {name: changed})
+
+
+@pytest.mark.parametrize(
+    "original,replacement",
+    [
+        ("OLD.kind IS NULL", "OLD.kind IS NOT NULL"),
+        ("NEW.kind IS NOT NULL", "1=1"),
+        ("NEW.definition IS OLD.definition", "1=1"),
+    ],
+)
+def test_trigger_helper_rejects_weakened_one_time_kind_fill(
+    upgraded_triggers, original, replacement
+):
+    before, current = upgraded_triggers
+    name = "knowledge_immutable_concept_occurrence"
+    changed = current[name].replace(original, replacement, 1)
+    assert changed != current[name]
+    with pytest.raises(AssertionError):
+        assert_search_upgrade_triggers(before, current | {name: changed})

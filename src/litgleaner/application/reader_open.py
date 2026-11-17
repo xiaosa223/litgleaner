@@ -11,9 +11,10 @@ def open_paper(ctx: AppContext, paper_id: str) -> ReadingState:
         if ctx.store.papers.get(paper_id) is None:
             raise NotFound("论文不存在")
         current = ctx.store.reader.get_state(paper_id)
-        if current is not None:
+        if current is not None and current.status != "queued":
             return current
-        reader.set_reading_state(ctx, paper_id, "reading", None)
+        position = dict(current.position) if current and current.position is not None else None
+        reader.set_reading_state(ctx, paper_id, "reading", position)
         result = ctx.store.reader.get_state(paper_id)
         assert result is not None
         return result

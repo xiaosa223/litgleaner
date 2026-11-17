@@ -64,11 +64,26 @@ def _job_key(card_id: str, producer: str) -> str:
     return f"{TASK}:{card_id}:{producer}"
 
 
+def evaluation_state(ctx: AppContext, card: AnswerCard) -> JobState:
+    producer = producer_version(ctx)
+    if producer is None or ctx.store.learning.evaluation(card.id) is not None:
+        return "none"
+    return job_state(ctx, _job_key(card.id, producer), TASK)
+
+
 def _guide(ctx: AppContext, paper_id: str, guide_id: str) -> Guide:
     guide = ctx.store.learning.guide(guide_id)
     if guide is None or guide.paper_id != paper_id:
         raise NotFound("导读不存在")
     return guide
+
+
+def question_for(ctx: AppContext, card: AnswerCard) -> GuideQuestion:
+    if card.review_question is not None:
+        return card.review_question
+    if card.explanation_id is None:
+        raise NotFound("回答的题目不存在")
+    return _guide(ctx, card.paper_id, card.explanation_id).questions[card.question_index]
 
 
 def cards(ctx: AppContext, paper_id: str, guide_id: str) -> tuple[CardView, ...]:
@@ -122,13 +137,14 @@ def submit(
             )
         )
     if evaluate and ctx.store.learning.evaluation(card.id) is None:
-        queue_evaluation(ctx, card, guide)
+        queue_evaluation(ctx, card)
     return cards(ctx, paper_id, guide_id)
 
 
-def _inputs(ctx: AppContext, card: AnswerCard, guide: Guide) -> Mapping[str, Any]:
-    question = guide.questions[card.question_index]
-    concepts = {c.concept_id: c for c in guide.concepts}
+def _inputs(ctx: AppContext, card: AnswerCard) -> Mapping[str, Any]:
+    question = question_for(ctx, card)
+    guide = ctx.store.learning.guide(card.explanation_id) if card.explanation_id else None
+    concepts = {c.concept_id: c for c in guide.concepts} if guide else {}
     rows = []
     for cid in question.concept_ids or tuple(concepts)[:3]:
         occurrence = next(
@@ -155,15 +171,15 @@ def _inputs(ctx: AppContext, card: AnswerCard, guide: Guide) -> Mapping[str, Any
     }
 
 
-def queue_evaluation(ctx: AppContext, card: AnswerCard, guide: Guide) -> None:
+def queue_evaluation(ctx: AppContext, card: AnswerCard) -> None:
     ctx.llm.require_route(TASK)
     producer = producer_version(ctx)
     assert producer is not None  # require_route 已检查
-    data = _inputs(ctx, card, guide)
+    data = _inputs(ctx, card)
     key = _job_key(card.id, producer)
     payload = {
         "card_id": card.id,
-        "guide_id": guide.id,
+        "guide_id": card.explanation_id,
         "producer_version": producer,
         "reading_language": ctx.settings.reading_language,
         "inputs": json.dumps(data, ensure_ascii=False),
@@ -177,9 +193,11 @@ def evaluate(ctx: AppContext, paper_id: str, card_id: str) -> tuple[CardView, ..
     card = ctx.store.learning.card(card_id)
     if card is None or card.paper_id != paper_id:
         raise NotFound("回答卡片不存在")
+    if card.explanation_id is None:
+        raise NotFound("导读回答卡片不存在")
     guide = _guide(ctx, paper_id, card.explanation_id)
     if ctx.store.learning.evaluation(card_id) is None:
-        queue_evaluation(ctx, card, guide)
+        queue_evaluation(ctx, card)
     return cards(ctx, paper_id, guide.id)
 
 
@@ -246,9 +264,9 @@ class EvaluateStage(Stage):
         if ctx.store.learning.evaluation(p["card_id"]) is not None:
             return
         card = ctx.store.learning.card(p["card_id"])
-        guide = ctx.store.learning.guide(p["guide_id"])
-        if card is None or guide is None:
-            raise PermanentError("回答卡片或导读不存在")
+        if card is None:
+            raise PermanentError("回答卡片不存在")
+        question = question_for(ctx, card)
         ctx.llm.require_route(TASK)
         if producer_version(ctx) != p["producer_version"]:
             raise PermanentError("评价模型或提示词已变化，请重新提交评价")
@@ -271,5 +289,7 @@ class EvaluateStage(Stage):
         )
         with ctx.store.atomic():
             saved = ctx.store.learning.add_evaluation(evaluation)
-            if saved.id == evaluation.id:
-                _events(ctx, evaluation, guide.questions[card.question_index])
+            if saved.id == evaluation.id and not (
+                card.review_question and card.review_question.form == "recognize"
+            ):
+                _events(ctx, evaluation, question)

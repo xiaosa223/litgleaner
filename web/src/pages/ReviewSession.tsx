@@ -4,13 +4,14 @@ import { api } from "../api";
 import { answerNote, RATING_LABEL, RATINGS, type Rating } from "../guidance";
 import {
   promptTitle, RATING_KEYS, RATING_MEANING, tally,
-  type ReviewItem, type ReviewSession as Session,
+  type RecallView, type ReviewItem, type ReviewSession as Session,
 } from "../knowledgeBase";
 import { paperPageLink } from "../pageLink";
 import { navigate, paths } from "../router";
 import { AuthorQuote, ModelText, UserText, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { Wait } from "../Wait";
+import { RecallFeedback } from "./RecallFeedback";
 
 type Result = Rating | "skipped";
 
@@ -59,25 +60,42 @@ function Reference({ item }: { item: ReviewItem }) {
 
 function Card({ item, index, total, saving, onRate, onSkip }: {
   item: ReviewItem; index: number; total: number; saving: boolean;
-  onRate: (rating: Rating) => void; onSkip: (action: "known" | "dismiss") => void;
+  onRate: (rating: Rating, cardId?: string) => void; onSkip: (action: "known" | "dismiss") => void;
 }) {
-  const [draft, setDraft] = useState("");
-  const [revealed, setRevealed] = useState(false);
+  const toast = useToast();
+  const [draft, setDraft] = useState(item.recall?.card.text ?? "");
+  const [revealed, setRevealed] = useState(item.recall !== null);
+  const [recall, setRecall] = useState<RecallView | null>(item.recall);
+  const [storing, setStoring] = useState(false);
+  const inFlight = useRef(false);
   const area = useRef<HTMLTextAreaElement>(null);
-  const reveal = () => { setRevealed(true); area.current?.blur(); };
+  const reveal = async () => {
+    if (inFlight.current || saving) return;
+    inFlight.current = true;
+    setStoring(true);
+    try {
+      if (draft.trim()) setRecall(await api.saveRecall(item.concept_id, item.review_key, draft));
+      setRevealed(true);
+      area.current?.blur();
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "回忆没有保存成功，请重试");
+    } finally {
+      inFlight.current = false;
+      setStoring(false);
+    }
+  };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const write = typing(event.target);
       if (!revealed && ((event.key === " " && !write) || (event.key === "Enter" && (event.metaKey || event.ctrlKey)))) {
         event.preventDefault();
-        setRevealed(true);
-        area.current?.blur();
+        void reveal();
       }
-      if (revealed && !saving && RATING_KEYS[event.key] && !write) onRate(RATING_KEYS[event.key]);
+      if (revealed && !saving && !storing && RATING_KEYS[event.key] && !write) onRate(RATING_KEYS[event.key], recall?.card.id);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [revealed, saving, onRate]);
+  }, [revealed, saving, storing, onRate, recall, draft]);
   const source = item.prompt.source;
   return (
     <div className="rs-card">
@@ -86,20 +104,22 @@ function Card({ item, index, total, saving, onRate, onSkip }: {
       {item.prompt.form === "recognize" && item.prompt.prompt && <blockquote className="author rs-masked">{item.prompt.prompt}</blockquote>}
       <label className="sr-only" htmlFor="recall">先写下你记得的</label>
       <textarea id="recall" ref={area} className="usernote" value={draft} onChange={(e) => setDraft(e.target.value)}
-        placeholder="先写下你记得的，写不出来也没关系" readOnly={revealed} />
+        placeholder="先写下你记得的，写不出来也没关系" maxLength={2000} readOnly={revealed || storing} />
       {!revealed && (
         <div className="row">
-          <button className="primary sm" onClick={reveal}>看参照</button>
+          <button className="primary sm" disabled={storing || saving} onClick={() => void reveal()}>{storing ? "正在保存…" : "看参照"}</button>
+          <span className="tag">看参照时保存回忆，不调用模型</span>
           <span className="tag"><kbd>空格</kbd>（不在输入框里时）或 <kbd>⌘/Ctrl</kbd>+<kbd>Enter</kbd></span>
         </div>
       )}
       {revealed && (
         <div className="rs-ref">
           <Reference item={item} />
+          {recall && <RecallFeedback view={recall} name={item.name} onChange={setRecall} disabled={saving} />}
           <div className="lbl">和刚才想起来的比一比</div>
           <div className="rs-rate" role="group" aria-label="自评">
             {RATINGS.map((rating, n) => (
-              <button key={rating} className="ghost rs-rating" disabled={saving} onClick={() => onRate(rating)}>
+              <button key={rating} className="ghost rs-rating" disabled={saving || storing} onClick={() => onRate(rating, recall?.card.id)}>
                 <b><kbd>{n + 1}</kbd> {RATING_LABEL[rating]}</b>
                 <span>{RATING_MEANING[rating]}</span>
               </button>
@@ -151,7 +171,7 @@ function Run({ session }: { session: Session }) {
     }
   };
   if (!item) return <Summary results={results} />;
-  const rate = (rating: Rating) => void record(rating, () => api.rateReview(item.concept_id, rating));
+  const rate = (rating: Rating, cardId?: string) => void record(rating, () => api.rateReview(item.concept_id, rating, cardId));
   const skip = (action: "known" | "dismiss") => void record("skipped", () =>
     action === "known" ? api.setMastery(item.concept_id, 2) : api.setStance(item.concept_id, "dismiss"));
   return <Card key={item.concept_id} item={item} index={results.length} total={session.items.length} saving={saving} onRate={rate} onSkip={skip} />;
@@ -169,7 +189,7 @@ export function ReviewSession() {
       <header className="rs-head">
         <b>复习</b>
         <span className="tag">自评不调用模型</span>
-        <button className="ghost rs-close" aria-label="退出复习（Esc），进度已保存" title="退出复习（Esc），进度已保存" onClick={() => navigate(paths.knowledge)}><X size={16} aria-hidden /></button>
+        <button className="ghost rs-close" aria-label="退出复习（Esc），已完成的复习已保存" title="退出复习（Esc），已完成的复习已保存" onClick={() => navigate(paths.knowledge)}><X size={16} aria-hidden /></button>
       </header>
       {loaded.state === "loading" && <div className="view-msg"><Wait>正在准备复习…</Wait></div>}
       {loaded.state === "error" && <div className="view-msg" role="alert">{loaded.message}</div>}

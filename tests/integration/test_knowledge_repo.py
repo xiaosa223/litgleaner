@@ -179,6 +179,28 @@ def test_foreign_keys_reject_alias_and_occurrence_for_unknown_records(store):
             store.knowledge.add_occurrence(invalid)
 
 
+def test_reextraction_can_fill_missing_kind_once_without_rewriting_facts(store):
+    item = store.knowledge.register("Known", None, "t")
+    original = occurrence(item.id)
+    store.knowledge.add_occurrence(original)
+    assert store.knowledge.add_occurrence(
+        replace(original, kind="method", page=9, input_hash="new", created_at="t9")
+    )
+    assert store.knowledge.occurrences(item.id) == (replace(original, kind="method"),)
+    assert not store.knowledge.add_occurrence(replace(original, kind="theory"))
+    assert not store.knowledge.add_occurrence(original)
+    assert store.knowledge.occurrences(item.id) == (replace(original, kind="method"),)
+
+
+def test_database_allows_only_one_kind_fill_and_no_other_fact_updates(store):
+    item = store.knowledge.register("Known", None, "t")
+    store.knowledge.add_occurrence(occurrence(item.id))
+    store._db.write(update(concept_occurrence).values(kind="method"))
+    for changes in ({"kind": "theory"}, {"kind": None}, {"page": 3}):
+        with pytest.raises(IntegrityError, match="knowledge_fact_immutable"):
+            store._db.write(update(concept_occurrence).values(**changes))
+
+
 @pytest.mark.parametrize(
     "changes",
     [

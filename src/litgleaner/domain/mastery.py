@@ -24,7 +24,7 @@ Verdict = Literal["correct", "missing", "misunderstood"]
 Overall = Literal["correct", "partial", "incorrect"]
 
 UNSEEN, SEEN, EXPLAIN, APPLY = 0, 1, 2, 3
-POLICY_VERSION = "mastery-v3"
+POLICY_VERSION = "mastery-v4"
 
 
 @dataclass(frozen=True)

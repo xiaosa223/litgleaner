@@ -2,7 +2,7 @@
 import type { ProfileGuess } from "./topicProfile";
 import type { GuidePage, MasteryState, MergeView, MetadataField, MetadataView, Rating } from "./guidance";
 import type {
-  ConceptState, Grouping, MyConceptsPage, PaperConceptState, PendingPage, PersonalDetail, ReviewSession, ReviewSummary, Stance, StatusFilter,
+  ConceptState, Grouping, MyConceptsPage, PaperConceptState, PendingPage, PersonalDetail, RecallView, ReviewSession, ReviewSummary, Stance, StatusFilter,
 } from "./knowledgeBase";
 import type { Identified } from "./identify";
 import type { CatalogBody, CatalogResult, ModelBody, ModelSettingsView, ProbeResult } from "./modelForm";
@@ -253,8 +253,14 @@ export const api = {
   decideConcept: (target: string, decision: "confirmed" | "rejected") =>
     send<void>("POST", "/api/knowledge/decisions", { target, decision }),
   reviewSession: (signal?: AbortSignal) => get<ReviewSession>("/api/knowledge/review", signal),
-  rateReview: (conceptId: string, rating: Rating) =>
-    send<MasteryState>("POST", `/api/knowledge/concepts/${encodeURIComponent(conceptId)}/review`, { rating }),
+  rateReview: (conceptId: string, rating: Rating, cardId?: string) =>
+    send<MasteryState>("POST", `/api/knowledge/concepts/${encodeURIComponent(conceptId)}/review`, { rating, card_id: cardId }),
+  saveRecall: (conceptId: string, reviewKey: string, text: string) =>
+    send<RecallView>("POST", `/api/knowledge/concepts/${encodeURIComponent(conceptId)}/recall`, { review_key: reviewKey, text }),
+  recall: (cardId: string, signal?: AbortSignal) =>
+    get<RecallView>(`/api/knowledge/recalls/${encodeURIComponent(cardId)}`, signal),
+  evaluateRecall: (cardId: string) =>
+    send<RecallView>("POST", `/api/knowledge/recalls/${encodeURIComponent(cardId)}/evaluate`),
   models: () => get<ModelSettingsView>("/api/settings/models"),
   agents: () => get<AgentSettingsView>("/api/settings/agents"),
   saveAgents: (body: AgentSettingsBody) => send<AgentSettingsView>("PUT", "/api/settings/agents", body),

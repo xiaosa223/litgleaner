@@ -167,7 +167,12 @@ class SqlKnowledgeRepo:
                     created_at=occurrence.created_at,
                     kind=occurrence.kind,
                 )
-                .on_conflict_do_nothing(index_elements=["concept_id", "paper_id"])
+                .on_conflict_do_update(
+                    index_elements=["concept_id", "paper_id"],
+                    set_={"kind": occurrence.kind},
+                    where=concept_occurrence.c.kind.is_(None)
+                    & literal(occurrence.kind is not None),
+                )
             )
         )
 

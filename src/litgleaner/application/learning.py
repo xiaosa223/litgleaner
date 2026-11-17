@@ -36,11 +36,17 @@ class UserAnswer:
     created_at: str
     verdict: str | None = None  # 评价对这个概念的判断；None 表示还没评价
     overall: str | None = None  # 整题评价：概念讲对但整题有误时，原话里可能夹着别的错误
+    is_recall: bool = False
+    can_explain: bool = True
 
     @property
     def trustworthy(self) -> bool:
         """可以作为锚点引用给读者：这个概念讲对了，整题也没有错误（或还没评价）。"""
-        return self.verdict in {"correct", None} and self.overall in {"correct", None}
+        return (
+            self.can_explain
+            and self.verdict in {"correct", None}
+            and self.overall in {"correct", None}
+        )
 
 
 _VERDICT_ORDER = {"correct": 0, None: 1, "missing": 2, "misunderstood": 3}
@@ -80,6 +86,8 @@ def answered_at(ctx: AppContext) -> dict[str, str]:
             current = result.get(concept_id)
             if current is None or created_at < current:
                 result[concept_id] = created_at
+    for concept_id, created_at in ctx.store.learning.first_recalls().items():
+        result[concept_id] = min(result.get(concept_id, created_at), created_at)
     return result
 
 
@@ -89,15 +97,15 @@ def answers_by_concept(ctx: AppContext) -> dict[str, tuple[UserAnswer, ...]]:
     """
     mapping = concept_links.canonical(ctx)
     cards = ctx.store.learning.latest_cards(_REVIEW_SCAN)
-    guides = ctx.store.learning.guides(card.explanation_id for card in cards)
+    guides = ctx.store.learning.guides(c.explanation_id for c in cards if c.explanation_id)
     evaluations = ctx.store.learning.evaluations(card.id for card in cards)
     titles = corrections.titles(ctx, (card.paper_id for card in cards))
     grouped: dict[str, list[UserAnswer]] = {}
     for card in cards:
-        guide = guides.get(card.explanation_id)
-        if guide is None:
+        guide = guides.get(card.explanation_id) if card.explanation_id else None
+        question = card.review_question or (guide.questions[card.question_index] if guide else None)
+        if question is None:
             continue
-        question = guide.questions[card.question_index]
         evaluation = evaluations.get(card.id)
         verdicts = {v.concept_id: v.verdict for v in evaluation.verdicts} if evaluation else {}
         for concept_id in question.concept_ids:
@@ -127,7 +135,16 @@ def _answer(
     card: AnswerCard, title: str, question: str, verdict: str | None, overall: str | None
 ) -> UserAnswer:
     return UserAnswer(
-        card.id, card.paper_id, title, question, card.text, card.created_at, verdict, overall
+        card.id,
+        card.paper_id,
+        title,
+        question,
+        card.text,
+        card.created_at,
+        verdict,
+        overall,
+        card.concept_id is not None,
+        card.review_question is None or card.review_question.form != "recognize",
     )
 
 

@@ -59,6 +59,25 @@ def test_pending_only_lists_core_and_prerequisite_of_read_papers(kb):
     assert mine["items"] == [] and mine["counts"]["pending"] == 2
 
 
+@pytest.mark.parametrize("status", ["queued", "abandoned", "reading", "read"])
+def test_seen_only_counts_reading_and_read_papers(kb, status):
+    _, client, paper_id = kb
+    concept_id = _ids(client, "problem")
+    client.put(f"/api/papers/{paper_id}/reading", json={"status": status, "position": None})
+    detail = client.get(f"/api/knowledge/concepts/{concept_id}/personal").json()
+    assert detail["mastery"]["level"] == (1 if status in {"reading", "read"} else 0)
+
+
+def test_opening_queued_paper_starts_reading_without_losing_position(kb):
+    _, client, paper_id = kb
+    position = {"view": "pdf", "page": 1}
+    client.put(f"/api/papers/{paper_id}/reading", json={"status": "queued", "position": position})
+    opened = client.post(f"/api/papers/{paper_id}/open").json()
+    assert opened["status"] == "reading" and opened["position"] == position
+    assert client.get("/api/knowledge/pending").json()["concepts"] == 2
+    assert client.post(f"/api/papers/{paper_id}/open").json() == opened
+
+
 def test_track_without_answer_is_reviewed_next_day_and_not_repeated(kb):
     harness, client, paper_id = kb
     client.post(f"/api/papers/{paper_id}/open")

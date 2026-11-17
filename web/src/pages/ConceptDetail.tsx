@@ -9,6 +9,7 @@ import { UserText, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { MergeList, Related } from "./ConceptLinks";
 import { LEVELS } from "./Knowledge";
+import { SavedRecall } from "./RecallFeedback";
 
 const ORDER: Mastery[] = [0, 1, 2, 3];
 
@@ -70,6 +71,7 @@ function Body({ detail, onSelect, onChanged }: { detail: PersonalDetail; onSelec
             <UserText text={answer.text} />
             {answerNote(answer.verdict, answer.overall) && <div className={`tag ${answer.verdict === "misunderstood" ? "warn-text" : ""}`}>{answerNote(answer.verdict, answer.overall)}</div>}
             <div className="tag">回答“{answer.question}” · <a className="link" href={paperPageLink(answer.paper_id, null)}>《{answer.paper_title}》</a></div>
+            {answer.is_recall && <SavedRecall cardId={answer.card_id} name={detail.name} onChanged={onChanged} />}
           </div>
         ))
         : <div className="tag">还没有写过。读到相关论文时回答导读里的引导问题，就会记在这里。</div>}

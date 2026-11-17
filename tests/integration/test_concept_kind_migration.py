@@ -42,7 +42,7 @@ def legacy(tmp_path):
 
 def test_upgrade_adds_nullable_checked_kind_and_keeps_old_rows(legacy):
     url, db = legacy
-    upgrade_database(url)
+    command.upgrade(alembic_config(url), "0030")
     assert db.fetch(text("SELECT kind FROM concept_occurrence"))[0].kind is None
     _occurrence(db, "C2", "dataset", with_kind=True)
     with pytest.raises(IntegrityError):

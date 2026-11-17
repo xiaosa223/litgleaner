@@ -3,11 +3,11 @@
 from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
-from sqlalchemy import Row, func, select
+from sqlalchemy import Row, func, select, true
 from sqlalchemy.dialects.sqlite import insert
 
 from litgleaner.domain.concept_status import READ_STATUSES, ReadOccurrence
-from litgleaner.domain.guidance import AnswerCard, Evaluation, Guide
+from litgleaner.domain.guidance import AnswerCard, Evaluation, Guide, RecallQuestion
 from litgleaner.domain.knowledge import ConceptRole
 from litgleaner.domain.mastery import (
     EventKind,
@@ -45,6 +45,11 @@ def _card(row: Row[Any]) -> AnswerCard:
         revision=row.revision,
         text=row.text,
         created_at=row.created_at,
+        concept_id=row.concept_id,
+        review_key=row.review_key,
+        review_question=RecallQuestion.model_validate_json(row.review_question)
+        if row.review_question
+        else None,
     )
 
 
@@ -129,14 +134,24 @@ class SqlLearningRepo:
     def add_card(self, card: AnswerCard) -> AnswerCard:
         """修订号由仓储在同一事务里取下一个，调用方给的 revision 被忽略。"""
         with self._db.atomic():
-            rows = self._db.fetch(
-                select(func.max(answer_card.c.revision)).where(
+            conditions = (
+                (
                     answer_card.c.explanation_id == card.explanation_id,
                     answer_card.c.question_index == card.question_index,
                 )
+                if card.explanation_id is not None
+                else (
+                    answer_card.c.concept_id == card.concept_id,
+                    answer_card.c.review_key == card.review_key,
+                )
             )
+            rows = self._db.fetch(select(func.max(answer_card.c.revision)).where(*conditions))
             saved = card.model_copy(update={"revision": (rows[0][0] or 0) + 1})
-            self._db.write(insert(answer_card).values(**saved.model_dump()))
+            values = saved.model_dump(exclude={"review_question"})
+            values["review_question"] = (
+                saved.review_question.model_dump_json() if saved.review_question else None
+            )
+            self._db.write(insert(answer_card).values(**values))
         return saved
 
     def card(self, card_id: str) -> AnswerCard | None:
@@ -152,22 +167,34 @@ class SqlLearningRepo:
         return tuple(_card(row) for row in rows)
 
     def latest_cards(self, limit: int = 2000) -> tuple[AnswerCard, ...]:
-        newest = (
-            select(
-                answer_card.c.explanation_id,
-                answer_card.c.question_index,
-                func.max(answer_card.c.revision).label("revision"),
+        return self._latest_cards(limit)
+
+    def latest_recalls(self) -> tuple[AnswerCard, ...]:
+        return self._latest_cards(None, recalls_only=True)
+
+    def _latest_cards(
+        self, limit: int | None, *, recalls_only: bool = False
+    ) -> tuple[AnswerCard, ...]:
+        newest = select(
+            answer_card.c.id,
+            func.row_number()
+            .over(
+                partition_by=(
+                    answer_card.c.explanation_id,
+                    answer_card.c.question_index,
+                    answer_card.c.concept_id,
+                    answer_card.c.review_key,
+                ),
+                order_by=answer_card.c.revision.desc(),
             )
-            .group_by(answer_card.c.explanation_id, answer_card.c.question_index)
-            .subquery()
-        )
+            .label("position"),
+        ).subquery()
         rows = self._db.fetch(
             select(answer_card)
-            .join(
-                newest,
-                (answer_card.c.explanation_id == newest.c.explanation_id)
-                & (answer_card.c.question_index == newest.c.question_index)
-                & (answer_card.c.revision == newest.c.revision),
+            .join(newest, answer_card.c.id == newest.c.id)
+            .where(
+                newest.c.position == 1,
+                answer_card.c.concept_id.is_not(None) if recalls_only else true(),
             )
             .order_by(answer_card.c.created_at.desc(), answer_card.c.id.desc())
             .limit(limit)
@@ -181,10 +208,27 @@ class SqlLearningRepo:
                 answer_card.c.question_index,
                 func.min(answer_card.c.created_at).label("first_at"),
             )
+            .where(answer_card.c.explanation_id.is_not(None))
             .group_by(answer_card.c.explanation_id, answer_card.c.question_index)
             .order_by(answer_card.c.explanation_id, answer_card.c.question_index)
         )
         return tuple((row.explanation_id, row.question_index, row.first_at) for row in rows)
+
+    def recall_cards(self, concept_id: str, review_key: str) -> tuple[AnswerCard, ...]:
+        rows = self._db.fetch(
+            select(answer_card)
+            .where(answer_card.c.concept_id == concept_id, answer_card.c.review_key == review_key)
+            .order_by(answer_card.c.revision)
+        )
+        return tuple(_card(row) for row in rows)
+
+    def first_recalls(self) -> Mapping[str, str]:
+        rows = self._db.fetch(
+            select(answer_card.c.concept_id, func.min(answer_card.c.created_at).label("first_at"))
+            .where(answer_card.c.concept_id.is_not(None))
+            .group_by(answer_card.c.concept_id)
+        )
+        return {row.concept_id: row.first_at for row in rows}
 
     def add_evaluation(self, evaluation: Evaluation) -> Evaluation:
         with self._db.atomic():
@@ -262,6 +306,7 @@ class SqlLearningRepo:
                 .where(
                     concept_occurrence.c.concept_id.in_(chunk),
                     concept_occurrence.c.paper_id != (exclude_paper_id or ""),
+                    reading_state.c.status.in_(READ_STATUSES),
                 )
                 .distinct()
             )

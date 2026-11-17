@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 
-from litgleaner.application import concept_links, corrections, learning
+from litgleaner.application import concept_links, corrections, learning, review_recall
 from litgleaner.application.context import AppContext
 from litgleaner.application.personal_knowledge import (
     AliasView,
@@ -11,6 +11,8 @@ from litgleaner.application.personal_knowledge import (
     snapshot,
 )
 from litgleaner.domain.concept_status import PERSONAL_STATUSES, ConceptStatus
+from litgleaner.domain.errors import InvalidRequest
+from litgleaner.domain.guidance import AnswerCard
 from litgleaner.domain.mastery import DEFAULT_POLICY
 from litgleaner.domain.review_prompt import (
     PastAnswer,
@@ -44,6 +46,8 @@ class ReviewItem:
     due_at: str | None
     prompt: ReviewPrompt
     paper_titles: Mapping[str, str]
+    review_key: str
+    recall: review_recall.RecallView | None
 
 
 @dataclass(frozen=True)
@@ -71,14 +75,28 @@ def _queue(ctx: AppContext, entries: tuple[QueueEntry, ...]) -> tuple[str, ...]:
     return due_queue(entries, now=ctx.now_iso(), introduced_today=introduced)
 
 
+def _pending(ctx: AppContext, personal: Personal) -> dict[str, AnswerCard]:
+    mapping = concept_links.canonical(ctx)
+    pending: dict[str, AnswerCard] = {}
+    for card in ctx.store.learning.latest_recalls():
+        assert card.concept_id is not None
+        root = mapping.get(card.concept_id, card.concept_id)
+        if personal.statuses.get(root) in PERSONAL_STATUSES and not review_recall.completed(
+            ctx, card
+        ):
+            pending.setdefault(root, card)
+    return pending
+
+
 def summary(ctx: AppContext) -> ReviewSummary:
     personal = snapshot(ctx)
     entries = _entries(personal)
     tomorrow = (ctx.clock() + timedelta(days=1)).isoformat()
     statuses = list(personal.statuses.values())
+    pending = _pending(ctx, personal)
     return ReviewSummary(
-        len(_queue(ctx, entries)),
-        next_due_at(entries),
+        len(set(_queue(ctx, entries)) | pending.keys()),
+        ctx.now_iso() if pending else next_due_at(entries),
         len(due_queue(entries, now=tomorrow, introduced_today=0)),
         statuses.count("learning"),
         statuses.count("mastered"),
@@ -112,6 +130,7 @@ def _materials(
         answers=tuple(
             PastAnswer(a.card_id, a.paper_id, a.question, a.text, a.verdict, a.overall)
             for a in answers
+            if a.can_explain
         ),
         definitions=tuple(
             SourcePage(o.paper_id, o.page, o.definition)
@@ -134,6 +153,8 @@ def _papers(prompt: ReviewPrompt) -> set[str]:
 def session(ctx: AppContext) -> ReviewSession:
     personal = snapshot(ctx)
     queue = _queue(ctx, _entries(personal))
+    pending = _pending(ctx, personal)
+    queue = tuple(dict.fromkeys((*pending, *queue)))
     chosen = queue[: DEFAULT_POLICY.session_limit]
     groups = concept_links.groups(ctx, chosen)
     answers = learning.answers_by_concept(ctx)
@@ -143,7 +164,9 @@ def session(ctx: AppContext) -> ReviewSession:
         if concept is None:
             continue
         state = personal.states[root]
-        materials = _materials(ctx, groups[root], personal, answers.get(root, ()))
+        recall = pending.get(root)
+        past = tuple(a for a in answers.get(root, ()) if recall is None or a.card_id != recall.id)
+        materials = _materials(ctx, groups[root], personal, past)
         prompt = choose_prompt(materials, state.reviews)
         items.append(
             ReviewItem(
@@ -156,6 +179,22 @@ def session(ctx: AppContext) -> ReviewSession:
                 state.due_at,
                 prompt,
                 corrections.titles(ctx, _papers(prompt)),
+                recall.review_key
+                if recall and recall.review_key
+                else review_recall.key_for(root, state),
+                review_recall.view(ctx, recall) if recall else None,
             )
         )
     return ReviewSession(tuple(items), len(queue), DEFAULT_POLICY.session_limit)
+
+
+def save_recall(
+    ctx: AppContext, concept_id: str, review_key: str, text: str
+) -> review_recall.RecallView:
+    with ctx.store.atomic():
+        item = next((i for i in session(ctx).items if i.concept_id == concept_id), None)
+        if item is None or item.review_key != review_key:
+            raise InvalidRequest("本次复习已变化，请重新打开复习会话")
+        return review_recall.save(
+            ctx, concept_id, review_key, name=item.name, prompt=item.prompt, text=text
+        )

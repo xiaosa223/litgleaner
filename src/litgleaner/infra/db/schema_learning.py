@@ -41,17 +41,28 @@ def _answer_card(metadata: MetaData) -> Table:
         metadata,
         Column("id", String, primary_key=True),
         Column("paper_id", String, ForeignKey("paper.id"), nullable=False),
-        Column("explanation_id", String, ForeignKey("explanation.id"), nullable=False),
+        Column("explanation_id", String, ForeignKey("explanation.id")),
         Column("question_index", Integer, nullable=False),
         Column("revision", Integer, nullable=False),
         Column("text", Text, nullable=False),
         Column("created_at", String, nullable=False),
+        Column("concept_id", String, ForeignKey("concept.id", name="fk_answer_card_concept")),
+        Column("review_key", String),
+        Column("review_question", Text),
+        CheckConstraint(
+            "(explanation_id IS NOT NULL AND concept_id IS NULL AND review_key IS NULL "
+            "AND review_question IS NULL) OR (explanation_id IS NULL AND concept_id IS NOT NULL "
+            "AND review_key IS NOT NULL AND review_question IS NOT NULL "
+            "AND json_valid(review_question))",
+            name="ck_answer_card_origin",
+        ),
         CheckConstraint("question_index BETWEEN 0 AND 2", name="ck_answer_card_question"),
         CheckConstraint("revision >= 1", name="ck_answer_card_revision"),
         CheckConstraint(
             "length(trim(text)) > 0 AND length(text) <= 2000", name="ck_answer_card_text"
         ),
         UniqueConstraint("explanation_id", "question_index", "revision"),
+        UniqueConstraint("concept_id", "review_key", "revision", name="uq_answer_card_review"),
         Index("ix_answer_card_paper", "paper_id", "created_at"),
     )
 

@@ -7,8 +7,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from litgleaner.application.export_format import label, literal, page_label
-from litgleaner.domain.concept_status import PERSONAL_STATUSES, concept_status
-from litgleaner.domain.guidance import AnswerCard, Evaluation, Guide
+from litgleaner.domain.concept_status import PERSONAL_STATUSES, READ_STATUSES, concept_status
+from litgleaner.domain.guidance import AnswerCard, Evaluation, Guide, GuideQuestion
 from litgleaner.domain.mastery import DEFAULT_POLICY, MasteryEvent, MasteryState, compute_mastery
 from litgleaner.ports.export import ExportSnapshot
 
@@ -48,18 +48,32 @@ def _paper_section(
         if not revisions:
             continue
         parts.append(f"### 引导问题（模型生成）：{label(question.text)}")
-        for card in revisions:
-            parts += [
-                f"**用户回答 · 第 {card.revision} 版**（{card.created_at}）",
-                literal(card.text),
-            ]
-            if evaluation := evaluations.get(card.id):
-                parts += _evaluation(evaluation, names)
+        parts += _revisions(revisions, evaluations, names)
     return "\n\n".join(parts)
 
 
+def _revisions(
+    cards: list[AnswerCard], evaluations: Mapping[str, Evaluation], names: Mapping[str, str]
+) -> list[str]:
+    parts: list[str] = []
+    for card in cards:
+        parts += [f"**用户回答 · 第 {card.revision} 版**（{card.created_at}）", literal(card.text)]
+        if evaluation := evaluations.get(card.id):
+            parts += _evaluation(evaluation, names)
+    return parts
+
+
+def _question(card: AnswerCard, guides: Mapping[str, Guide]) -> GuideQuestion | None:
+    guide = guides.get(card.explanation_id) if card.explanation_id else None
+    return card.review_question or (guide.questions[card.question_index] if guide else None)
+
+
 def _seen(snapshot: ExportSnapshot) -> frozenset[str]:
-    opened = {item.paper.id for item in snapshot.papers if item.reading is not None}
+    opened = {
+        item.paper.id
+        for item in snapshot.papers
+        if item.reading is not None and item.reading.status in READ_STATUSES
+    }
     return frozenset(
         concept.concept.id
         for concept in snapshot.concepts
@@ -74,15 +88,14 @@ def _answers(
     snapshot: ExportSnapshot, guides: Mapping[str, Guide], evaluations: Mapping[str, Evaluation]
 ) -> dict[str, list[Answered]]:
     """每个概念下各问题最新修订的回答。"""
-    latest: dict[tuple[str, int], AnswerCard] = {}
+    latest: dict[tuple[str | None, int, str | None, str | None], AnswerCard] = {}
     for card in snapshot.learning.cards:
-        latest[(card.explanation_id, card.question_index)] = card  # 已按修订号升序
+        latest[(card.explanation_id, card.question_index, card.concept_id, card.review_key)] = card
     grouped: dict[str, list[Answered]] = {}
     for card in latest.values():
-        guide = guides.get(card.explanation_id)
-        if guide is None:
+        question = _question(card, guides)
+        if question is None:
             continue
-        question = guide.questions[card.question_index]
         evaluation = evaluations.get(card.id)
         verdicts = {v.concept_id: v.verdict for v in evaluation.verdicts} if evaluation else {}
         for cid in question.concept_ids:
@@ -93,10 +106,10 @@ def _answers(
 def _answered_at(snapshot: ExportSnapshot, guides: Mapping[str, Guide]) -> dict[str, str]:
     result: dict[str, str] = {}
     for card in snapshot.learning.cards:
-        guide = guides.get(card.explanation_id)
-        if guide is None or card.question_index >= len(guide.questions):
+        question = _question(card, guides)
+        if question is None:
             continue
-        for cid in guide.questions[card.question_index].concept_ids:
+        for cid in question.concept_ids:
             result[cid] = min(result.get(cid, card.created_at), card.created_at)
     return result
 
@@ -158,6 +171,12 @@ def collect(snapshot: ExportSnapshot) -> LearningExport:
         cards = [c for c in snapshot.learning.cards if c.explanation_id == guide.id]
         if section := _paper_section(guide, cards, evaluations):
             papers.setdefault(guide.paper_id, []).append(section)
+    names = {item.concept.id: item.concept.name for item in snapshot.concepts}
+    for card in snapshot.learning.cards:
+        if card.review_question is not None:
+            content = [f"### 复习回忆：{label(card.review_question.text)}"]
+            content += _revisions([card], evaluations, names)
+            papers.setdefault(card.paper_id, []).append("\n\n".join(content))
     states = _states(snapshot, guides)
     return LearningExport(
         {pid: "\n\n".join(parts) for pid, parts in papers.items()},

@@ -68,6 +68,7 @@
 .rs-masked { margin: 0 0 14px; }
 .rs-card textarea { width: 100%; min-height: 96px; }
 .rs-ref { margin-top: 16px; }
+.rs-feedback { margin: 16px 0; }
 .rs-rate { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .rs-rating { flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; text-align: left; }
 .rs-rating span { font-size: 12px; color: var(--muted); font-weight: 400; }

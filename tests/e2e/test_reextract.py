@@ -9,7 +9,24 @@ from litgleaner.application.pipeline import ON_DEMAND_NAMES
 from litgleaner.application.stages.extract import ExtractStage
 from litgleaner.domain.errors import InvalidRequest, NotFound, PermanentError
 from litgleaner.domain.evidence import wrap_untrusted
+from litgleaner.domain.knowledge import ConceptOccurrence
 from tests.e2e.reextract_helpers import QUOTE, change, consume, queued, ready, respond
+
+
+def test_explicit_reextraction_fills_only_missing_concept_kind(harness, monkeypatch):
+    paper_id = ready(harness)
+    now = harness.ctx.now_iso()
+    concept = harness.ctx.store.knowledge.register("Transformer", None, now)
+    original = ConceptOccurrence(
+        concept.id, paper_id, "core", QUOTE, 0, None, True, "old-hash", "old-producer", now
+    )
+    harness.ctx.store.knowledge.add_occurrence(original)
+    respond(harness, monkeypatch)
+    queued(harness, (paper_id,))
+    assert consume(harness).done == 1
+    assert harness.ctx.store.knowledge.occurrences(concept.id) == (
+        replace(original, kind="method"),
+    )
 
 
 def test_preview_defaults_to_history_and_explicit_unextracted_and_unknown_are_blocked(harness):

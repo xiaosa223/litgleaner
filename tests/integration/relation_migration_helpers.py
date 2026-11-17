@@ -71,7 +71,7 @@ def assert_search_upgrade_triggers(before, current):
         assert name in current
         upgraded = current[name]
         if not name.startswith(_SEARCH_TRIGGERS):
-            assert upgraded == _thread_trigger(name, sql)
+            assert upgraded == _legacy_trigger(name, sql)
             continue
         assert upgraded.count(f"BEGIN SELECT {_NORMALIZE}(NULL);") == 1
         inserts = sql.count("INSERT INTO memory_fts")
@@ -84,7 +84,24 @@ def assert_search_upgrade_triggers(before, current):
         assert _restore_search_trigger(upgraded, inserts) == sql
 
 
-def _thread_trigger(name, sql):
+def _legacy_trigger(name, sql):
+    if name == "knowledge_immutable_concept_occurrence":
+        fields = (
+            "concept_id",
+            "paper_id",
+            "role",
+            "definition",
+            "page",
+            "bbox",
+            "verified",
+            "input_hash",
+            "producer_version",
+            "created_at",
+        )
+        same = " AND ".join(f"NEW.{field} IS OLD.{field}" for field in fields)
+        condition = f"WHEN NOT (OLD.kind IS NULL AND NEW.kind IS NOT NULL AND {same}) "
+        assert sql.count("BEGIN SELECT") == 1
+        return sql.replace("BEGIN SELECT", condition + "BEGIN SELECT", 1)
     if name == "qa_validate_identity":
         assert sql.count("role IS NOT new.role OR") == 1
         return sql.replace(

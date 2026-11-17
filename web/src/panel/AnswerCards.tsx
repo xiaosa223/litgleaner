@@ -14,8 +14,9 @@ type GuideState = ReturnType<typeof useGuide>;
 
 const LEVEL_NAME = { 2: "能解释", 3: "能应用" } as const;
 
-function Evaluation({ view, kind, names, paperId, onJump }: {
+export function AnswerEvaluation({ view, kind, names, paperId, onJump, canExplain = true }: {
   view: CardView; kind: GuideQuestion["kind"]; names: Record<string, string>; paperId: string; onJump: JumpQuote;
+  canExplain?: boolean;
 }) {
   const toast = useToast();
   const [flagged, setFlagged] = useState(false);
@@ -41,7 +42,7 @@ function Evaluation({ view, kind, names, paperId, onJump }: {
           <span className="vname">{names[verdict.concept_id] ?? ""}</span>
           {(() => {
             const level = provenLevel(kind, verdict.verdict, evaluation.overall);
-            return level >= 2 && <span className="levelup">记进知识库 · {LEVEL_NAME[level as 2 | 3]}</span>;
+            return canExplain && level >= 2 && <span className="levelup">记进知识库 · {LEVEL_NAME[level as 2 | 3]}</span>;
           })()}
           <div>{verdict.comment}</div>
           {verdict.citations.map((quote, n) => (
@@ -106,7 +107,7 @@ function Card({ question, view, state, names, paperId, onJump }: {
       )}
       {view.evaluation_state === "failed" && <div className="warnbox">评价没有成功，可以点“看评价”再试。</div>}
       {view.evaluation_state === "budget_exceeded" && <div className="warnbox">今天的模型预算用完了，回答已保存，明天再看评价。</div>}
-      {view.evaluation && !editing && <Evaluation view={view} kind={question.kind} names={names} paperId={paperId} onJump={onJump} />}
+      {view.evaluation && !editing && <AnswerEvaluation view={view} kind={question.kind} names={names} paperId={paperId} onJump={onJump} />}
     </div>
   );
 }

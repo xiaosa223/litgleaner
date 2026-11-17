@@ -1,4 +1,4 @@
-import { dueLabel, type MasteryState, type MergeView, type Rating, type RelatedView, type UserAnswer } from "./guidance.ts";
+import { dueLabel, type AnswerCard, type Evaluation, type JobState, type MasteryState, type MergeView, type Rating, type RelatedView, type UserAnswer } from "./guidance.ts";
 import type { Mastery } from "./types";
 
 export type ConceptStatus = "index" | "pending" | "learning" | "mastered" | "dismissed";
@@ -53,6 +53,12 @@ export interface ReviewPrompt {
 export interface ReviewItem extends Named {
   concept_id: string; status: ConceptStatus; level: Mastery; reviews: number; due_at: string | null;
   prompt: ReviewPrompt; paper_titles: Record<string, string>;
+  review_key: string; recall: RecallView | null;
+}
+export interface RecallView {
+  card: AnswerCard & { paper_id: string; concept_id: string; review_key: string; review_question: { form: ReviewPrompt["form"]; kind: "understand" | "compare" | "transfer" } };
+  evaluation: Evaluation | null; evaluation_state: JobState;
+  evaluate_configured: boolean; evaluate_estimated_usd: number | null;
 }
 export interface ReviewSession { items: ReviewItem[]; due: number; limit: number }
 
