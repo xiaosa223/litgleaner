@@ -77,6 +77,7 @@ def test_every_template_entry_builds(config: Path):
         "semantic_scholar",
         "core",
         "crossref_tdm",
+        "instsci",
     ]
 
 

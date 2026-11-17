@@ -43,6 +43,15 @@ sources:
     adapter: europe_pmc
     enabled: false
 
+  academic_rss:
+    adapter: rss
+    enabled: false
+    options:
+      feeds:
+        - url: https://example.org/replace-with-your-feed
+          venue: 示例期刊
+          issns: [1234-5678]
+
   # ---- 你自己的文献库：新加入 Zotero 的条目自动进入流程 ----
   zotero:
     adapter: zotero

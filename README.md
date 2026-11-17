@@ -6,7 +6,7 @@
 
 每天从多个信号源发现文献，按研究主题筛选和评分，把值得读的归档并推送。设计依据见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
-> 当前阶段：流程、存储、解析器，以及 9 个信号源和 8 个全文来源已经是真实实现；大模型已支持 Anthropic Messages、OpenAI Chat Completions / Responses、Gemini 四种协议（默认关闭，配置见 `config/llm.yaml`）。推送已支持飞书卡片，卡片上可以一键加入本机 Zotero（默认关闭，见 [docs/CHANNELS.md](docs/CHANNELS.md)），这部分只做过离线测试。`config/` 默认是演示配置，真实来源都已列出但默认关闭，启用方法见 [docs/SOURCES.md](docs/SOURCES.md)。
+> 当前阶段：流程、存储、解析器，以及 10 个信号源和 9 个全文来源已经是真实实现；大模型已支持 Anthropic Messages、OpenAI Chat Completions / Responses、Gemini 四种协议（默认关闭，配置见 `config/llm.yaml`）。推送已支持飞书卡片，卡片上可以一键加入本机 Zotero（默认关闭，见 [docs/CHANNELS.md](docs/CHANNELS.md)），这部分只做过离线测试。`config/` 默认是演示配置，真实来源都已列出但默认关闭，启用方法见 [docs/SOURCES.md](docs/SOURCES.md)。
 
 ## 快速开始
 

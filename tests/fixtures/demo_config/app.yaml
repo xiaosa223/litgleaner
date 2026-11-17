@@ -48,6 +48,13 @@ fulltext:
   - { adapter: semantic_scholar, enabled: false, optional_env: [SEMANTIC_SCHOLAR_API_KEY] }
   - { adapter: core, enabled: false, credentials_env: [CORE_API_KEY] }
   - { adapter: crossref_tdm, enabled: false }       # 出版商登记的文本挖掘链接，订阅文章需机构网络
+  - adapter: instsci
+    enabled: false
+    options:
+      command: instsci
+      institution: ""
+      runs_dir: data/instsci/runs
+      timeout_seconds: 900
 parser:
   adapter: fake_parser
 # 接入真实解析时换成下面的配置（token 由 .env.example 从钥匙串注入）：

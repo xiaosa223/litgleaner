@@ -240,8 +240,8 @@ class Source(Protocol):
 
 | 能力 | 典型适配器 |
 |---|---|
-| `JournalWatch` | Crossref |
-| `KeywordSearch`：`terms` 任一命中；`required` 是若干组词，组内任一、组间全部（锚点词，第 7.1 节）。翻译成各家检索语法集中在 `adapters/common/query.py`，不支持布尔检索的来源逐词查询后在本地按同一规则过滤 | arXiv、OpenAlex、PubMed、Europe PMC、CORE |
+| `JournalWatch` | Crossref、配置了 ISSN 的 RSS/Atom feed |
+| `KeywordSearch`：`terms` 任一命中；`required` 是若干组词，组内任一、组间全部（锚点词，第 7.1 节）。翻译成各家检索语法集中在 `adapters/common/query.py`，不支持布尔检索的来源逐词查询后在本地按同一规则过滤 | arXiv、OpenAlex、PubMed、Europe PMC、CORE、RSS/Atom |
 | `CitationWatch`（谁引用了它）、`ReferenceList`（它引用了谁）、`AuthorWatch` | Semantic Scholar、OpenAlex |
 | `InboxDrain` | Zotero 新加入的条目、邮件提醒 |
 | `IdentifierLookup`（按 DOI 或 arXiv 编号查一篇） | Crossref、arXiv；用户添加论文时使用（第 12.8 节），一次性查询，不用游标 |
@@ -258,6 +258,14 @@ sources:
     adapter: crossref
     enabled: true
     options: { rate_limit_per_sec: 1 }
+  academic_rss:
+    adapter: rss
+    enabled: true
+    options:
+      feeds:
+        - url: https://example.org/your-alert-feed
+          venue: Example Journal
+          issns: [1234-5678]
   core:
     adapter: core
     enabled: false
@@ -270,13 +278,14 @@ sources:
 
 ### 6.3 规则
 
-- **加来源**：写一个适配器，在 `bootstrap.py` 的注册表里加一行，加配置，录制响应到 `tests/fixtures/<来源>/`，通过 `tests/contracts/` 的统一测试。
+- **加来源**：写一个适配器，在 `bootstrap.py` 的注册表里加一行，加配置，录制响应到 `tests/fixtures/<来源>/`，通过 `tests/contracts/` 的统一测试。对已经提供 RSS/Atom 的期刊提醒、数据库检索提醒或高校知识库，用 `adapter: rss` 配置多个 feed 即可；这不授予数据库 API 或订阅全文权限。
 - **减来源**：`enabled: false`。历史 `sighting` 保留，审计时仍能看到它的贡献。
 - **原始响应先落盘，再解析**。解析逻辑修好后用 `litgleaner replay <来源> --since` 从落盘数据重放，不必重新抓取。
 - 限速、错误分类、密钥脱敏和原始留档由共享 HTTP 客户端（`adapters/common/http.py`）负责，适配器不各写一套；重试和退避由任务调度负责。
 - 游标统一是 ISO 日期，每次与上次窗口重叠几天以接住晚入库的记录（`adapters/common/window.py`）。Zotero 例外：本地模式用加入时间，Web 模式用库版本号。
 - 联系邮箱从 `LITGLEANER_CONTACT_EMAIL` 读取，所有来源共用；可选 key 在配置里用 `optional_env` 声明，缺失时 `doctor` 只警告。
 - 同一个 API 的元数据发现和全文获取是两个独立适配器，分别实现 `Source` 和 `FullTextProvider`。
+- `instsci` 是可选本机全文提供器，通过 CLI 将单篇 DOI 交给 InstSci 的可见浏览器流程；认证会话由 InstSci 自己管理，调研系统不接触 Cookie 或密码。由于同一浏览器会话不能并发操作，该提供器在进程内串行执行，并保守将结果标记为 `subscribed`。
 - 各来源的能力和已知限制见 [SOURCES.md](SOURCES.md)。
 
 原始输入留档与离线重放的执行合同：

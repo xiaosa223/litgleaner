@@ -10,7 +10,8 @@ from pydantic import ValidationError
 from tests.e2e.conftest import _write_config
 
 from litgleaner.application.context import RuntimeSettings
-from litgleaner.bootstrap import _survey_sources_version, build_context
+from litgleaner.bootstrap import build_context
+from litgleaner.bootstrap_args import _survey_sources_version
 from litgleaner.domain.chunker import ChunkerConfig
 from litgleaner.domain.survey import SurveySettings
 from litgleaner.infra.config import AppSettings, load_config

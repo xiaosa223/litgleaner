@@ -31,6 +31,16 @@ sources:
   europe_pmc:          # 关键词、期刊、作者。含 PubMed 和 bioRxiv、medRxiv 等预印本
     adapter: europe_pmc
 
+  # 替换为 SCI/IEEE/EI 检索提醒、期刊或高校知识库提供的 RSS/Atom 地址后启用。
+  academic_rss:
+    adapter: rss
+    enabled: false
+    options:
+      feeds:
+        - url: https://example.org/replace-with-your-feed
+          venue: 示例期刊
+          issns: [1234-5678]
+
   # ---- 你自己的文献库：新加入 Zotero 的条目自动进入流程 ----
   zotero:
     adapter: zotero

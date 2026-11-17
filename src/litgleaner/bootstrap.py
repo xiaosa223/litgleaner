@@ -24,6 +24,7 @@ from litgleaner.adapters.fulltext.arxiv import ArxivFullText
 from litgleaner.adapters.fulltext.core import CoreFullText
 from litgleaner.adapters.fulltext.crossref_tdm import CrossrefTdmFullText
 from litgleaner.adapters.fulltext.europe_pmc import EuropePmcFullText
+from litgleaner.adapters.fulltext.instsci import InstSciFullText
 from litgleaner.adapters.fulltext.openalex import OpenAlexFullText
 from litgleaner.adapters.fulltext.semantic_scholar import SemanticScholarFullText
 from litgleaner.adapters.fulltext.unpaywall import UnpaywallFullText
@@ -42,16 +43,15 @@ from litgleaner.adapters.sources.europe_pmc import EuropePmcSource
 from litgleaner.adapters.sources.openalex import OpenAlexSource
 from litgleaner.adapters.sources.openreview import OpenReviewSource
 from litgleaner.adapters.sources.pubmed import PubMedSource
+from litgleaner.adapters.sources.rss import RssSource
 from litgleaner.adapters.sources.semantic_scholar import SemanticScholarSource
 from litgleaner.adapters.zotero.fulltext import ZoteroFullText
 from litgleaner.adapters.zotero.local_api import default_key_file, read_local_key, save_local_key
 from litgleaner.adapters.zotero.source import ZoteroSource
 from litgleaner.adapters.zotero.writer_local import ZoteroLocalLibrary
-from litgleaner.application.context import AppContext, ChannelBinding, RuntimeSettings
+from litgleaner.application.context import AppContext, ChannelBinding
 from litgleaner.application.llm_gateway import LLMGateway, Prompt, TaskRoute
 from litgleaner.bootstrap_args import BuildArgs, _llm_key
-from litgleaner.domain.chunker import ChunkerConfig
-from litgleaner.domain.embedding import EmbeddingSettings
 from litgleaner.domain.errors import ConfigError
 from litgleaner.domain.hashing import stable_hash
 from litgleaner.infra.config import AdapterConfig, EmbeddingConfig, LoadedConfig
@@ -97,6 +97,7 @@ SOURCES: Mapping[str, Callable[[BuildArgs], Source]] = {
     "core": lambda a: CoreSource(
         a.name, a.options, contact_email=a.contact, api_key=a.secret(CORE_KEY)
     ),
+    "rss": lambda a: RssSource(a.name, a.options, contact_email=a.contact),
     "zotero": lambda a: ZoteroSource(
         a.name, a.options, contact_email=a.contact, api_key=a.optional_secret(ZOTERO_KEY)
     ),
@@ -104,6 +105,7 @@ SOURCES: Mapping[str, Callable[[BuildArgs], Source]] = {
 FULLTEXT: Mapping[str, Callable[[BuildArgs], FullTextProvider]] = {
     "fake_fulltext": lambda _: FakeFullText(),
     "crossref_tdm": lambda a: CrossrefTdmFullText(a.options, contact_email=a.contact),
+    "instsci": lambda a: InstSciFullText(a.options_with_paths("runs_dir")),
     "arxiv": lambda a: ArxivFullText(a.options, contact_email=a.contact),
     "europe_pmc": lambda a: EuropePmcFullText(a.options, contact_email=a.contact),
     "unpaywall": lambda a: UnpaywallFullText(a.options, contact_email=a.contact),
@@ -338,36 +340,6 @@ def build_feishu_listener(
     return listener, FeishuMessenger(app_id, app_secret).update
 
 
-def _survey_sources_version(config: LoadedConfig) -> str:
-    sources = {name: item.model_dump(mode="json") for name, item in config.sources.items()}
-    fulltext = [item.model_dump(mode="json") for item in config.app.fulltext]
-    return stable_hash((sources, fulltext, config.app.parser.model_dump(mode="json")))
-
-
-def _runtime_settings(config: LoadedConfig) -> RuntimeSettings:
-    chunker = config.app.chunker
-    return RuntimeSettings(
-        max_attempts=config.app.jobs.max_attempts,
-        backoff_seconds=config.app.jobs.backoff_seconds,
-        max_defer_hours=config.app.jobs.max_defer_hours,
-        job_concurrency=config.app.jobs.concurrency,
-        assess_token_budget=config.app.assess.token_budget,
-        chunker=ChunkerConfig(chunker.target_tokens, chunker.max_tokens, chunker.overlap_sentences),
-        timezone=config.timezone,
-        ui_language=config.app.language.ui,
-        reading_language=config.app.language.reading,
-        survey=config.app.survey,
-        survey_sources_version=_survey_sources_version(config),
-        map=config.app.map,
-        outline=config.app.outline,
-        embedding=EmbeddingSettings.model_validate(
-            config.memory.embedding.model_dump(include={"max_input_chars", "batch_size"})
-        ),
-        memory_policy=config.memory.candidates,
-        relate=config.memory.relate,
-    )
-
-
 def build_context(config: LoadedConfig, clock: Callable[[], datetime] | None = None) -> AppContext:
     now = clock or (lambda: datetime.now(UTC))
     store = SqlStore(config.database_url)
@@ -395,7 +367,7 @@ def build_context(config: LoadedConfig, clock: Callable[[], datetime] | None = N
         blobs=blobs,
         archive=LocalBlobStore(config.path(config.app.archive_dir)),
         clock=now,
-        settings=_runtime_settings(config),
+        settings=bootstrap_args.runtime_settings(config),
         topics=config.topics,
         glossaries=config.glossaries,
         journal_sets=config.journal_sets,

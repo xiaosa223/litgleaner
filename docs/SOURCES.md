@@ -21,11 +21,29 @@ uv run python scripts/probe_sources.py           # 真实网络联调，不写�
 | `openreview` | 机器学习会议投稿 | | ✓ | | | | — |
 | `pubmed` | 生物医学 | ✓ | ✓ | | ✓ | | `NCBI_API_KEY`（可选） |
 | `europe_pmc` | PubMed 加 bioRxiv、medRxiv 等预印本 | ✓ | ✓ | | ✓ | | — |
+| `rss` | 用户提供的 RSS/Atom 订阅：期刊提醒、数据库检索提醒、高校机构知识库 | ✓ | ✓ | | | | — |
 | `zotero` | 你自己的 Zotero 文献库 | | | | | ✓ | `ZOTERO_API_KEY`（仅 web 模式） |
 
 各列对应主题文件里的配置：期刊 = `journal_sets`，关键词 = `query`，引文 = `seeds.dois`，作者 = `seeds.authors`。收件箱每次运行都会查。
 
 OpenAlex 和 Semantic Scholar 另外支持 `ReferenceList`：查论文引用的参考文献，按单次条目上限取历史结果，不使用日常日期窗口或游标；原条目、引用句和来源标记保存为引文事实。显式刷新与本地归档登记接口见 [CITATIONS.md](CITATIONS.md)。它尚未并入课题调研流程。
+
+### RSS/Atom 订阅
+
+在 `config/sources.yaml` 中增加 `adapter: rss` 来源，给每个 feed 配置 `url`，可选填 `venue` 和 `issns`。例如：
+
+```yaml
+ieee_alerts:
+  adapter: rss
+  enabled: true
+  options:
+    feeds:
+      - url: https://example.org/your-ieee-alert-feed
+        venue: IEEE Transactions on Example Systems
+        issns: [1234-5678]
+```
+
+一个 RSS 来源可挂多个 feed；关键词提醒由 feed 服务端先检索，适配器再按主题词、排除词和日期窗口过滤。`JournalWatch` 只读取 ISSN 与查询有交集的 feed。XML 条目需提供标题与可解析发布日期；摘要、作者、DOI、arXiv 编号和文章链接按可用字段采集。适用于 SCI/SCIE、IEEE Xplore、Engineering Village/EI 或高校机构知识库提供的 RSS/Atom 提醒地址。RSS 通常提供书目和摘要，不代表数据库 API 或订阅全文权限；机构全文仍由 `crossref_tdm` 在校园网/学校 VPN 的有效授权下尝试获取，拒绝访问时不会绕过。
 
 ### 通用选项
 
@@ -55,12 +73,25 @@ OpenAlex 和 Semantic Scholar 另外支持 `ReferenceList`：查论文引用的�
 | `semantic_scholar` | `openAccessPdf` | `open` | `SEMANTIC_SCHOLAR_API_KEY`（可选） |
 | `core` | CORE 收录的全文 | `open` | `CORE_API_KEY`（必需） |
 | `crossref_tdm` | 出版商在 Crossref 登记的文本挖掘链接 | 知识共享许可为 `open`，否则 `subscribed` | — |
+| `instsci` | InstSci 可见浏览器会话获取的论文 | `subscribed`（保守标记） | 本机安装 InstSci CLI |
 
 `subscribed` 和 `user_supplied` 的文件不会出现在公开渠道。
 
-**机构订阅**：`crossref_tdm` 不带任何出版商凭据。只有在校园网或学校 VPN 里运行时，出版商才会对订阅文章放行；被拒时返回“没有全文”，不会绕过访问控制。
+**机构订阅**：`crossref_tdm` 不带任何出版商凭据。只有在校园网或学校 VPN 里运行时，出版商才会对订阅文章放行；被拒时返回“没有全文”，不会绕过访问控制。`instsci` 则委托给用户安装的 [InstSci](https://github.com/Rimagination/instsci)：用户在它打开的可见浏览器中按学校/出版商流程完成登录，工具再获取论文 PDF。InstSci 自己管理浏览器会话；论文工厂只传单篇 DOI、不读取或复制 Cookie/密码。它需要在有桌面会话的本机运行，不能指望无头服务器上的 `serve` 自动弹出可交互浏览器。
 
-**下载安全**：PDF 链接来自第三方数据，下载器的限制如下。
+使用步骤：
+
+1. 按 [InstSci 官方安装说明](https://github.com/Rimagination/instsci)在运行论文工厂的 Mac 上安装并完成它要求的浏览器初始化；运行 `instsci --help` 确认 CLI 可用。
+2. 在 `config/app.yaml` 的 `fulltext` 中将 `adapter: instsci` 设为 `enabled: true`，填写 `options.institution` 为本人所属订阅机构。机构为空时任务等待配置，不会猜测学校或在后台等待终端输入。
+3. 启动本机论文工厂服务并调研一篇有订阅权限的论文；在 InstSci 可见浏览器中完成学校认证。下载成功后，PDF 进入现有解析、提取和评估流程。
+
+InstSci CLI 返回的 PDF 暂按 `subscribed` 保存，因为 CLI 的批处理产物不提供可核验的许可证分类；这会避免任何来源不明的文件进入公开渠道。将该来源放在 OA 提供器和 Crossref TDM 之后，减少不必要的浏览器打开。超时会交由任务调度重试；没有 DOI 的论文跳过此来源。
+
+CLI 契约核对版本：上游 `7a233a4df767c7fe64f03491ef1b6abe84d08c34`（MIT），源码仅供核对，未复制进本项目。安装时可固定该版本：`uv tool install git+https://github.com/Rimagination/instsci.git@7a233a4df767c7fe64f03491ef1b6abe84d08c34`。当前提供器是对上游 CLI 的集成，未内置其浏览器依赖；`command` 可配置为独立环境中可执行文件的绝对路径。
+
+采纳合同：仅接收 `complete/manifest.json` 中 DOI 精确匹配、`status=success`、`verified_match=true` 且位于本次 `complete/pdfs/` 下的文件，再检查 PDF 文件头和字节上限。错误 DOI、未核验文件和附件不进入解析。登录未完成的退出码 2 进入等待；其他异常退出和超时可重试。回执留在 `runs_dir`（默认 `data/instsci/runs`，不入 Git），超时不删除仍被长驻 broker 使用的目录。该目录可能含私有论文和诊断，保留在本机。
+
+**HTTP 下载安全**：下列规则适用于内置 HTTP PDF 下载器；InstSci 浏览器网络由上游管理，采用上述清单与文件验收规则。
 - 只访问 http(s)，每一跳重定向都检查目标不是内网或本机。
 - 单个文件不超过 80 MB，单个链接总耗时不超过 180 秒。
 - 内容以 `%PDF-` 开头才接受。
