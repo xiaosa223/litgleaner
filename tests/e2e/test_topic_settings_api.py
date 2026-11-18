@@ -206,3 +206,16 @@ def test_backfill_skips_papers_held_by_a_survey_and_says_so(ui, monkeypatch):
     queued = ui.client.post(f"{BASE}/backfill", json={"plan": plan["plan"]})
     assert queued.json() == {"queued": 1}
     assert ctx.store.jobs.get(f"triage:{held_id}:{TOPIC}:{ctx.topics[TOPIC].topic_hash}") is None
+
+
+def test_refreshing_topic_after_hand_edit_reloads_disk_and_allows_saving(ui):
+    ui.harness.edit_yaml(f"topics/{TOPIC}.yaml", lambda d: d.update(content="手改后的研究内容"))
+    conflict = ui.client.put(f"{BASE}/profile", json=PROFILE)
+    assert conflict.status_code == 422 and conflict.json()["detail"] == "topic_changed_on_disk"
+
+    refreshed = ui.client.get(BASE).json()
+    assert refreshed["content"] == "手改后的研究内容"
+
+    saved = ui.client.put(f"{BASE}/profile", json={**PROFILE, "content": "手改后再继续完善"})
+    assert saved.status_code == 200
+    assert saved.json()["topic"]["content"] == "手改后再继续完善"

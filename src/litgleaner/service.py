@@ -23,14 +23,23 @@ from litgleaner.adapters.feishu.listener import FeishuListener
 from litgleaner.adapters.secrets import SystemSecretStore
 from litgleaner.application.context import AppContext
 from litgleaner.application.inbound import apply_click
-from litgleaner.application.pipeline import RunReport, has_on_demand_work, run_pipeline
+from litgleaner.application.pipeline import (
+    RunReport,
+    has_batch_on_demand_work,
+    has_due_inbox_facts,
+    has_interactive_work,
+    prepare_inbox_papers,
+    run_batch_on_demand,
+    run_interactive,
+    run_pipeline,
+)
 from litgleaner.bootstrap import build_feishu_listener
-from litgleaner.cli_shared import try_run_lock
 from litgleaner.domain.errors import (
     ConfigError,
 )
 from litgleaner.infra.config import LoadedConfig
 from litgleaner.infra.db.backup import ensure_daily_snapshot
+from litgleaner.infra.run_lock import try_interactive_lock, try_run_lock
 from litgleaner.ports.inbound import CardClick
 from litgleaner.ports.secrets import SecretStore
 from litgleaner.server.app import create_app
@@ -42,6 +51,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_STATIC_DIR = Path(__file__).parent / "server" / "static"
 DEFAULT_INTERVAL_SECONDS = 300
 ON_DEMAND_TICK_SECONDS = 3  # 用户的操作（整篇翻译、添加论文）不等下一轮定时运行
+INTERACTIVE_TICK_SECONDS = 0.5
 _JOIN_TIMEOUT_SECONDS = 10
 
 
@@ -147,6 +157,7 @@ class Service:
         server = self._server
         self._spawn("litgleaner-http", lambda: server.run(sockets=[sock]))
         self._spawn("litgleaner-scheduler", self._schedule)
+        self._spawn("litgleaner-interactive", self._serve_interactive)
         self._wait_until_listening()
         self._spawn("litgleaner-channel", self._listen)
 
@@ -207,10 +218,26 @@ class Service:
             self._backup_if_due()
             try:
                 self._drain_clicks()
+                self._models.reload_topics()
                 run_due(self._config, self._models.snapshot())
             except Exception:  # 调度线程不能因为一次失败退出，详情写进日志
                 logger.exception("定时运行出错")
             self._serve_on_demand(self._interval)
+
+    def _serve_interactive(self) -> None:
+        while not self._stop.is_set():
+            wait = min(INTERACTIVE_TICK_SECONDS, ON_DEMAND_TICK_SECONDS)
+            if self._stop.wait(wait):
+                return
+            try:
+                ctx = self._models.snapshot()
+                if not has_interactive_work(ctx):
+                    continue
+                with try_interactive_lock(self._config) as acquired:
+                    if acquired:
+                        run_interactive(ctx)
+            except Exception:
+                logger.exception("处理交互任务时出错")
 
     def _backup_if_due(self) -> None:
         """每天首轮可用调度补一次快照，失败不阻断其他工作，也不提前记为完成。"""
@@ -239,23 +266,28 @@ class Service:
             logger.exception("每日备份失败，将在后续调度重试")
 
     def _serve_on_demand(self, seconds: float) -> None:
-        """两次定时运行之间，每隔几秒检查用户的操作：有按需任务或新添加的论文时立即跑一轮流程。
-
-        流程里按需阶段排在最前；发现阶段按天幂等，提前跑不会重复抓取或重复收费。
-        """
         ticks = max(1, int(seconds // ON_DEMAND_TICK_SECONDS))
         for _ in range(ticks):
             if self._stop.wait(min(seconds, ON_DEMAND_TICK_SECONDS)):
                 return
             try:
                 self._drain_clicks()
-                ctx = self._models.snapshot()
-                latest = ctx.store.inbox.ready_revision()
-                wanted = has_on_demand_work(ctx) or latest != self._seen_inbox
-                if wanted and run_due(self._config, ctx) is not None:
-                    self._seen_inbox = latest
+                self._run_batch_if_due()
             except Exception:
                 logger.exception("处理用户操作时出错")
+
+    def _run_batch_if_due(self) -> None:
+        ctx = self._models.snapshot()
+        latest = ctx.store.inbox.ready_revision()
+        inbox_changed = latest != self._seen_inbox
+        if not (inbox_changed or has_batch_on_demand_work(ctx) or has_due_inbox_facts(ctx)):
+            return
+        with try_run_lock(self._config) as acquired:
+            if not acquired:
+                return
+            run_batch_on_demand(ctx)
+            prepare_inbox_papers(ctx, include_extract=inbox_changed)
+        self._seen_inbox = latest
 
     def stop(self) -> None:
         self._stop.set()

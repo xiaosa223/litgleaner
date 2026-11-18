@@ -8,6 +8,10 @@ from litgleaner.application.context import AppContext
 from litgleaner.application.guide import GuideStage
 from litgleaner.application.job_runner import StageReport, run_stage
 from litgleaner.application.memory_admission import MemoryAdmissionStage
+from litgleaner.application.memory_admission_facts import (
+    has_due_inbox_facts,
+    prepare_inbox_papers,
+)
 from litgleaner.application.qa import AskStage
 from litgleaner.application.stages.archive import ArchiveStage
 from litgleaner.application.stages.assess import AssessStage
@@ -31,13 +35,21 @@ from litgleaner.application.translation_plan import TranslatePaperStage
 from litgleaner.domain.errors import ConfigError
 
 __all__ = [
+    "BATCH_ON_DEMAND",
+    "INTERACTIVE_ON_DEMAND",
     "ON_DEMAND",
     "ON_DEMAND_NAMES",
     "STAGES",
     "STAGE_NAMES",
     "RunReport",
     "StageReport",
+    "has_batch_on_demand_work",
+    "has_due_inbox_facts",
+    "has_interactive_work",
     "has_on_demand_work",
+    "prepare_inbox_papers",
+    "run_batch_on_demand",
+    "run_interactive",
     "run_on_demand",
     "run_pipeline",
     "run_stage",
@@ -58,20 +70,22 @@ STAGES: tuple[Stage, ...] = (
     LibrarySaveStage(),
 )
 STAGE_NAMES: tuple[str, ...] = tuple(stage.name for stage in STAGES)
-# 按需阶段（第 15.1 节）：用户在领读器里确认后才有任务，没有 plan；排在后台阶段之前执行
-ON_DEMAND: tuple[Stage, ...] = (
+INTERACTIVE_ON_DEMAND: tuple[Stage, ...] = (
     AskStage(),
     GuideStage(),
     EvaluateStage(),
-    TranslatePaperStage(),
-    SurveyStage(),
-    TopicMapStage(),
     TopicDraftStage(),
+    TopicMapStage(),
     OutlineStage(),
+)
+BATCH_ON_DEMAND: tuple[Stage, ...] = (
     MemoryAdmissionStage(),
     RelateStage(),
     ReextractStage(),
+    TranslatePaperStage(),
+    SurveyStage(),
 )
+ON_DEMAND: tuple[Stage, ...] = (*INTERACTIVE_ON_DEMAND, *BATCH_ON_DEMAND)
 ON_DEMAND_NAMES: tuple[str, ...] = tuple(stage.name for stage in ON_DEMAND)
 
 
@@ -135,14 +149,35 @@ def run_pipeline(ctx: AppContext, only: str | None = None) -> RunReport:
         return run_stages(ctx, (only,))
     if not survey_running(ctx):
         return run_stages(ctx, names)
+    prepare_inbox_papers(ctx)
     report = run_stages(ctx, tuple(name for name in names if name not in _YIELD_TO_SURVEY))
     note = "课题调研进行中，日常的初筛到评分暂缓，调研结束后自动继续"
     return RunReport(report.stages, (*report.warnings, note))
 
 
-def has_on_demand_work(ctx: AppContext) -> bool:
+def _has_due(ctx: AppContext, stages: Sequence[Stage]) -> bool:
     now = ctx.now_iso()
-    return any(ctx.store.jobs.due(name, now) for name in ON_DEMAND_NAMES)
+    return any(ctx.store.jobs.due(stage.name, now) for stage in stages)
+
+
+def has_interactive_work(ctx: AppContext) -> bool:
+    return _has_due(ctx, INTERACTIVE_ON_DEMAND)
+
+
+def has_batch_on_demand_work(ctx: AppContext) -> bool:
+    return _has_due(ctx, BATCH_ON_DEMAND)
+
+
+def has_on_demand_work(ctx: AppContext) -> bool:
+    return _has_due(ctx, ON_DEMAND)
+
+
+def run_interactive(ctx: AppContext) -> RunReport:
+    return RunReport(tuple(run_stage(ctx, stage) for stage in INTERACTIVE_ON_DEMAND))
+
+
+def run_batch_on_demand(ctx: AppContext) -> RunReport:
+    return RunReport(tuple(run_stage(ctx, stage) for stage in BATCH_ON_DEMAND))
 
 
 def run_on_demand(ctx: AppContext) -> RunReport:

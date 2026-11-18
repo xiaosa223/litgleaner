@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from litgleaner.application import inbox
+from litgleaner.application import inbox, topic_draft
 from litgleaner.cli_shared import try_run_lock
 from litgleaner.infra.config import load_config
 from litgleaner.service import Service, open_in_browser, run_due
@@ -92,3 +92,37 @@ def test_added_paper_is_processed_without_waiting_for_the_schedule(
             pytest.fail("添加的论文没有在 10 秒内处理")
     finally:
         running.stop()
+
+
+def test_interactive_work_completes_while_background_run_lock_is_held(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("litgleaner.service.ON_DEMAND_TICK_SECONDS", 0.05)
+    monkeypatch.setattr("litgleaner.service.INTERACTIVE_TICK_SECONDS", 0.05)
+    harness.edit_yaml(
+        "llm.yaml",
+        lambda data: data["tasks"].update(
+            draft={"provider": "main", "model": "strong", "prompt": "draft"}
+        ),
+    )
+    harness.rebuild()
+    config = load_config(harness.root / "config")
+    with try_run_lock(config) as acquired:
+        assert acquired
+        running = Service(config, harness.ctx, static_dir=None, interval_seconds=3600)
+        running.start()
+        try:
+            harness.write_papers([paper("Undiscovered Background Paper", 5)])
+            plan = topic_draft.preview(harness.ctx, "alpha-topic")
+            queued = topic_draft.queue(harness.ctx, "alpha-topic", plan.plan_hash)
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                current = topic_draft.status(harness.ctx, "alpha-topic", queued.job_key)
+                if current.status == "done":
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail("交互任务被后台运行锁阻塞")
+            assert harness.ctx.store.stats()["paper"] == 0
+        finally:
+            running.stop()

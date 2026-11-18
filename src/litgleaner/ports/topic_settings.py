@@ -66,3 +66,7 @@ class TopicSettings(Protocol):
     def set_tracking(self, topic_id: str, *, active: bool) -> None:
         """启用或暂停；没有检索词时不能启用。与修改定义互斥。"""
         ...
+
+    def reload_topics(self) -> None:
+        """重读磁盘上的主题和术语表文件，让外部编辑生效。"""
+        ...

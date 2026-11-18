@@ -72,6 +72,41 @@ def _extract(ctx: AppContext, paper_id: str) -> bool:
     return completed and ctx.store.papers.get_extraction(paper_id) is not None
 
 
-def prepare_facts(ctx: AppContext, paper_id: str) -> bool:
+def prepare_facts(ctx: AppContext, paper_id: str, *, include_extract: bool = True) -> bool:
     """有可核验提取则继续；前置终止或无全文时明确返回缺证据。"""
-    return _acquire(ctx, paper_id) and _parse(ctx, paper_id) and _extract(ctx, paper_id)
+    ready = _acquire(ctx, paper_id) and _parse(ctx, paper_id)
+    return (ready and _extract(ctx, paper_id)) if include_extract else ready
+
+
+def _inbox_paper_ids(ctx: AppContext) -> tuple[str, ...]:
+    held = ctx.store.surveys.held_paper_ids()
+    seen: dict[str, None] = {}
+    for item in ctx.store.inbox.recent(50):
+        if item.status == "done" and item.paper_id and item.paper_id not in held:
+            seen.setdefault(item.paper_id, None)
+    return tuple(seen)
+
+
+def has_due_inbox_facts(ctx: AppContext) -> bool:
+    now = ctx.now_iso()
+    due_acquire = {job.key for job in ctx.store.jobs.due("acquire", now)}
+    due_parse = {job.key for job in ctx.store.jobs.due("parse", now)}
+    for paper_id in _inbox_paper_ids(ctx):
+        state = ctx.store.papers.get_fulltext(paper_id)
+        if state is None:
+            key = f"acquire:{paper_id}"
+            if ctx.store.jobs.get(key) is None or key in due_acquire:
+                return True
+        elif state.status == "available" and state.pdf_sha256 and not state.doc_key:
+            key = f"parse:{paper_id}:{state.pdf_sha256}:{ctx.parser.parser_id}"
+            if ctx.store.jobs.get(key) is None or key in due_parse:
+                return True
+    return False
+
+
+def prepare_inbox_papers(ctx: AppContext, *, include_extract: bool = True) -> None:
+    for paper_id in _inbox_paper_ids(ctx):
+        try:
+            prepare_facts(ctx, paper_id, include_extract=include_extract)
+        except WaitingForWork:
+            continue

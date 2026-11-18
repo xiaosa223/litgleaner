@@ -105,9 +105,9 @@ containers = ["litgleaner"]
 layers = [
   "cli",
   "cli_library",
+  "cli_shared",
   "service : service_models",
   "server",
-  "cli_shared",
   "bootstrap : bootstrap_args",
   "adapters | infra",
   "application",

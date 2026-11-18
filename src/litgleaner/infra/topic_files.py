@@ -6,6 +6,7 @@
 import logging
 import os
 import tempfile
+from collections.abc import Collection
 from pathlib import Path
 
 import yaml
@@ -69,6 +70,13 @@ def _read_topic(path: Path) -> Topic | None:
         return None
 
 
+def _read_glossary(path: Path) -> Glossary | None:
+    try:
+        return Glossary.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    except (OSError, yaml.YAMLError, ValidationError):
+        return None
+
+
 class TopicFiles:
     def __init__(self, directory: Path) -> None:
         self.directory = directory
@@ -120,6 +128,34 @@ class TopicFiles:
             if glossary is not None:
                 self._restore(terms, old_terms)
             raise ConfigError("topic_save_failed") from None
+
+    def load_all(
+        self,
+        rubrics: Collection[str],
+        journal_sets: Collection[str],
+    ) -> tuple[dict[str, Topic], dict[str, Glossary]]:
+        topics: dict[str, Topic] = {}
+        if not self.directory.is_dir():
+            return topics, {}
+        for path in sorted(self.directory.glob("*.yaml")):
+            if path.name.endswith((".glossary.yaml", ".draft.yaml")):
+                continue
+            topic = _read_topic(path)
+            if (
+                topic is None
+                or topic.id != path.stem
+                or topic.rubric not in rubrics
+                or any(name not in journal_sets for name in topic.journal_sets)
+            ):
+                logger.warning("主题文件 %s 无效，已跳过加载", path.name)
+                continue
+            topics[topic.id] = topic
+        glossaries: dict[str, Glossary] = {}
+        for path in sorted(self.directory.glob("*.glossary.yaml")):
+            topic_id = path.name.removesuffix(".glossary.yaml")
+            if topic_id in topics and (glossary := _read_glossary(path)) is not None:
+                glossaries[topic_id] = glossary
+        return topics, glossaries
 
     @staticmethod
     def _restore(path: Path, content: bytes | None) -> None:

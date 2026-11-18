@@ -187,6 +187,14 @@ class ModelRuntime:
             else:
                 activate_topic(self._ctx, topic_id)
 
+    def reload_topics(self) -> None:
+        with self._lock:
+            topics, glossaries = self._topics.load_all(
+                self._ctx.rubrics.keys(), self._ctx.journal_sets.keys()
+            )
+            if topics != self._ctx.topics or glossaries != self._ctx.glossaries:
+                self._ctx = replace(self._ctx, topics=topics, glossaries=glossaries)
+
     def _topic(self, topic_id: str) -> Topic:
         if (topic := self._ctx.topics.get(topic_id)) is None:
             raise NotFound(f"未找到主题：{topic_id}")

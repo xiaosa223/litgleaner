@@ -198,6 +198,19 @@ def _static_routes(app: FastAPI, static_dir: Path | None) -> None:
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
+_CONFIG_ERROR_DETAILS = {
+    "model_settings_invalid": "模型设置失败，请检查配置和系统钥匙串",
+    "model_settings_read_failed": "模型设置失败，请检查配置和系统钥匙串",
+    "model_settings_save_failed": "模型设置失败，请检查配置和系统钥匙串",
+    "secret_store_delete_failed": "系统钥匙串删除失败，请检查钥匙串权限",
+    "secret_store_empty_value": "密钥不能为空",
+    "secret_store_invalid_name": "密钥名称无效",
+    "secret_store_read_failed": "系统钥匙串读取失败，请检查钥匙串权限",
+    "secret_store_unavailable": "当前环境不支持系统钥匙串，请改用环境变量提供密钥",
+    "secret_store_write_failed": "系统钥匙串保存失败，请检查钥匙串权限",
+}
+
+
 def _configuration_errors(app: FastAPI) -> None:
     @app.exception_handler(ModelConfigurationRequired)
     def missing_model(_request: Request, error: ModelConfigurationRequired) -> JSONResponse:
@@ -214,11 +227,10 @@ def _configuration_errors(app: FastAPI) -> None:
         return JSONResponse(content, status_code=402)
 
     @app.exception_handler(ConfigError)
-    def configuration(_request: Request, _error: ConfigError) -> JSONResponse:
-        return JSONResponse(
-            {"code": "configuration_error", "detail": "模型设置失败，请检查配置和系统钥匙串"},
-            status_code=422,
-        )
+    def configuration(_request: Request, error: ConfigError) -> JSONResponse:
+        key = str(error)
+        detail = _CONFIG_ERROR_DETAILS.get(key, key or "配置无效，请检查设置")
+        return JSONResponse({"code": "configuration_error", "detail": detail}, status_code=422)
 
     @app.exception_handler(RequestValidationError)
     def validation(_request: Request, _error: RequestValidationError) -> JSONResponse:

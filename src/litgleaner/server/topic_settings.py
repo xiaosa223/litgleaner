@@ -14,7 +14,7 @@ from litgleaner.application.topics import BackfillPlan, preview_backfill, queue_
 from litgleaner.domain.errors import ConfigError, InvalidRequest
 from litgleaner.domain.topic import Topic, TopicGoal
 from litgleaner.ports.topic_settings import GoalText, TopicProfile, TopicSettings
-from litgleaner.server.runtime import Context
+from litgleaner.server.runtime import Context, reloaded_topic_context
 
 _Text = Annotated[str, StringConstraints(max_length=8000)]
 
@@ -99,7 +99,8 @@ def _settings(request: Request) -> TopicSettings:
 
 def install_topic_settings_routes(app: FastAPI) -> None:
     @app.get("/api/topics/{topic_id}")
-    def detail(ctx: Context, topic_id: str) -> TopicDetail:
+    def detail(request: Request, topic_id: str) -> TopicDetail:
+        ctx = reloaded_topic_context(request)
         return _detail(ctx, require_topic(ctx, topic_id))
 
     @app.put("/api/topics/{topic_id}/profile")

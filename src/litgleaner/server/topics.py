@@ -23,7 +23,7 @@ from litgleaner.application.topic_setup import MAX_GOALS, MAX_NAME, TopicSummary
 from litgleaner.domain.errors import ConfigError, InvalidRequest
 from litgleaner.domain.survey import SurveyPreview, SurveyRound
 from litgleaner.ports.topic_settings import TopicFields, TopicSettings
-from litgleaner.server.runtime import Context
+from litgleaner.server.runtime import Context, reloaded_topic_context
 from litgleaner.server.security import DOCUMENT_PATH
 from litgleaner.server.topic_drafts import install_topic_draft_routes
 from litgleaner.server.topic_maps import install_topic_map_routes
@@ -98,8 +98,8 @@ def install_topic_routes(app: FastAPI) -> None:
     install_topic_settings_routes(app)
 
     @app.get("/api/topics")
-    def topics(ctx: Context) -> tuple[TopicSummary, ...]:
-        return topic_summaries(ctx)
+    def topics(request: Request) -> tuple[TopicSummary, ...]:
+        return topic_summaries(reloaded_topic_context(request))
 
     @app.post("/api/topics")
     def create_topic(request: Request, body: NewTopic) -> CreatedTopic:

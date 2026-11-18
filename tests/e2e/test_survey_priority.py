@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from litgleaner.application import inbox, reader
 from litgleaner.ports.store import JobSpec
 from tests.e2e.conftest import Harness, paper
 
@@ -29,3 +30,23 @@ def test_daily_model_stages_wait_while_a_survey_is_running(harness: Harness):
     harness.ctx.store.jobs.mark_done(key, harness.ctx.now_iso())
     harness.run()
     assert harness.llm_calls("triage") == 2
+
+
+def test_user_uploaded_pdf_is_parsed_even_while_a_survey_is_running(harness: Harness):
+    harness.write_papers([paper("Daily Paper", 5)])
+    _hold_survey(harness)
+    first = inbox.add_pdf(harness.ctx, "initial.pdf", b'%PDF-1.7\n{"title": "User Paper"}', None)
+    assert first.paper_id is not None
+    reader.set_reading_state(harness.ctx, first.paper_id, "reading", None)
+    second = inbox.add_pdf(
+        harness.ctx, "second.pdf", b'%PDF-1.7\n{"title": "Second User Paper"}', None
+    )
+    assert second.paper_id is not None
+
+    report = harness.run()
+    assert harness.llm_calls("triage") == 0
+    assert any("调研" in warning for warning in report.warnings)
+    for paper_id in (first.paper_id, second.paper_id):
+        state = harness.ctx.store.papers.get_fulltext(paper_id)
+        assert state is not None and state.status == "parsed"
+        assert harness.ctx.store.papers.get_extraction(paper_id) is not None
