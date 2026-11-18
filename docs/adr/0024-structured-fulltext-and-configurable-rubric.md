@@ -13,7 +13,7 @@
 
 ### 1. 扩展历史检索覆盖预印本来源
 
-- `ArxivSource` 与 `EuropePmcSource` 实现 `HistoricalSearch`（在显式 `[since, until]` 窗口内支持 `recent` 与 `reviews` 类别，不推进日常游标），使课题调研首轮直接覆盖最新预印本与生命科学开放文献。
+- `ArxivSource` 与 `EuropePmcSource` 实现 `HistoricalSearch`，使用显式 `[since, until]` 窗口，不推进日常游标。arXiv 支持 `recent`；没有官方综述类型或被引数，另两类直接返回不支持提示。Europe PMC 使用来源字段支持 `recent`、`reviews` 和 `highly_cited`。
 
 ### 2. 双轨全文获取与“原生结构化优先、MinerU 兜底”解析
 

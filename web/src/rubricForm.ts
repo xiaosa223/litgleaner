@@ -292,3 +292,8 @@ export function semanticWillChange(before: RubricDefinition, draft: RubricUpdate
   }
   return false;
 }
+
+export function rubricChangeKind(before: RubricDefinition, draft: RubricUpdateBody): "semantic" | "policy" | null {
+  if (JSON.stringify(toUpdateBody(before)) === JSON.stringify(draft)) return null;
+  return semanticWillChange(before, draft) ? "semantic" : "policy";
+}

@@ -1,6 +1,7 @@
 // 阅读页顶栏：只放返回、目录、标题、原文与译文的切换、“显示”面板、侧栏和帮助（第 12.8 节）。
 import { ArrowLeft, Keyboard, PanelLeft, PanelRight, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { fulltextLabel } from "./parsing";
 import type { PdfZoom } from "./PdfView";
 import type { TranslateMode } from "./prefs";
 import { goBack, paths } from "./router";
@@ -99,7 +100,7 @@ export function ReaderHeader(props: {
   const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, facets, onView, onStatus, onPure, onHelp, onTranslateAll, progress, zoom } = props;
   const layout = view === "pdf" && canParallel;
   const modeRef = useIndicator<HTMLDivElement>();
-  const small = [paper.venue, paper.published_at?.slice(0, 4), paper.has_pdf ? null : "只有摘要"].filter(Boolean).join(" · ");
+  const small = [paper.venue, paper.published_at?.slice(0, 4), fulltextLabel(paper)].filter(Boolean).join(" · ");
   return (
     <header className="bar">
       <button className="ghost iconbtn" onClick={() => goBack(paths.today)} title="返回" aria-label="返回"><ArrowLeft size={16} aria-hidden /></button>

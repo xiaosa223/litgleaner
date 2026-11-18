@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   normalizeWeights,
+  rubricChangeKind,
   semanticWillChange,
   slugifyKey,
   totalWeight,
@@ -41,6 +42,16 @@ const baseRubric: RubricDefinition = {
   ],
   provisional: { tier: "need_fulltext", min_score: 60 },
 };
+
+test("已保存的准则没有待保存提示，权重和评估规则分开提示", () => {
+  const draft = toUpdateBody(baseRubric);
+  assert.equal(rubricChangeKind(baseRubric, draft), null);
+  draft.dimensions[0].weight -= 1;
+  draft.dimensions[1].weight += 1;
+  assert.equal(rubricChangeKind(baseRubric, draft), "policy");
+  draft.dimensions[0].question += "请引用证据。";
+  assert.equal(rubricChangeKind(baseRubric, draft), "semantic");
+});
 
 test("只调整权重或文献计量规则不会触发付费重评（semanticWillChange 为 false）", () => {
   const draft = toUpdateBody(baseRubric);

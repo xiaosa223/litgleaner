@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseChanged, parseNote } from "./parsing.ts";
+import { fulltextLabel, parseChanged, parseNote } from "./parsing.ts";
 
 const paper = (has_pdf: boolean, has_document: boolean, fulltext_status: string | null) => ({ has_pdf, has_document, fulltext_status });
+
+test("有结构化正文但没有 PDF 时不是只有摘要", () => {
+  assert.equal(fulltextLabel(paper(false, true, "parsed")), "网页全文");
+  assert.equal(fulltextLabel(paper(false, false, "unavailable")), "只有摘要");
+  assert.equal(fulltextLabel(paper(true, true, "parsed")), null);
+});
 
 test("PDF 到了但还没识别段落：提示稍等并继续检查", () => {
   const note = parseNote(paper(true, false, "available"));

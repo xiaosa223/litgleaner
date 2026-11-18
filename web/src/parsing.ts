@@ -5,6 +5,12 @@ export const PARSE_POLL_LIMIT = 75; // 约 5 分钟后不再自动检查，用�
 
 type PaperParse = { has_pdf: boolean; has_document: boolean; fulltext_status: string | null };
 
+export function fulltextLabel(paper: PaperParse): string | null {
+  if (paper.has_pdf) return null;
+  if (paper.has_document) return "网页全文";
+  return paper.fulltext_status === "available" ? null : "只有摘要";
+}
+
 export function parseNote(paper: PaperParse, timedOut = false): { text: string; waiting: boolean } | null {
   if (!paper.has_pdf || paper.has_document) return null;
   if (paper.fulltext_status === "failed") {

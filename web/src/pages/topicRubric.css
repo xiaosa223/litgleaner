@@ -1,0 +1,36 @@
+.rubric-weight {
+  display: grid;
+  grid-template-columns: auto minmax(64px, 1fr) 4ch;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 180px;
+  max-width: 256px;
+  color: var(--muted);
+}
+
+.rubric-weight input {
+  width: 100%;
+  margin: 0;
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.rubric-weight-value {
+  color: var(--text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.rubric-anchors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.rubric-venue-policy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}

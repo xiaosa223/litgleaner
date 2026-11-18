@@ -3,7 +3,7 @@ import { missingModel, navigate, paths, rubricApi } from "../rubricClient";
 import { useModelSetup } from "../ModelSetup";
 import {
   normalizeWeights,
-  semanticWillChange,
+  rubricChangeKind,
   slugifyKey,
   totalWeight,
   toUpdateBody,
@@ -19,6 +19,20 @@ import { money } from "../topicView";
 import { useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { Wait } from "../Wait";
+import "./topicRubric.css";
+
+function WeightSlider({ name, value, max, onChange }: {
+  name: string; value: number; max: number; onChange: (value: number) => void;
+}) {
+  return (
+    <label className="rubric-weight">
+      <span>权重</span>
+      <input type="range" aria-label={name} aria-valuetext={`${value}%`} min={1} max={max}
+        value={value} onChange={(event) => onChange(event.target.valueAsNumber)} />
+      <span className="rubric-weight-value">{value}%</span>
+    </label>
+  );
+}
 
 function PresetsBar({ catalog, onApply }: { catalog: RubricCatalogView; onApply: (next: RubricUpdateBody, name: string) => void }) {
   return (
@@ -131,20 +145,8 @@ function DimensionsEditor({
                 onChange={(e) => updateDim(idx, { label: e.target.value })}
               />
               <span className="tag">标识：{dim.key}</span>
-              <label className="tag" style={{ display: "flex", gap: 5, alignItems: "center", marginLeft: "auto" }}>
-                权重
-                <input
-                  type="number"
-                  className="field"
-                  aria-label={`${dim.label} 权重`}
-                  min={1}
-                  max={100}
-                  style={{ width: 68 }}
-                  value={dim.weight}
-                  onChange={(e) => updateDim(idx, { weight: Math.max(1, Number.parseInt(e.target.value || "0", 10) || 1) })}
-                />
-                %
-              </label>
+              <WeightSlider name={`${dim.label} 权重`} value={dim.weight} max={100}
+                onChange={(weight) => updateDim(idx, { weight })} />
               <label className="tag" style={{ display: "flex", gap: 5, alignItems: "center" }}>
                 <input
                   type="checkbox"
@@ -181,7 +183,7 @@ function DimensionsEditor({
                 onChange={(e) => updateDim(idx, { question: e.target.value })}
               />
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8, marginTop: 6 }}>
+            <div className="rubric-anchors">
               {(["0", "3", String(draft.levels_max)] as string[]).map((lvl) => (
                 <label key={lvl} className="tag" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <span>{lvl} 分锚点判据</span>
@@ -253,22 +255,8 @@ function BibliometricsEditor({
             />
             启用“期刊 / 会议影响力”计分
           </label>
-          {venue.enabled && (
-            <label className="tag" style={{ display: "flex", gap: 5, alignItems: "center", marginLeft: "auto" }}>
-              权重
-              <input
-                type="number"
-                className="field"
-                aria-label="期刊影响力权重"
-                min={1}
-                max={50}
-                style={{ width: 68 }}
-                value={venue.weight}
-                onChange={(e) => patchVenue({ weight: Math.max(1, Number.parseInt(e.target.value || "0", 10) || 1) })}
-              />
-              %
-            </label>
-          )}
+          {venue.enabled && <WeightSlider name="期刊影响力权重" value={venue.weight} max={50}
+            onChange={(weight) => patchVenue({ weight })} />}
         </div>
         <div className="tag" style={{ marginTop: 6 }}>
           当前已录入 {venueCount} 条期刊/会议分级与影响因子记录。
@@ -278,7 +266,7 @@ function BibliometricsEditor({
           </a>
         </div>
         <div className="row" style={{ gap: 12, marginTop: 8, flexWrap: "wrap" }}>
-          <label className="tag" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <label className="tag rubric-venue-policy">
             预印本（arXiv / bioRxiv）策略
             <select
               className="field"
@@ -304,6 +292,12 @@ function BibliometricsEditor({
               onChange={(e) => patchVenue({ min_impact_factor: e.target.value === "" ? null : Math.max(0, Number.parseFloat(e.target.value)) })}
             />
           </label>
+          <label className="tag rubric-venue-policy">
+            允许分区硬门槛（可选）
+            <input className="field" placeholder="Q1、CCF-A" key={venue.allowed_tiers.join("、")}
+              defaultValue={venue.allowed_tiers.join("、")}
+              onBlur={(event) => patchVenue({ allowed_tiers: [...new Set(event.target.value.split(/[,，、]/u).map((tier) => tier.trim()).filter(Boolean))] })} />
+          </label>
         </div>
       </div>
 
@@ -317,22 +311,8 @@ function BibliometricsEditor({
             />
             启用“被引影响力”计分
           </label>
-          {cite.enabled && (
-            <label className="tag" style={{ display: "flex", gap: 5, alignItems: "center", marginLeft: "auto" }}>
-              权重
-              <input
-                type="number"
-                className="field"
-                aria-label="被引影响力权重"
-                min={1}
-                max={50}
-                style={{ width: 68 }}
-                value={cite.weight}
-                onChange={(e) => patchCite({ weight: Math.max(1, Number.parseInt(e.target.value || "0", 10) || 1) })}
-              />
-              %
-            </label>
-          )}
+          {cite.enabled && <WeightSlider name="被引影响力权重" value={cite.weight} max={50}
+            onChange={(weight) => patchCite({ weight })} />}
         </div>
         <div className="row" style={{ gap: 12, marginTop: 8, flexWrap: "wrap" }}>
           <label className="tag" style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -522,7 +502,8 @@ export function RubricTab({ topicId, onChanged }: { topicId: string; onChanged: 
   const catalog = loaded.data[1];
   const sum = totalWeight(draft);
   const validationError = validateRubricDraft(draft);
-  const willChangeSemantic = semanticWillChange(view.rubric, draft);
+  const changeKind = rubricChangeKind(view.rubric, draft);
+  const edit = (next: RubricUpdateBody) => { setDraft(next); setNote(null); };
 
   const save = async () => {
     const invalid = validateRubricDraft(draft);
@@ -542,11 +523,13 @@ export function RubricTab({ topicId, onChanged }: { topicId: string; onChanged: 
           bad: false,
           text: "已保存新维度定义：之后发现的论文按新准则评估。已有论文不会自动花钱重评，如需统一排名可在下方确认重评。",
         });
-      } else {
+      } else if (res.rescored > 0) {
         setNote({
           bad: false,
           text: `已保存并在本地零费用重算 ${res.rescored} 条评估记录，阅读路线与推荐排序已即时更新。`,
         });
+      } else {
+        setNote({ bad: false, text: "评分准则已保存，没有需要重算的论文。" });
       }
       onChanged();
     } catch (cause) {
@@ -589,30 +572,30 @@ export function RubricTab({ topicId, onChanged }: { topicId: string; onChanged: 
         }}
       />
 
-      <DimensionsEditor draft={draft} pool={catalog.dimension_pool} onChange={setDraft} />
+      <DimensionsEditor draft={draft} pool={catalog.dimension_pool} onChange={edit} />
 
-      <BibliometricsEditor draft={draft} venueCount={view.venue_count} onChange={setDraft} />
+      <BibliometricsEditor draft={draft} venueCount={view.venue_count} onChange={edit} />
 
-      <ExclusionsEditor draft={draft} onChange={setDraft} />
+      <ExclusionsEditor draft={draft} onChange={edit} />
 
-      <TiersEditor draft={draft} onChange={setDraft} />
+      <TiersEditor draft={draft} onChange={edit} />
 
       <div className="pcard" style={{ marginTop: 14 }}>
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
           <div>
             <b>权重合计：{sum} / 100%</b>
-            <span className="tag" style={{ marginLeft: 10 }}>
-              {willChangeSemantic ? "本次改动涉及主观维度或排除条件（仅新论文自动生效）" : "本次仅涉及权重、门槛或客观声誉项（保存后零费用即时重算）"}
-            </span>
+            {changeKind && <span className="tag" style={{ marginLeft: 10 }}>
+              {changeKind === "semantic" ? "保存后，旧论文不会自动重评" : "保存时可用已有评估零费用重算"}
+            </span>}
           </div>
           {sum !== 100 && (
-            <button type="button" className="ghost sm" onClick={() => setDraft(normalizeWeights(draft))}>
+            <button type="button" className="ghost sm" onClick={() => edit(normalizeWeights(draft))}>
               一键凑齐 100%
             </button>
           )}
         </div>
         <div className={`hint-line${note?.bad || validationError ? " bad" : ""}`} role={note?.bad ? "alert" : "status"}>
-          {note?.text ?? validationError}
+          {validationError ?? note?.text}
         </div>
         <div className="dialog-actions" style={{ justifyContent: "flex-start", marginTop: 8 }}>
           <button type="button" className="primary" disabled={busy !== null || validationError !== null} onClick={() => void save()}>

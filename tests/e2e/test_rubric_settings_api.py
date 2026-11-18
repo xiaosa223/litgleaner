@@ -206,6 +206,25 @@ def test_import_reloads_effective_scores_and_reports_only_local_work(scored):
     )
 
 
+def test_allowed_venue_tiers_rescore_on_catalog_update_without_model_work(scored):
+    calls = scored.llm_calls()
+    paper_id = scored.ctx.store.judgments.papers_with_scores()[0]
+    with _client(scored) as client:
+        _authenticate(client)
+        body = _body(client)
+        body["bibliometrics"]["venue_impact"]["allowed_tiers"] = ["Q1", "CCF-A"]
+        saved = client.put(RUBRIC, json=body)
+        assert saved.status_code == 200 and saved.json()["rescored"] == 1
+        assert saved.json()["policy_changed"] and not saved.json()["semantic_changed"]
+        for tier, expected in (("Q3", "drop"), ("Q1", "digest")):
+            payload = {"csv_text": f"name,tier\nExample,{tier}", "mode": "merge"}
+            imported = client.post(f"{VENUES}/import", json=payload)
+            assert imported.status_code == 200 and imported.json()["rescored"] == 1
+            current = assessment_entries(scored.rebuild(), paper_id)[TOPIC]
+            assert current["tier"] == expected and not current["stale"]
+    assert scored.llm_calls() == calls
+
+
 def _archive_score(harness: Harness) -> int:
     record = json.loads(harness.archive_files()[0].read_text())
     return record["assessments"][TOPIC]["score"]
