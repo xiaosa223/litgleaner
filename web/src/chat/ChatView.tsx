@@ -1,4 +1,4 @@
-import { List, MessageSquarePlus, MessagesSquare } from "lucide-react";
+import { Check, List, MessageSquarePlus, MessagesSquare, PenLine, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useModelSetup } from "../ModelSetup";
@@ -57,6 +57,8 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
   const answerer = useAnswerer();
   const [draft, setDraft] = useState("");
   const [saved, setSaved] = useState<Set<string>>(new Set());
+  const [renaming, setRenaming] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
   const toast = useToast();
   const requireModel = useModelSetup();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -95,19 +97,45 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
     } catch (cause) { toast(cause instanceof Error ? cause.message : "保存失败"); }
   };
   const title = threads.threads.find((item) => item.id === threads.current)?.title || "新对话";
+  useEffect(() => setRenaming(false), [threads.current]);
+  const commitRename = async () => {
+    const next = titleDraft.trim();
+    if (!threads.current || !next) { setRenaming(false); return; }
+    try {
+      await threads.rename(threads.current, next);
+      setRenaming(false);
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "修改标题失败");
+    }
+  };
 
   return (
     <div className="chat">
       <div className="chat-head">
         {onShowList && <button className="ghost iconbtn chat-list-btn" title="会话列表" aria-label="会话列表" onClick={onShowList}><List size={15} aria-hidden /></button>}
-        {showThreads ? (
-          <select className="chat-title" aria-label="切换会话" value={threads.current ?? ""} onChange={(event) => threads.select(event.target.value || null)}>
-            {threads.current === null && <option value="">新对话</option>}
-            {threads.threads.map((item) => <option key={item.id} value={item.id}>{item.title || "新对话"}</option>)}
-          </select>
+        {renaming && threads.current ? (
+          <>
+            <input className="field" style={{ flex: 1, minWidth: 120 }} aria-label="会话标题" autoFocus maxLength={120} value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void commitRename(); if (e.key === "Escape") setRenaming(false); }} />
+            <button className="ghost iconbtn" title="保存标题" aria-label="保存标题" onClick={() => void commitRename()}><Check size={15} aria-hidden /></button>
+            <button className="ghost iconbtn" title="取消修改" aria-label="取消修改" onClick={() => setRenaming(false)}><X size={15} aria-hidden /></button>
+          </>
+        ) : showThreads ? (
+          <>
+            <select className="chat-title" aria-label="切换会话" value={threads.current ?? ""} onChange={(event) => threads.select(event.target.value || null)}>
+              {threads.current === null && <option value="">新对话</option>}
+              {threads.threads.map((item) => <option key={item.id} value={item.id}>{item.title || "新对话"}</option>)}
+            </select>
+            {threads.current && (
+              <button className="ghost iconbtn" title="修改会话标题" aria-label="修改会话标题" onClick={() => { setTitleDraft(title); setRenaming(true); }}>
+                <PenLine size={14} aria-hidden />
+              </button>
+            )}
+          </>
         ) : <span className="chat-title">{title}</span>}
-        {showThreads && <button className="ghost iconbtn" title="新对话" aria-label="新对话" onClick={threads.startNew}><MessageSquarePlus size={15} aria-hidden /></button>}
-        <AnswererPicker view={answerer.view} onView={answerer.setView} />
+        {showThreads && !renaming && <button className="ghost iconbtn" title="新对话" aria-label="新对话" onClick={threads.startNew}><MessageSquarePlus size={15} aria-hidden /></button>}
+        {!renaming && <AnswererPicker view={answerer.view} onView={answerer.setView} />}
       </div>
       <div className="chat-scroll">
         <div className="chat-stream">

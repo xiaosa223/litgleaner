@@ -173,7 +173,7 @@ def _install_personal(app: FastAPI) -> None:
     def mine(
         ctx: Context,
         *,
-        status: Literal["all", "learning", "mastered"] = "all",
+        status: Literal["all", "learning", "mastered", "dismissed"] = "all",
         group: Literal["recent", "paper", "kind"] = "recent",
         q: str = Query(default="", max_length=500),
         limit: int = Query(default=50, ge=1, le=personal_knowledge.MAX_LIMIT),

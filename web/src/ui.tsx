@@ -1,6 +1,7 @@
 // 通用小部件：作者原话、模型内容、提示、弹窗。
 import { ArrowUpRight, CircleQuestionMark, PenLine, Quote, Sparkles, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { navigate } from "./router";
 
 export function AuthorQuote({ quote, page, onJump, label = "作者原话" }: {
   quote: string; page: number | null; onJump?: () => void; label?: string | null;
@@ -52,17 +53,28 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+const modalStack: symbol[] = [];
+
 export function Modal({ children, onClose, width, title, top = false, bare = false }: {
   children: ReactNode; onClose: () => void; width?: number; title?: string;
-  top?: boolean; // 靠上显示（检索）
-  bare?: boolean; // 不带内边距和底部的关闭按钮，内容自己负责
+  top?: boolean;
+  bare?: boolean;
 }) {
   useEffect(() => {
+    const id = Symbol("modal");
+    modalStack.push(id);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && modalStack[modalStack.length - 1] === id) {
+        event.stopImmediatePropagation();
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      const idx = modalStack.lastIndexOf(id);
+      if (idx >= 0) modalStack.splice(idx, 1);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [onClose]);
   return (
     <div className={`modal${top ? " top" : ""}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -84,12 +96,14 @@ export function Modal({ children, onClose, width, title, top = false, bare = fal
   );
 }
 
-/** 带出处的作者原话：没有跳转目标时用（知识库、复习）。page 从 1 开始。 */
-export function SourcedQuote({ quote, paper, page }: { quote: string; paper: string; page: number }) {
+export function SpaLink({ href, className, children }: {
+  href: string; className?: string; children: ReactNode;
+}) {
   return (
-    <blockquote className="author">
-      <span className="badge b-author"><Quote size={10} aria-hidden />作者原话</span> “{quote}”
-      <div className="tag" style={{ fontStyle: "normal", marginTop: 4 }}>{paper} · 第 {page} 页</div>
-    </blockquote>
+    <a href={href} className={className} onClick={(event) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      navigate(href);
+    }}>{children}</a>
   );
 }

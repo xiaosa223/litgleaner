@@ -61,8 +61,8 @@ function Rows({ rows, grouping, selected, onSelect }: {
   );
 }
 
-function Empty({ page, query }: { page: MyConceptsPage; query: string }) {
-  if (query.trim() || page.counts.learning + page.counts.mastered > 0) {
+function Empty({ page, query, status }: { page: MyConceptsPage; query: string; status: StatusFilter }) {
+  if (query.trim() || status === "dismissed" || page.counts.learning + page.counts.mastered > 0) {
     return <div className="empty"><p>没有符合条件的概念。</p></div>;
   }
   return (
@@ -104,7 +104,12 @@ export function MyConcepts({ version, onChanged }: { version: number; onChanged:
     }
   };
   const mine = page.counts.learning + page.counts.mastered;
-  const filters: [StatusFilter, string, number][] = [["all", "全部", mine], ["learning", "在学", page.counts.learning], ["mastered", "已掌握", page.counts.mastered]];
+  const filters: [StatusFilter, string, number][] = [
+    ["all", "全部", mine],
+    ["learning", "在学", page.counts.learning],
+    ["mastered", "已掌握", page.counts.mastered],
+    ...(page.counts.dismissed > 0 || status === "dismissed" ? [["dismissed", "不用记", page.counts.dismissed] as [StatusFilter, string, number]] : []),
+  ];
   const current = selected ?? rows[0]?.concept.concept_id ?? null;
   return (
     <div className="kb-block">
@@ -121,7 +126,7 @@ export function MyConcepts({ version, onChanged }: { version: number; onChanged:
         <input className="field" type="search" placeholder="查概念" aria-label="查概念" value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
       <MergeSuggestions version={version} onChanged={onChanged} />
-      {rows.length === 0 ? <Empty page={page} query={q} /> : (
+      {rows.length === 0 ? <Empty page={page} query={q} status={status} /> : (
         <div className="kb">
           <div>
             {q.trim() && <div className="tag">找到 {page.concepts} 个</div>}

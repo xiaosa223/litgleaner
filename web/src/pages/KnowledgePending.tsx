@@ -4,7 +4,7 @@ import { api } from "../api";
 import { ConceptStance } from "../ConceptStance";
 import { hasMore, kindLabel, ROLE_LABEL, translation, type PendingPage, type PendingPaper } from "../knowledgeBase";
 import { paperPageLink } from "../pageLink";
-import { useToast } from "../ui";
+import { SpaLink, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 
 const PAPERS_PER_PAGE = 5;
@@ -26,7 +26,7 @@ function PaperGroup({ paper, onChanged }: { paper: PendingPaper; onChanged: () =
   const hidden = paper.total - paper.concepts.length;
   return (
     <section className="pending-paper" aria-label={`《${paper.title}》带来的概念`}>
-      <a className="pending-title" href={paperPageLink(paper.paper_id, null)}>《{paper.title}》<ArrowUpRight size={12} aria-hidden /></a>
+      <SpaLink className="pending-title" href={paperPageLink(paper.paper_id, null)}>《{paper.title}》<ArrowUpRight size={12} aria-hidden /></SpaLink>
       <ul className="pending-list">
         {paper.concepts.map((concept) => (
           <li key={concept.concept_id} className="pending-row">

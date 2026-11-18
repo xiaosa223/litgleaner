@@ -252,3 +252,17 @@ def test_kind_grouping_shows_unclassified_last_and_pending_rows_carry_kind(kb):
         s["name"]: s["kind"] for s in client.get(f"/api/papers/{paper_id}/concept-states").json()
     }
     assert states == {"problem": "method", "works": "method", "side note": None}
+
+
+def test_dismissed_concepts_can_be_filtered_and_restored(kb):
+    _, client, paper_id = kb
+    client.post(f"/api/papers/{paper_id}/open")
+    concept_id = _ids(client, "problem")
+    client.post(f"/api/knowledge/concepts/{concept_id}/stance", json={"stance": "dismiss"})
+    assert client.get("/api/knowledge/mine").json()["items"] == []
+    dismissed = client.get("/api/knowledge/mine", params={"status": "dismissed"}).json()
+    assert [row["concept"]["concept_id"] for row in dismissed["items"]] == [concept_id]
+    assert dismissed["counts"]["dismissed"] == 1
+    client.post(f"/api/knowledge/concepts/{concept_id}/stance", json={"stance": "track"})
+    restored = client.get("/api/knowledge/mine").json()
+    assert [row["concept"]["concept_id"] for row in restored["items"]] == [concept_id]

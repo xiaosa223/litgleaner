@@ -6,7 +6,7 @@ import {
   fulltextSegments, paperFilters, providerLabel, shownPapers, stageTrail,
   type Attention, type FulltextCount, type PaperFilter, type PaperProgress, type TrailState,
 } from "./surveyPapers";
-import { ModelText, useToast } from "./ui";
+import { ModelText, SpaLink, useToast } from "./ui";
 import { Wait } from "./Wait";
 
 const STATE_TEXT: Record<PaperProgress["state"], string> = {
@@ -84,7 +84,7 @@ function PaperRow({ paper, open, onToggle }: { paper: PaperProgress; open: boole
           <div className="sp-detail-foot">
             {paper.fulltext_source && <span className="tag">全文来自 {providerLabel(paper.fulltext_source)}</span>}
             {paper.score !== null && <span className="tag">阅读价值 {Math.round(paper.score)} / 100</span>}
-            {paper.fulltext_source && <a href={paperPageLink(paper.paper_id, null)}>打开阅读<ArrowUpRight size={12} aria-hidden /></a>}
+            {paper.fulltext_source && <SpaLink href={paperPageLink(paper.paper_id, null)}>打开阅读<ArrowUpRight size={12} aria-hidden /></SpaLink>}
           </div>
         </div>
       )}

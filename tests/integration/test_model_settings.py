@@ -233,3 +233,15 @@ def test_compatible_endpoint_can_choose_output_limit_field_and_omission_keeps_it
     assert kept.llm.providers["personal"].options["max_tokens_field"] == "max_tokens"
     plain, _ = prepare(load_config(config_file.path.parent), draft(provider="fresh"), PROTOCOLS)
     assert "max_tokens_field" not in plain.llm.providers["fresh"].options
+
+
+def test_settings_view_exposes_saved_model_prices_for_roundtrip(config_file):
+    candidate, name = prepare(
+        config_file.config, draft(input_price=0.25, output_price=1.5), PROTOCOLS
+    )
+    config_file.commit(candidate, name, KEY)
+    view = model_settings.settings_view(
+        config_file.config, config_file.secrets, PROTOCOLS, {"translate"}
+    )
+    translate = next(item for item in view.tasks if item.task == "translate")
+    assert (translate.input_price, translate.output_price) == (0.25, 1.5)

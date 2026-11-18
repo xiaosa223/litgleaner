@@ -5,7 +5,7 @@ import { answerNote, dueLabel, RATING_LABEL } from "../guidance";
 import { ROLE_LABEL, STATUS_LABEL, translation, type Appearance, type PersonalDetail } from "../knowledgeBase";
 import { paperPageLink } from "../pageLink";
 import type { Mastery } from "../types";
-import { UserText, useToast } from "../ui";
+import { SpaLink, UserText, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { MergeList, Related } from "./ConceptLinks";
 import { LEVELS } from "./Knowledge";
@@ -22,7 +22,7 @@ function Definitions({ items }: { items: Appearance[] }) {
         <blockquote key={item.paper_id} className="author">
           <span className="badge b-author">作者原话</span> “{item.definition}”
           <div className="tag kdef-src">
-            <a className="link" href={paperPageLink(item.paper_id, item.page)}>《{item.title}》第 {item.page + 1} 页<ArrowUpRight size={12} aria-hidden /></a>
+            <SpaLink className="link" href={paperPageLink(item.paper_id, item.page)}>《{item.title}》第 {item.page + 1} 页<ArrowUpRight size={12} aria-hidden /></SpaLink>
             {item.stale && " · 来源版本已更新"}
           </div>
         </blockquote>
@@ -70,7 +70,7 @@ function Body({ detail, onSelect, onChanged }: { detail: PersonalDetail; onSelec
           <div key={answer.card_id} className="kanswer">
             <UserText text={answer.text} />
             {answerNote(answer.verdict, answer.overall) && <div className={`tag ${answer.verdict === "misunderstood" ? "warn-text" : ""}`}>{answerNote(answer.verdict, answer.overall)}</div>}
-            <div className="tag">回答“{answer.question}” · <a className="link" href={paperPageLink(answer.paper_id, null)}>《{answer.paper_title}》</a></div>
+            <div className="tag">回答“{answer.question}” · <SpaLink className="link" href={paperPageLink(answer.paper_id, null)}>《{answer.paper_title}》</SpaLink></div>
             {answer.is_recall && <SavedRecall cardId={answer.card_id} name={detail.name} onChanged={onChanged} />}
           </div>
         ))
@@ -81,7 +81,7 @@ function Body({ detail, onSelect, onChanged }: { detail: PersonalDetail; onSelec
       <ul className="kappear">
         {detail.appearances.map((item) => (
           <li key={item.paper_id}>
-            <a className="link" href={paperPageLink(item.paper_id, item.page)}>《{item.title}》第 {item.page + 1} 页</a>
+            <SpaLink className="link" href={paperPageLink(item.paper_id, item.page)}>《{item.title}》第 {item.page + 1} 页</SpaLink>
             <span className="tag"> · {ROLE_LABEL[item.role]}{item.read ? "" : " · 还没读"}</span>
           </li>
         ))}

@@ -3,7 +3,7 @@ import type { Mastery } from "./types";
 
 export type ConceptStatus = "index" | "pending" | "learning" | "mastered" | "dismissed";
 export type ConceptRole = "core" | "prerequisite" | "mentioned";
-export type StatusFilter = "all" | "learning" | "mastered";
+export type StatusFilter = "all" | "learning" | "mastered" | "dismissed";
 export type Grouping = "recent" | "paper" | "kind";
 export type ConceptKind = "method" | "dataset" | "metric" | "task" | "theory" | "tool" | "other";
 export type Stance = "track" | "dismiss";

@@ -8,7 +8,7 @@ import {
 } from "../knowledgeBase";
 import { paperPageLink } from "../pageLink";
 import { navigate, paths } from "../router";
-import { AuthorQuote, ModelText, UserText, useToast } from "../ui";
+import { AuthorQuote, ModelText, SpaLink, UserText, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { Wait } from "../Wait";
 import { RecallFeedback } from "./RecallFeedback";
@@ -128,7 +128,7 @@ function Card({ item, index, total, saving, onRate, onSkip }: {
         </div>
       )}
       <div className="rs-side">
-        {source && <a className="link" href={paperPageLink(source.paper_id, source.page)}>回到原文<ArrowUpRight size={12} aria-hidden /></a>}
+        {source && <SpaLink className="link" href={paperPageLink(source.paper_id, source.page)}>回到原文<ArrowUpRight size={12} aria-hidden /></SpaLink>}
         {item.level < 2 && <button className="link-btn" disabled={saving} onClick={() => onSkip("known")}>已懂</button>}
         <button className="link-btn" disabled={saving} onClick={() => onSkip("dismiss")}>不再复习这个</button>
       </div>
@@ -180,7 +180,14 @@ function Run({ session }: { session: Session }) {
 export function ReviewSession() {
   const [loaded] = useAsync((signal?: AbortSignal) => api.reviewSession(signal), []);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") navigate(paths.knowledge); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector(".modal")) return;
+      if (typing(event.target)) {
+        (event.target as HTMLElement).blur();
+        return;
+      }
+      navigate(paths.knowledge);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);

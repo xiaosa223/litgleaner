@@ -76,6 +76,23 @@ def _provider(name: str, provider: AdapterConfig, secrets: SecretStore) -> Model
     )
 
 
+def _task_prices(
+    config: LoadedConfig, provider_name: str | None, model: str | None
+) -> tuple[float | None, float | None]:
+    if not provider_name or not model:
+        return None, None
+    provider = config.llm.providers.get(provider_name)
+    prices = provider.options.get("prices") if provider else None
+    entry = prices.get(model) if isinstance(prices, Mapping) else None
+    if (
+        isinstance(entry, list | tuple)
+        and len(entry) == 2
+        and all(isinstance(v, int | float) and not isinstance(v, bool) for v in entry)
+    ):
+        return float(entry[0]), float(entry[1])
+    return None, None
+
+
 def settings_view(
     config: LoadedConfig, secrets: SecretStore, protocols: tuple[str, ...], ready: set[str]
 ) -> ModelSettingsView:
@@ -88,6 +105,11 @@ def settings_view(
         demonstration = bool(
             task and task.provider in by_name and by_name[task.provider].demonstration
         )
+        in_price, out_price = (
+            (None, None)
+            if selected or not task
+            else _task_prices(config, task.provider, task.model)
+        )
         tasks.append(
             ModelTaskView(
                 name,
@@ -96,6 +118,8 @@ def settings_view(
                 name in ready and (bool(selected) or not demonstration),
                 demonstration and not selected,
                 task.daily_budget_usd if task else None,
+                in_price,
+                out_price,
             )
         )
     return ModelSettingsView(providers, tuple(tasks), protocols, config.llm.budget.daily_usd)

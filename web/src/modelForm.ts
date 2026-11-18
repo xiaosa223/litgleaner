@@ -112,6 +112,7 @@ export interface ModelProviderView {
 export interface ModelTaskView {
   task: string; provider: string | null; model: string | null; ready: boolean;
   demonstration: boolean; daily_budget_usd: number | null;
+  input_price?: number | null; output_price?: number | null;
 }
 export interface ModelSettingsView {
   providers: ModelProviderView[]; tasks: ModelTaskView[]; protocols: string[]; daily_budget_usd: number;
@@ -157,7 +158,9 @@ export function formFromSettings(view: ModelSettingsView): ModelForm {
     protocol: provider.protocol,
     baseUrl: provider.base_url ?? "",
     model: task.model ?? "",
-    maxTokensField: "", // 状态接口不返回；留空表示保存时沿用已有设置
+    inputPrice: task.input_price != null ? String(task.input_price) : "",
+    outputPrice: task.output_price != null ? String(task.output_price) : "",
+    maxTokensField: "",
     keySaved: provider.credential_set,
     keyHint: provider.credential_last_four,
   };

@@ -72,6 +72,8 @@ class ModelTaskView:
     ready: bool
     demonstration: bool = False
     daily_budget_usd: float | None = None
+    input_price: float | None = None
+    output_price: float | None = None
 
 
 @dataclass(frozen=True)

@@ -42,9 +42,8 @@ export function App() {
         setSearching(true);
       }
     };
-    // 把文件拖进窗口就打开“添加论文”
     const onDrag = (event: DragEvent) => {
-      if (event.dataTransfer?.types.includes("Files")) setAdding(true);
+      if (event.dataTransfer?.types.includes("Files") && !document.querySelector(".modal")) setAdding(true);
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("dragenter", onDrag);

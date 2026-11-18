@@ -5,7 +5,7 @@ import { reviewBar } from "../knowledgeBase";
 import { paperPageLink } from "../pageLink";
 import { navigate, paths } from "../router";
 import type { Mastery } from "../types";
-import { UserText } from "../ui";
+import { SpaLink, UserText } from "../ui";
 import { useAsync } from "../useAsync";
 import { useIndicator, usePaneSlide } from "../useMotion";
 import { KnowledgePending } from "./KnowledgePending";
@@ -48,7 +48,7 @@ function Notes() {
       {shown.map(({ annotation: a, paper_title }) => (
         <div className="note-item" key={a.id}>
           <div className="from">
-            <a className="link" href={paperPageLink(a.paper_id, a.page)}>《{paper_title}》{a.page !== null ? ` · 第 ${a.page + 1} 页` : ""}<ArrowUpRight size={12} aria-hidden /></a>
+            <SpaLink className="link" href={paperPageLink(a.paper_id, a.page)}>《{paper_title}》{a.page !== null ? ` · 第 ${a.page + 1} 页` : ""}<ArrowUpRight size={12} aria-hidden /></SpaLink>
           </div>
           {a.quote && <blockquote className="author">“{a.quote}”</blockquote>}
           {a.body && <UserText text={a.body} />}
@@ -69,7 +69,7 @@ export function Knowledge() {
     <div className="screen-in wide">
       <div className="screen-head">
         <h1>知识库</h1><span className="sub">你在学的概念、写过的话和笔记</span>
-        <a className="ghost head-action" href={`${paths.settings}#export`}>导出 Markdown</a>
+        <SpaLink className="ghost head-action" href={`${paths.settings}#export`}>导出 Markdown</SpaLink>
       </div>
       <ReviewBar version={version} />
       <div className="subtabs" role="tablist" ref={tabsRef}>

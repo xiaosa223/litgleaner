@@ -88,7 +88,7 @@ const settings: ModelSettingsView = {
   daily_budget_usd: 3,
 };
 
-test("已有真实配置时预填它：沿用提供方名、地址和已保存的 key，价格仍需确认", () => {
+test("已有真实配置时预填它：沿用提供方名、地址、已保存的 key 和价格", () => {
   const form = formFromSettings(settings);
   assert.equal(form.preset, "deepseek");
   assert.equal(form.provider, "deepseek");
@@ -96,6 +96,14 @@ test("已有真实配置时预填它：沿用提供方名、地址和已保存�
   assert.equal(form.keySaved, true);
   assert.equal(form.keyHint, "1234");
   assert.equal(form.dailyBudget, "3");
+  assert.equal(form.inputPrice, "");
+  const withPrices: ModelSettingsView = {
+    ...settings,
+    tasks: [{ ...settings.tasks[0], input_price: 0.25, output_price: 1.5 }, ...settings.tasks.slice(1)],
+  };
+  const restored = formFromSettings(withPrices);
+  assert.equal(restored.inputPrice, "0.25");
+  assert.equal(restored.outputPrice, "1.5");
 });
 
 test("修改已有配置只预选这个提供方的任务和还没有真实模型的任务，不抢走其他提供方的任务", () => {

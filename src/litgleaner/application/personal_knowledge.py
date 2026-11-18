@@ -21,9 +21,9 @@ from litgleaner.domain.knowledge import (
 )
 from litgleaner.domain.mastery import MasteryState
 
-StatusFilter = Literal["all", "learning", "mastered"]
+StatusFilter = Literal["all", "learning", "mastered", "dismissed"]
 Grouping = Literal["recent", "paper", "kind"]
-STATUS_FILTERS: tuple[StatusFilter, ...] = ("all", "learning", "mastered")
+STATUS_FILTERS: tuple[StatusFilter, ...] = ("all", "learning", "mastered", "dismissed")
 GROUPINGS: tuple[Grouping, ...] = ("recent", "paper", "kind")
 MAX_LIMIT = 200
 
@@ -145,7 +145,7 @@ def _chosen(
     roots = sorted(
         root
         for root, value in personal.statuses.items()
-        if value in PERSONAL_STATUSES and status in ("all", value)
+        if (value in PERSONAL_STATUSES if status == "all" else value == status)
     )
     members = concept_links.groups(ctx, roots) if query.strip() else {}
     chosen: dict[str, Concept] = {}

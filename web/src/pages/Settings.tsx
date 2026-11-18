@@ -124,8 +124,8 @@ export function Settings() {
         <Seg label="视图" value={view} onChange={setView} options={[["pdf", "原版"], ["flow", "段落"]]} />
       </div>
       <div className="setting">
-        <div><b>打开论文时显示</b><span className="d">覆盖和对照会按段落翻译，翻译会产生模型费用；段落视图里覆盖按对照显示</span></div>
-        <Seg label="翻译" value={mode} onChange={setMode} options={[["off", "原文"], ["overlay", "覆盖"], ["column", "对照"]]} />
+        <div><b>打开论文时显示</b><span className="d">原版视图下支持并排和覆盖，窄屏或段落视图自动退回覆盖或双栏对照；未翻译的段落需点击翻译</span></div>
+        <Seg label="翻译" value={mode} onChange={setMode} options={[["off", "原文"], ["parallel", "并排"], ["overlay", "覆盖"], ["column", "对照"]]} />
       </div>
       </div>
 
