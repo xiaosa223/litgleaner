@@ -13,11 +13,16 @@ from typing import Any
 import httpx
 from pydantic import Field
 
-from litgleaner.adapters.common.download import PdfDownloader, Resolver, system_resolver
+from litgleaner.adapters.common.download import (
+    MarkupDownloader,
+    PdfDownloader,
+    Resolver,
+    system_resolver,
+)
 from litgleaner.adapters.common.options import FullTextOptions, parse_options
 from litgleaner.adapters.common.records import alias_value
 from litgleaner.domain.identity import Alias, normalize_arxiv_id
-from litgleaner.ports.fulltext import FullText, FullTextRequest
+from litgleaner.ports.fulltext import FullText, FullTextRequest, StructuredText
 
 _ARXIV_DOI = re.compile(r"^10\.48550/arxiv\.(.+)$", re.IGNORECASE)
 
@@ -52,6 +57,13 @@ class ArxivFullText:
             transport=transport,
             resolver=resolver,
         )
+        self._markup = MarkupDownloader(
+            allow_fake_ip=self._options.allow_proxy_fake_ip,
+            max_bytes=self._options.max_pdf_mb * 1_000_000,
+            timeout=self._options.timeout_seconds,
+            transport=transport,
+            resolver=resolver,
+        )
 
     def fetch(self, request: FullTextRequest) -> FullText | None:
         arxiv_id = arxiv_id_from_aliases(request.aliases)
@@ -60,6 +72,16 @@ class ArxivFullText:
         self._wait_turn()
         content = self._download.fetch(f"{self._options.base_url.rstrip('/')}/pdf/{arxiv_id}")
         return FullText(content, "open", self.name) if content is not None else None
+
+    def fetch_structured(self, request: FullTextRequest) -> StructuredText | None:
+        arxiv_id = arxiv_id_from_aliases(request.aliases)
+        if arxiv_id is None:
+            return None
+        self._wait_turn()
+        content = self._markup.fetch(f"{self._options.base_url.rstrip('/')}/html/{arxiv_id}")
+        if content and (re.search(rb"<article(?=[\s>])", content, re.I) or b"ltx_" in content):
+            return StructuredText(content, "html", "open", self.name)
+        return None
 
     def _wait_turn(self) -> None:
         interval = self._options.min_interval_seconds

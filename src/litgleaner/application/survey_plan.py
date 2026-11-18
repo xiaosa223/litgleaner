@@ -39,7 +39,7 @@ def fingerprint(ctx: AppContext, topic: Topic, settings: SurveySettings) -> str:
             "survey": settings.model_dump(mode="json"),
             "models": models,
             "semantic": rubric.semantic_hash,
-            "policy": rubric.policy_hash,
+            "policy": ctx.rubric_policy_hash(rubric),
             "language": ctx.settings.reading_language,
             "chunker": ctx.settings.chunker.version,
             "token_budget": ctx.settings.assess_token_budget,

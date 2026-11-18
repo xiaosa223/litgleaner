@@ -1,5 +1,3 @@
-"""组装程序：配置里的适配器名称在这里变成具体实现。新增适配器只改注册表。"""
-
 import os
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -32,6 +30,8 @@ from litgleaner.adapters.llm.anthropic import AnthropicMessagesLLM
 from litgleaner.adapters.llm.gemini import GeminiLLM
 from litgleaner.adapters.llm.local_agent import LocalAgentLLM
 from litgleaner.adapters.llm.openai import OpenAIChatLLM, OpenAIResponsesLLM
+from litgleaner.adapters.parsers.academic_html import HtmlAcademicParser
+from litgleaner.adapters.parsers.jats_xml import JatsXmlParser
 from litgleaner.adapters.parsers.mineru_cloud import MinerUCloudParser
 from litgleaner.adapters.parsers.pdf_text import PdfTextParser
 from litgleaner.adapters.renderers.plain_text import PlainTextRenderer
@@ -59,11 +59,11 @@ from litgleaner.infra.db.store import SqlStore
 from litgleaner.infra.topic_files import DraftFiles
 from litgleaner.ports.blobstore import BlobStore
 from litgleaner.ports.embedder import Embedder
-from litgleaner.ports.fulltext import FullTextProvider
+from litgleaner.ports.fulltext import FullTextProvider, StructuredFormat
 from litgleaner.ports.inbound import CardClick
 from litgleaner.ports.library import ReferenceLibrary
 from litgleaner.ports.llm import LLM
-from litgleaner.ports.parser import Parser
+from litgleaner.ports.parser import Parser, StructuredParser
 from litgleaner.ports.publisher import Publisher, Renderer
 from litgleaner.ports.secrets import SecretStore
 from litgleaner.ports.source import Source
@@ -121,6 +121,10 @@ FULLTEXT: Mapping[str, Callable[[BuildArgs], FullTextProvider]] = {
         a.options, contact_email=a.contact, api_key=a.optional_secret(ZOTERO_KEY)
     ),
 }
+STRUCTURED_PARSERS: Mapping[StructuredFormat, StructuredParser] = {
+    "html": HtmlAcademicParser(),
+    "jats_xml": JatsXmlParser(),
+}
 PARSERS: Mapping[str, Callable[[BuildArgs], Parser]] = {
     "fake_parser": lambda _: FakeParser(),
     "pdf_text": lambda _: PdfTextParser(),
@@ -144,7 +148,6 @@ PUBLISHERS: Mapping[str, Callable[[BuildArgs], Publisher]] = {
     ),
 }
 LIBRARIES: Mapping[str, Callable[[BuildArgs], ReferenceLibrary]] = {
-    # 本地 key 由 litgleaner zotero authorize 写入私有文件，也可以用环境变量覆盖。
     "fake_library": lambda _: FakeLibrary(),
     "zotero_local": lambda a: ZoteroLocalLibrary(
         a.options, api_key=read_local_key(os.environ, default_key_file())
@@ -247,7 +250,6 @@ def build_llm(
         )
     selected = config.llm.local_agents.selected
     if selected is not None:
-        # 保留 tasks.ask 作为 API 配置；停用本机助手即可恢复，其他任务路由不变。
         previous = config.llm.tasks.get("ask")
         prompt = prompts[previous.prompt if previous else "ask"]
         routes["ask"] = TaskRoute(
@@ -293,14 +295,9 @@ def build_embedder(config: LoadedConfig) -> Embedder | None:
     return _pick(EMBEDDERS, "本地嵌入", item.adapter)(item, config.embedding_cache_dir)
 
 
-authorize_zotero = bootstrap_args.authorize_zotero
-zotero_status = bootstrap_args.zotero_status
-
-
 def build_feishu_listener(
     config: LoadedConfig, channel: str | None, on_click: Callable[[CardClick], None]
 ) -> tuple[FeishuListener, Callable[[str, str], None]]:
-    """组装指定渠道或同一应用的全部渠道；无可用渠道时不读凭据、不加载 SDK。"""
     channels = {
         name: item
         for name, item in config.channels.items()
@@ -377,6 +374,7 @@ def build_context(
         sources=sources,
         fulltext=_build_fulltext(config),
         parser=parser,
+        structured_parsers=STRUCTURED_PARSERS,
         llm=build_llm(config, store, now, allow_missing_keys=allow_missing_llm_keys),
         channels=_build_channels(config),
         library=build_library(config),
@@ -389,8 +387,14 @@ def build_context(
         topics=config.topics,
         glossaries=config.glossaries,
         journal_sets=config.journal_sets,
+        venue_catalog=config.venue_catalog,
+        preprint_alias=lambda alias: alias.scheme in {"preprint", "arxiv", "biorxiv", "medrxiv"},
         rubrics=config.rubrics,
         routes=config.routes,
         source_capture=capture,
         topic_drafts=DraftFiles(config.settings_dir / "topics"),
     )
+
+
+authorize_zotero = bootstrap_args.authorize_zotero
+zotero_status = bootstrap_args.zotero_status

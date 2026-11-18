@@ -181,4 +181,10 @@ class FakeLLM:
         level = int(match.group(1)) if match else _DEFAULT_LEVEL
         keys = request.schema["properties"]["dimensions"]["required"]
         answer = {"level": level, "reason": "演示理由", "quote": None}
-        return {"dimensions": dict.fromkeys(keys, answer), "goal_links": []}
+        data: dict[str, Any] = {"dimensions": dict.fromkeys(keys, answer), "goal_links": []}
+        if schema := request.schema["properties"].get("exclusions"):
+            data["exclusions"] = {
+                key: {"triggered": False, "reason": "演示判断", "quote": None}
+                for key in schema["required"]
+            }
+        return data

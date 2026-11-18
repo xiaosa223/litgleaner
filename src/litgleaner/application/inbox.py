@@ -10,6 +10,7 @@
 
 import hashlib
 import logging
+from dataclasses import replace
 from pathlib import PurePath
 
 from ulid import ULID
@@ -163,9 +164,11 @@ def add_pdf(ctx: AppContext, file_name: str, content: bytes, identifier: str | N
         ctx.store.papers.add_artifact(artifact, now)
         current = ctx.store.papers.get_fulltext(paper_id)
         if current is None or current.pdf_sha256 is None:  # 已有 PDF 时不替换；取不到时用上传的
-            state = FullTextState(
-                paper_id,
-                "available",
+            state = replace(
+                current or FullTextState(paper_id, "available"),
+                status="available",
+                doc_key=None,
+                quality=None,
                 pdf_sha256=sha256,
                 provider=USER_PROVIDER,
                 license_basis=USER_LICENSE,

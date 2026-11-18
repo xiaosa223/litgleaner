@@ -58,7 +58,7 @@ def _topic_entries(ctx: AppContext, paper_id: str) -> tuple[dict[str, dict[str, 
             for row in own
             if rubric
             and row.assessment.semantic_hash == rubric.semantic_hash
-            and row.policy_hash == rubric.policy_hash
+            and row.policy_hash == ctx.rubric_policy_hash(rubric)
             and row.assessment.input_hash == expected_input
         ]
         chosen = current[-1] if current else own[-1]

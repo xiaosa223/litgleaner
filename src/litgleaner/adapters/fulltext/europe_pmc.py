@@ -20,12 +20,17 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import Field
 
-from litgleaner.adapters.common.download import PdfDownloader, Resolver, system_resolver
+from litgleaner.adapters.common.download import (
+    MarkupDownloader,
+    PdfDownloader,
+    Resolver,
+    system_resolver,
+)
 from litgleaner.adapters.common.http import HttpClient
 from litgleaner.adapters.common.options import FullTextOptions, parse_options
 from litgleaner.adapters.common.records import alias_value
-from litgleaner.domain.errors import SchemaChanged, TransientError
-from litgleaner.ports.fulltext import FullText, FullTextRequest
+from litgleaner.domain.errors import AuthFailed, SchemaChanged, TransientError
+from litgleaner.ports.fulltext import FullText, FullTextRequest, StructuredText
 
 DEFAULT_BASE_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 _RENDER = "https://europepmc.org/articles/{pmcid}?pdf=render"
@@ -69,6 +74,13 @@ class EuropePmcFullText:
             transport=transport,
             resolver=resolver,
         )
+        self._markup = MarkupDownloader(
+            allow_fake_ip=self._options.allow_proxy_fake_ip,
+            max_bytes=self._options.max_pdf_mb * 1_000_000,
+            timeout=self._options.timeout_seconds,
+            transport=transport,
+            resolver=resolver,
+        )
 
     def fetch(self, request: FullTextRequest) -> FullText | None:
         pmcid = alias_value(request.aliases, "pmcid")
@@ -83,6 +95,40 @@ class EuropePmcFullText:
             return found
         return self._first_pdf(_pdf_links(record))
 
+    def fetch_structured(self, request: FullTextRequest) -> StructuredText | None:
+        pmcid = alias_value(request.aliases, "pmcid")
+        if pmcid and (found := self._cloud_xml(pmcid.upper())):
+            return found
+        try:
+            record = self._lookup(pmcid, alias_value(request.aliases, "doi"), allow_missing=True)
+        except AuthFailed:
+            return None
+        if record is None or record.get("isOpenAccess") != "Y":
+            return None
+        found_pmcid = record.get("pmcid")
+        if (
+            not isinstance(found_pmcid, str)
+            or not re.fullmatch(r"PMC\d+", found_pmcid)
+            or (pmcid and found_pmcid != pmcid.upper())
+        ):
+            return None
+        if not pmcid and (found := self._cloud_xml(found_pmcid)):
+            return found
+        return self._xml(f"{self._options.base_url.rstrip('/')}/{found_pmcid}/fullTextXML")
+
+    def _cloud_xml(self, pmcid: str) -> StructuredText | None:
+        try:
+            url = self._cloud_copy_url(pmcid, "xml")
+        except AuthFailed:
+            return None
+        return self._xml(url) if url else None
+
+    def _xml(self, url: str) -> StructuredText | None:
+        content = self._markup.fetch(url)
+        if content and re.search(rb"<(?:[\w.-]+:)?article(?=[\s>])", content):
+            return StructuredText(content, "jats_xml", "open", self.name)
+        return None
+
     def _first_pdf(self, urls: list[str]) -> FullText | None:
         for url in urls[: self._options.max_links]:
             content = self._download.fetch(url)
@@ -90,7 +136,9 @@ class EuropePmcFullText:
                 return FullText(content, "open", self.name)
         return None
 
-    def _lookup(self, pmcid: str | None, doi: str | None) -> Mapping[str, Any] | None:
+    def _lookup(
+        self, pmcid: str | None, doi: str | None, *, allow_missing: bool = False
+    ) -> Mapping[str, Any] | None:
         if pmcid:
             clause = f"PMCID:{_quoted(pmcid.upper())}"
         elif doi:
@@ -100,10 +148,17 @@ class EuropePmcFullText:
         params = {"query": clause, "format": "json", "resultType": "core", "pageSize": "1"}
         if self._contact:
             params["email"] = self._contact
-        results = _search_results(self._http.get_json("/search", params))
+        body = self._http.get_json("/search", params, allow_missing=allow_missing)
+        if body is None and allow_missing:
+            return None
+        results = _search_results(body)
         return results[0] if results else None
 
     def _from_cloud(self, pmcid: str) -> FullText | None:
+        url = self._cloud_copy_url(pmcid, "pdf")
+        return self._first_pdf([url]) if url else None
+
+    def _cloud_copy_url(self, pmcid: str, extension: str) -> str | None:
         """PMC 开放子集的云端副本：先列出元数据文件找最新版本，再按元数据给出的地址下载。"""
         if not self._options.use_pmc_cloud or not re.fullmatch(r"PMC\d+", pmcid):
             return None
@@ -116,8 +171,7 @@ class EuropePmcFullText:
         meta = self._http.get_json(f"{root}/{key}", allow_missing=True)
         if not isinstance(meta, Mapping) or meta.get("is_pmc_openaccess") is not True:
             return None
-        url = _cloud_url(root, meta.get("pdf_url"))
-        return self._first_pdf([url]) if url else None
+        return _cloud_url(root, meta.get(f"{extension}_url"), extension)
 
 
 def _quoted(value: str) -> str:
@@ -150,12 +204,16 @@ def _latest_metadata_key(listing: str | None, pmcid: str) -> str | None:
     return versions[max(versions)] if versions else None
 
 
-def _cloud_url(root: str, value: Any) -> str | None:
+def _cloud_url(root: str, value: Any, extension: str) -> str | None:
     """s3://pmc-oa-opendata/PMC1.1/PMC1.1.pdf?md5=... 转成 HTTPS 地址。只认这个存储桶。"""
     if not isinstance(value, str):
         return None
     parts = urlsplit(value)
-    if parts.scheme != "s3" or parts.netloc != _CLOUD_BUCKET or not parts.path.endswith(".pdf"):
+    if (
+        parts.scheme != "s3"
+        or parts.netloc != _CLOUD_BUCKET
+        or not parts.path.endswith(f".{extension}")
+    ):
         return None
     return f"{root}{parts.path}"
 

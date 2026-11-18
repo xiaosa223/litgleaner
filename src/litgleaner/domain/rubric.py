@@ -1,6 +1,6 @@
 """评价指标：配置即定义，总分只由这里的纯函数计算，LLM 不参与。"""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -9,6 +9,34 @@ from pydantic import Field, model_validator
 from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.goal_links import goal_links_schema
 from litgleaner.domain.hashing import stable_hash
+from litgleaner.domain.rubric_rules import (
+    BibliometricsConfig,
+    CitationImpactRule,
+    ExclusionRule,
+    PreprintPolicy,
+    VenueImpactRule,
+)
+
+__all__ = [
+    "MAX_SCORE",
+    "SCORING_VERSION",
+    "BibliometricsConfig",
+    "CitationImpactRule",
+    "Dimension",
+    "ExclusionRule",
+    "Gate",
+    "LevelScale",
+    "Levels",
+    "Metric",
+    "PreprintPolicy",
+    "Provisional",
+    "Rubric",
+    "ScoreResult",
+    "Tier",
+    "VenueImpactRule",
+    "apply_fulltext_constraint",
+    "compute_score",
+]
 
 Levels = Mapping[str, int | None]
 MAX_SCORE = 100
@@ -63,7 +91,7 @@ class ScoreResult:
 
 
 class Rubric(FrozenModel):
-    schema_version: Literal[1]
+    schema_version: Literal[1, 2] = 1
     id: str
     metric: Metric
     levels: LevelScale
@@ -71,6 +99,8 @@ class Rubric(FrozenModel):
     gates: tuple[Gate, ...]
     tiers: tuple[Tier, ...]
     provisional: Provisional
+    exclusions: tuple[ExclusionRule, ...] = ()
+    bibliometrics: BibliometricsConfig | None = None
 
     @model_validator(mode="after")
     def _validate_consistency(self) -> "Rubric":
@@ -83,12 +113,23 @@ class Rubric(FrozenModel):
         keys = [dim.key for dim in self.dimensions]
         if not keys or len(set(keys)) != len(keys):
             raise ValueError("维度不能为空，key 不能重复")
-        if sum(dim.weight for dim in self.dimensions) != MAX_SCORE:
+        if len({rule.key for rule in self.exclusions}) != len(self.exclusions):
+            raise ValueError("排除项 key 不能重复")
+        if sum(dim.weight for dim in self.dimensions) + self._bibliometric_weight() != MAX_SCORE:
             raise ValueError("权重总和必须为 100")
         allowed = {str(level) for level in range(self.levels.max + 1)}
         for dim in self.dimensions:
             if not set(dim.anchors) <= allowed:
                 raise ValueError(f"维度 {dim.key} 的锚点超出等级范围")
+
+    def _bibliometric_weight(self) -> int:
+        if self.bibliometrics is None:
+            return 0
+        bib = self.bibliometrics
+        weights = [rule.weight for rule in (bib.venue_impact, bib.citation_impact) if rule.enabled]
+        if 0 in weights:
+            raise ValueError("启用的文献计量维度权重必须大于 0")
+        return sum(weights)
 
     def _check_gates(self) -> None:
         keys = {dim.key for dim in self.dimensions}
@@ -117,6 +158,11 @@ class Rubric(FrozenModel):
         """决定 LLM 要回答什么。变化后旧等级失效，需要付费重评。"""
         return stable_hash(
             {
+                **(
+                    {"exclusions": [rule.model_dump(exclude={"label"}) for rule in self.exclusions]}
+                    if self.exclusions
+                    else {}
+                ),
                 "levels": self.levels.model_dump(),
                 "dimensions": [
                     {
@@ -135,6 +181,11 @@ class Rubric(FrozenModel):
         """决定等级如何换算成分数。变化后本地重算，不产生 LLM 费用。"""
         return stable_hash(
             {
+                **(
+                    {"bibliometrics": self.bibliometrics.model_dump()}
+                    if self.bibliometrics and self.bibliometrics.affects_policy
+                    else {}
+                ),
                 "scoring_version": SCORING_VERSION,
                 "weights": {dim.key: dim.weight for dim in self.dimensions},
                 "gates": [gate.model_dump() for gate in self.gates],
@@ -142,6 +193,16 @@ class Rubric(FrozenModel):
                 "provisional": self.provisional.model_dump(),
             }
         )
+
+    def effective_policy_hash(self, venue_catalog_hash: str | None = None) -> str:
+        policy = self.policy_hash
+        if (
+            venue_catalog_hash is not None
+            and self.bibliometrics
+            and self.bibliometrics.venue_impact.uses_catalog
+        ):
+            return stable_hash({"policy": policy, "venue_catalog": venue_catalog_hash})
+        return policy
 
     @property
     def fallback_tier(self) -> str:
@@ -164,7 +225,7 @@ class Rubric(FrozenModel):
             },
         }
         keys = [dim.key for dim in self.dimensions]
-        return {
+        schema: dict[str, Any] = {
             "type": "object",
             "additionalProperties": False,
             "required": ["dimensions", "goal_links"],
@@ -179,6 +240,31 @@ class Rubric(FrozenModel):
             },
         }
 
+        if self.exclusions:
+            schema["required"].append("exclusions")
+            schema["properties"]["exclusions"] = _exclusions_schema(self.exclusions)
+        return schema
+
+
+def _exclusions_schema(rules: tuple[ExclusionRule, ...]) -> dict[str, Any]:
+    answer = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["triggered", "reason", "quote"],
+        "properties": {
+            "triggered": {"type": ["boolean", "null"]},
+            "reason": {"type": "string", "maxLength": 400},
+            "quote": {"type": ["string", "null"], "maxLength": 800},
+        },
+    }
+    keys = [rule.key for rule in rules]
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": keys,
+        "properties": dict.fromkeys(keys, answer),
+    }
+
 
 def _check_levels(rubric: Rubric, levels: Levels) -> None:
     keys = {dim.key for dim in rubric.dimensions}
@@ -191,11 +277,10 @@ def _check_levels(rubric: Rubric, levels: Levels) -> None:
             raise ValueError(f"维度 {key} 的等级 {level} 超出范围")
 
 
-def _weighted_score(rubric: Rubric, levels: Levels) -> int:
+def _weighted_score(rubric: Rubric, levels: Levels, extra: Iterable[tuple[int, int | None]]) -> int:
     """整数运算避免浮点误差，并且四舍五入（内置 round 是银行家舍入）。"""
-    known = [
-        (dim.weight, levels[dim.key]) for dim in rubric.dimensions if levels[dim.key] is not None
-    ]
+    weighted = [(dim.weight, levels[dim.key]) for dim in rubric.dimensions]
+    known = [(weight, level) for weight, level in (*weighted, *extra) if level is not None]
     denominator = sum(weight for weight, _ in known) * rubric.levels.max
     if denominator == 0:
         return 0
@@ -217,14 +302,30 @@ def _undetermined(rubric: Rubric, levels: Levels, fulltext_used: bool) -> tuple[
     )
 
 
-def compute_score(rubric: Rubric, levels: Levels, *, fulltext_used: bool) -> ScoreResult:
+def compute_score(
+    rubric: Rubric,
+    levels: Levels,
+    *,
+    fulltext_used: bool,
+    triggered_exclusions: Collection[str] = (),
+    bibliometric_weights_levels: Iterable[tuple[int, int | None]] = (),
+    objective_gated: bool = False,
+) -> ScoreResult:
     """维度为空有两种原因：缺全文（临时分，不能必读）和无法判断（不限制等级，只做标记）。"""
     _check_levels(rubric, levels)
-    score = _weighted_score(rubric, levels)
+    score = _weighted_score(rubric, levels, bibliometric_weights_levels)
     provisional = not fulltext_used and any(dim.requires_fulltext for dim in rubric.dimensions)
     # 门槛维度为空同样不放行，交给误杀抽查
     gated = any(
         (level := levels[gate.dimension]) is None or level < gate.min_level for gate in rubric.gates
+    )
+    gated = (
+        gated
+        or objective_gated
+        or any(
+            rule.key in triggered_exclusions and (fulltext_used or not rule.requires_fulltext)
+            for rule in rubric.exclusions
+        )
     )
     if gated:
         tier = rubric.fallback_tier

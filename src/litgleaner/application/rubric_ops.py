@@ -1,12 +1,16 @@
 """修改评价指标后的两种操作：免费重算和付费重评。"""
 
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 
 from litgleaner.application.context import AppContext
 from litgleaner.application.pipeline import RunReport, run_stages
+from litgleaner.application.stages.archive import write_archive
 from litgleaner.application.stages.assess import assess_job, assessment_input_hash
+from litgleaner.application.stages.score import ScoreStage
 from litgleaner.application.topics import WorkPlan, estimate
 from litgleaner.domain.errors import ConfigError
+from litgleaner.domain.topic import Topic
 
 
 @dataclass(frozen=True)
@@ -18,6 +22,21 @@ class _Pending:
 def rescore(ctx: AppContext) -> RunReport:
     """用已有维度等级重算分数并更新归档，不产生 LLM 费用。"""
     return run_stages(ctx, ("score", "archive"))
+
+
+def rescore_topics(ctx: AppContext, topics: Iterable[Topic]) -> int:
+    stage = ScoreStage()
+    rescored = 0
+    papers: set[str] = set()
+    for topic in topics:
+        papers.update(ctx.store.judgments.relevant_papers(topic.id, topic.topic_hash))
+        for job in stage.plan_topic(ctx, topic):
+            if paper_id := stage.score_assessment(ctx, job.payload):
+                papers.add(paper_id)
+                rescored += 1
+    for paper_id in sorted(papers):
+        write_archive(ctx, paper_id)
+    return rescored
 
 
 def _pending_papers(ctx: AppContext, topic_id: str, since: str | None) -> tuple[_Pending, ...]:
@@ -57,6 +76,8 @@ def reassess(ctx: AppContext, topic_id: str, since: str | None, dry_run: bool) -
     topic = ctx.topics[topic_id]
     rubric = ctx.rubrics[topic.rubric]
     now = ctx.now_iso()
-    for item in pending:
+    queued = sum(
         ctx.store.jobs.enqueue(assess_job(item.paper_id, topic, rubric, item.input_hash), now)
-    return plan
+        for item in pending
+    )
+    return replace(plan, papers=queued)

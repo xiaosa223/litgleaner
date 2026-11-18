@@ -8,7 +8,7 @@ import httpx
 import pytest
 from tests.helpers.http import Router, public_resolver
 
-from litgleaner.adapters.common.download import PdfDownloader, system_resolver
+from litgleaner.adapters.common.download import MarkupDownloader, PdfDownloader, system_resolver
 from litgleaner.adapters.common.http import HttpClient, user_agent
 from litgleaner.adapters.common.query import boolean_query, matches_terms
 from litgleaner.adapters.common.records import RecordBuilder, ensure_supported
@@ -309,13 +309,12 @@ def test_download_refuses_private_and_non_http_targets(url: str):
     assert router.requests == []
 
 
-def test_download_checks_every_redirect_hop():
-    router = (
-        Router()
-        .reply("pub.example.org", 302, headers={"Location": "http://127.0.0.1/secret.pdf"})
-        .reply("127.0.0.1", body=PDF)
-    )
-    assert downloader(router).fetch("https://pub.example.org/a") is None
+@pytest.mark.parametrize("download_type", [PdfDownloader, MarkupDownloader])
+@pytest.mark.parametrize("target", ["http://cdn.example.org/a", "https://127.0.0.1/a"])
+def test_download_checks_every_redirect_hop(download_type, target):
+    router = Router().reply("pub.example.org", 302, headers={"Location": target})
+    client = download_type(transport=router.transport, resolver=public_resolver)
+    assert client.fetch("https://pub.example.org/a") is None
     assert len(router.requests) == 1
 
 
@@ -328,9 +327,11 @@ def test_download_follows_public_redirects():
     assert downloader(router).fetch("https://pub.example.org/a") == PDF
 
 
-def test_download_stops_at_size_limit():
+@pytest.mark.parametrize("download_type", [PdfDownloader, MarkupDownloader])
+def test_download_stops_at_size_limit(download_type):
     router = Router().reply("/big", body=PDF + b"y" * 2000)
-    assert downloader(router, max_bytes=1000).fetch("https://pub.example.org/big") is None
+    client = download_type(transport=router.transport, resolver=public_resolver, max_bytes=1000)
+    assert client.fetch("https://pub.example.org/big") is None
 
 
 def test_download_sends_extra_headers_only_to_given_url():
@@ -381,12 +382,13 @@ def test_strip_markup_handles_escaped_tags_and_real_angle_brackets(raw: str, exp
     assert strip_markup(raw) == expected
 
 
-def test_download_gives_up_when_total_time_exceeds_deadline():
+@pytest.mark.parametrize("download_type", [PdfDownloader, MarkupDownloader])
+def test_download_gives_up_when_total_time_exceeds_deadline(download_type):
     ticks = iter([0.0, 10.0, 500.0, 900.0])
     router = Router().on(
         "/slow", lambda _: httpx.Response(200, content=iter([PDF[:20], PDF[20:40], PDF[40:]]))
     )
-    pdf = PdfDownloader(
+    pdf = download_type(
         transport=router.transport,
         resolver=public_resolver,
         deadline_seconds=180,

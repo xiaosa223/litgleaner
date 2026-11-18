@@ -9,13 +9,16 @@ import httpx
 import pytest
 
 from litgleaner import bootstrap
+from litgleaner.adapters.sources.arxiv import ArxivSource
 from litgleaner.adapters.sources.crossref import CrossrefSource
+from litgleaner.adapters.sources.europe_pmc import EuropePmcSource
 from litgleaner.adapters.sources.semantic_scholar import SemanticScholarSource
 from litgleaner.application.stages.discover import DiscoverStage
 from litgleaner.domain.errors import AuthFailed, SchemaChanged
-from litgleaner.domain.query import InboxDrain, KeywordSearch
+from litgleaner.domain.query import HistoricalSearch, InboxDrain, KeywordSearch
+from litgleaner.ports.source_capture import CaptureScope
 from tests.e2e.source_capture_helpers import inputs
-from tests.helpers.http import FIXTURES
+from tests.helpers.http import FIXTURES, Router, fixture_bytes
 
 
 def _build(harness, monkeypatch, handler, *, adapter="crossref"):
@@ -179,3 +182,31 @@ def test_local_library_capture_keeps_raw_boundary_rows_in_real_receipt(harness, 
     assert attempt.result["records"] == ctx.store.stats()["paper"] == 1
     assert attempt.recipe.credentials == {bootstrap.ZOTERO_KEY: False}
     assert harness.llm_calls() == 0
+
+
+@pytest.mark.parametrize("name", ["arxiv", "europe_pmc"])
+def test_explicit_history_retains_raw_http_inputs_and_does_not_advance_cursor(harness, name):
+    router = Router()
+    if name == "arxiv":
+        body = fixture_bytes("arxiv", "keyword.xml")
+        router.reply("/query", body=body)
+        source = ArxivSource(name, {}, contact_email=None, transport=router.transport)
+    else:
+        body = fixture_bytes("europe_pmc", "search_page1.json")
+        router.reply("/search", body=body)
+        source = EuropePmcSource(name, {}, contact_email=None, transport=router.transport)
+    ctx = harness.ctx
+    query = HistoricalSearch(
+        terms=("model",),
+        since=date(2000, 1, 1),
+        until=date(2026, 11, 5),
+        category="recent",
+        limit=1,
+    )
+    result = ctx.source_capture.fetch(source, query, None, CaptureScope("survey", {"round": 1}))
+    (attempt,) = ctx.store.source_captures.list(name)
+    assert attempt.query == query.model_dump(mode="json") and attempt.status == "returned"
+    assert result.next_cursor is None and attempt.result["next_cursor"] is None
+    assert result.truncated and len(result.records) == 1
+    ((kind, envelope),) = inputs(ctx, attempt)
+    assert kind == "http" and base64.b64decode(json.loads(envelope)["body"]) == body

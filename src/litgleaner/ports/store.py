@@ -1,5 +1,3 @@
-"""数据访问接口。目前只有 SQLite 一种实现，接口用于维持依赖方向。"""
-
 from collections.abc import Iterable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -14,7 +12,7 @@ from litgleaner.domain.rubric import ScoreResult
 from litgleaner.ports import feedback, memory, outline, reading_route, stale, topic_map
 from litgleaner.ports.catalog import CatalogRepo
 from litgleaner.ports.citation import CitationRepo
-from litgleaner.ports.export import ExportSnapshot, TopicExportQuery, TopicExportSnapshot
+from litgleaner.ports.export import ExportStore
 from litgleaner.ports.knowledge import KnowledgeRepo
 from litgleaner.ports.learning import LearningRepo
 from litgleaner.ports.llm import LLMCall
@@ -61,6 +59,9 @@ class FullTextState:
     provider: str | None = None
     license_basis: str | None = None
     quality: str | None = None
+    source_sha256: str | None = None
+    source_format: str | None = None
+    source_provider: str | None = None
 
 
 @dataclass(frozen=True)
@@ -136,6 +137,7 @@ class Assessment:
     evidence: Mapping[str, Any]
     fulltext_used: bool
     goal_links: tuple[GoalLink, ...] = ()
+    created_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -351,7 +353,7 @@ class RunRepo(Protocol):
     def average_llm_cost(self, task: str) -> float | None: ...
 
 
-class Store(memory.MemoryStore, ReextractStore, UserDataStore, Protocol):
+class Store(memory.MemoryStore, ReextractStore, UserDataStore, ExportStore, Protocol):
     @property
     def papers(self) -> PaperRepo: ...
     @property
@@ -394,6 +396,4 @@ class Store(memory.MemoryStore, ReextractStore, UserDataStore, Protocol):
     def topic_outlines(self) -> "outline.OutlineRepo": ...
     def atomic(self) -> AbstractContextManager[None]: ...
     def stats(self) -> dict[str, int]: ...
-    def export_snapshot(self) -> "ExportSnapshot": ...
-    def topic_export_snapshot(self, query: "TopicExportQuery") -> "TopicExportSnapshot": ...
     def stale_snapshot(self) -> "stale.StaleSnapshot": ...

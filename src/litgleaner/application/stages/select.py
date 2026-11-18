@@ -22,7 +22,7 @@ def _candidates(ctx: AppContext, route: Route, topic: Topic) -> tuple[ScoredAsse
             topic_id=topic.id,
             topic_hash=topic.topic_hash,
             semantic_hash=rubric.semantic_hash,
-            policy_hash=rubric.policy_hash,
+            policy_hash=ctx.rubric_policy_hash(rubric),
             tiers=route.tiers,
             channel=route.channel,
             limit=route.limit,

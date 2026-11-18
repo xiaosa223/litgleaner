@@ -22,3 +22,10 @@ def read_optional(path: Path, error_code: str) -> bytes | None:
         return path.read_bytes() if path.exists() else None
     except OSError:
         raise ConfigError(error_code) from None
+
+
+def write_with_backup(path: Path, content: bytes, previous: bytes | None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if previous is not None:
+        atomic_write(path.with_suffix(f"{path.suffix}.bak"), previous)
+    atomic_write(path, content)

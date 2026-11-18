@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from litgleaner.domain.correction import Correction
 from litgleaner.domain.guidance import AnswerCard, Evaluation, Guide
@@ -73,3 +73,8 @@ class TopicExportSnapshot:
     scores: Mapping[str, ScoredAssessment]
     fulltexts: Mapping[str, FullTextState]
     reading: Mapping[str, ReadingState]
+
+
+class ExportStore(Protocol):
+    def export_snapshot(self) -> ExportSnapshot: ...
+    def topic_export_snapshot(self, query: TopicExportQuery) -> TopicExportSnapshot: ...

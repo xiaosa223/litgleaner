@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from litgleaner.application.context import AppContext
 from litgleaner.domain.errors import ConfigError, InvalidRequest
 from litgleaner.domain.hashing import stable_hash
+from litgleaner.domain.rubric import Rubric
 from litgleaner.domain.topic import Topic
 from litgleaner.ports.store import JobSpec, TopicState
 
@@ -73,14 +74,17 @@ def sync_topics(ctx: AppContext) -> tuple[str, ...]:
                 f"重筛历史请执行 topic backfill {topic.id}"
             )
     for topic in active_topics(ctx).values():
-        rubric = ctx.rubrics[topic.rubric]
-        ctx.store.judgments.save_rubric_snapshot(
-            f"{rubric.semantic_hash}:{rubric.policy_hash}",
-            rubric.id,
-            rubric.model_dump_json(),
-            now,
-        )
+        save_rubric_snapshot(ctx, ctx.rubrics[topic.rubric])
     return tuple(warnings)
+
+
+def save_rubric_snapshot(ctx: AppContext, rubric: Rubric) -> None:
+    ctx.store.judgments.save_rubric_snapshot(
+        f"{rubric.semantic_hash}:{ctx.rubric_policy_hash(rubric)}",
+        rubric.id,
+        rubric.model_dump_json(),
+        ctx.now_iso(),
+    )
 
 
 def estimate(ctx: AppContext, task: str, papers: int) -> float | None:

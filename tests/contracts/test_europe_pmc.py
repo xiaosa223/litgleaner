@@ -16,7 +16,13 @@ from litgleaner.adapters.fulltext.europe_pmc import EuropePmcFullText
 from litgleaner.adapters.sources.europe_pmc import EuropePmcSource
 from litgleaner.domain.errors import ConfigError, RateLimited, SchemaChanged, TransientError
 from litgleaner.domain.identity import Alias
-from litgleaner.domain.query import AuthorWatch, CitationWatch, JournalWatch, KeywordSearch
+from litgleaner.domain.query import (
+    AuthorWatch,
+    CitationWatch,
+    HistoricalSearch,
+    JournalWatch,
+    KeywordSearch,
+)
 from litgleaner.ports.fulltext import FullTextRequest
 
 TODAY = date(2026, 11, 5)
@@ -45,7 +51,12 @@ def paged() -> Router:
 
 
 def test_declares_keyword_journal_and_author_queries():
-    assert set(source(Router()).capabilities) == {KeywordSearch, JournalWatch, AuthorWatch}
+    assert set(source(Router()).capabilities) == {
+        KeywordSearch,
+        JournalWatch,
+        AuthorWatch,
+        HistoricalSearch,
+    }
     with pytest.raises(ValueError, match="不支持"):
         source(Router()).fetch(CitationWatch(dois=("10.1/x",)), None)
 
@@ -247,3 +258,72 @@ def test_creative_commons_preprint_counts_as_open():
     found = fulltext(router).fetch(request(Alias("doi", "10.21203/rs.3.rs-6330309/v1")))
     assert found is not None
     assert found.license_basis == "open"
+
+
+@pytest.mark.parametrize("category", ["reviews", "recent", "highly_cited"])
+def test_history_filters_sorts_and_counts_invalid_raw_items(category):
+    item = {"title": "A paper", "firstPublicationDate": "2026-11-04", "id": "P1", "source": "MED"}
+    items = [
+        None,
+        {**item, "pubTypeList": {"pubType": ["review", "Journal Article"]}, "citedByCount": 7},
+        {**item, "title": "A newer paper", "firstPublicationDate": "2026-11-05", "id": "P2"},
+    ]
+    router = Router().reply("/search", json_body={"hitCount": 3, "resultList": {"result": items}})
+    query = HistoricalSearch(
+        terms=("model",), since=date(2026, 11, 1), until=TODAY, category=category, limit=2
+    )
+    result = source(router).fetch(query, "ignored")
+    params = router.params()
+    assert params["query"] == '("model") AND FIRST_PDATE:[2026-11-01 TO 2026-11-05]' + (
+        ' AND PUB_TYPE:"Review"' if category == "reviews" else ""
+    ) + (" sort_date:y" if category != "highly_cited" else "")
+    assert params.get("sort") == ("CITED desc" if category == "highly_cited" else None)
+    assert (params["cursorMark"], params["pageSize"]) == ("*", "2")
+    (record,) = result.records
+    assert record.publication_types == ("review", "Journal Article") and record.citation_count == 7
+    assert result.next_cursor is None and result.truncated
+    assert any("HistoricalSearch.limit=2" in warning for warning in result.warnings)
+
+
+_XML = b"<article><body><p>Text</p></body></article>"
+
+
+def test_structured_xml_uses_verified_cloud_copy():
+    router = cloud(Router()).reply(f"{CLOUD}/PMC3158090.1/PMC3158090.1.xml", body=_XML)
+    found = fulltext(router).fetch_structured(request(Alias("pmcid", "PMC3158090")))
+    assert found and (found.content, found.format, found.license_basis, found.provider) == (
+        _XML,
+        "jats_xml",
+        "open",
+        "europe_pmc",
+    )
+    assert all("/search" not in str(call.url) for call in router.requests)
+
+
+@pytest.mark.parametrize(
+    ("status", "open_access", "body", "expected"),
+    [
+        (200, "Y", _XML, True),
+        (200, "N", _XML, False),
+        (200, "Y", b"<error/>", False),
+        (403, "Y", _XML, False),
+        (404, "Y", _XML, False),
+    ],
+)
+def test_structured_xml_europe_lookup_requires_an_open_record(status, open_access, body, expected):
+    router = cloud(Router(), meta={**CLOUD_META, "is_pmc_openaccess": False})
+    router.reply("/search", json_body=lookup(isOpenAccess=open_access, license=""))
+    router.reply("/PMC3158090/fullTextXML", status, body=body)
+    found = fulltext(router).fetch_structured(request(Alias("doi", "10.1371/journal.pone.0023673")))
+    assert bool(found) is expected
+    assert any(call.url.path.endswith("/fullTextXML") for call in router.requests) == (
+        open_access == "Y"
+    )
+    assert not any(call.url.path.endswith(".xml") for call in router.requests)
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_structured_xml_unavailable_lookup_returns_none(status):
+    router = Router().reply("/search", status)
+    assert fulltext(router).fetch_structured(request(Alias("doi", "10.1000/example"))) is None
+    assert len(router.requests) == 1

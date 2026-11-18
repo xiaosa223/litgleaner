@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from litgleaner.application.activity import ActivityBoard
@@ -11,6 +11,7 @@ from litgleaner.application.qa_live import QALive
 from litgleaner.domain.chunker import ChunkerConfig
 from litgleaner.domain.embedding import EmbeddingSettings
 from litgleaner.domain.glossary import Glossary
+from litgleaner.domain.identity import Alias
 from litgleaner.domain.language import LanguageCode
 from litgleaner.domain.memory_policy import MemoryPolicy
 from litgleaner.domain.outline import TopicOutlineSettings
@@ -20,12 +21,13 @@ from litgleaner.domain.rubric import Rubric
 from litgleaner.domain.survey import SurveySettings
 from litgleaner.domain.topic import Topic
 from litgleaner.domain.topic_map import TopicMapSettings
+from litgleaner.domain.venues import VenueCatalog
 from litgleaner.ports.blobstore import BlobStore
 from litgleaner.ports.document_text import DocumentText
 from litgleaner.ports.embedder import Embedder
-from litgleaner.ports.fulltext import FullTextProvider
+from litgleaner.ports.fulltext import FullTextProvider, StructuredFormat
 from litgleaner.ports.library import ReferenceLibrary
-from litgleaner.ports.parser import Parser
+from litgleaner.ports.parser import Parser, StructuredParser
 from litgleaner.ports.publisher import Publisher, Renderer
 from litgleaner.ports.source import Source
 from litgleaner.ports.source_capture import SourceCapture
@@ -86,6 +88,18 @@ class AppContext:
 
     activity: ActivityBoard = field(default_factory=ActivityBoard)
     qa_live: QALive = field(default_factory=QALive)
+    structured_parsers: Mapping[StructuredFormat, StructuredParser] = field(default_factory=dict)
+
+    venue_catalog: VenueCatalog = field(default_factory=VenueCatalog)
+    preprint_alias: Callable[[Alias], bool] = field(
+        default=lambda alias: alias.scheme == "preprint"
+    )
+
+    def rubric_policy_hash(self, rubric: Rubric) -> str:
+        return rubric.effective_policy_hash(self.venue_catalog.catalog_hash)
+
+    def today(self) -> date:
+        return self.clock().astimezone(self.settings.timezone).date()
 
     def now_iso(self) -> str:
         return self.clock().isoformat()

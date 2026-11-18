@@ -121,7 +121,7 @@ class StaleInputs:
             if (row.topic_id == topic.id and row.topic_hash == topic.topic_hash and row.relevant)
         }
         latest = self.latest_assessments(topic)
-        policy = self.ctx.rubrics[topic.rubric].policy_hash
+        policy = self.ctx.rubric_policy_hash(self.ctx.rubrics[topic.rubric])
         scores: dict[str, ScoredAssessment] = {
             score.assessment.paper_id: score
             for score in self.snapshot.scores

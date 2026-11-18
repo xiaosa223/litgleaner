@@ -23,6 +23,7 @@ from litgleaner.domain.glossary import Glossary, GlossaryTerm
 from litgleaner.domain.topic import Topic, TopicQuery
 from litgleaner.infra.config import LoadedConfig, LocalAgentPreferences, ReasoningEffort
 from litgleaner.infra.model_settings import ModelConfigFile, SecretOverlay, prepare, settings_view
+from litgleaner.infra.rubric_runtime import RubricRuntime
 from litgleaner.infra.run_lock import try_run_lock
 from litgleaner.infra.source_settings import SourceConfigFile, sources_view
 from litgleaner.infra.topic_files import TopicFiles
@@ -55,8 +56,14 @@ class ModelRuntime:
         self._sources = SourceConfigFile(config)
         self._topics = TopicFiles(config.settings_dir / "topics")
         self._ctx = ctx
+        self.rubric_settings = RubricRuntime(
+            config.settings_dir, self._lock, self.snapshot, self._publish_context
+        )
         self._protocols = tuple(name for name in LLMS if not name.startswith("fake_"))
         self._discovered_agents: tuple[Any, ...] | None = None
+
+    def _publish_context(self, ctx: AppContext) -> None:
+        self._ctx = ctx
 
     def _agents(self, *, refresh: bool = False) -> tuple[Any, ...]:
         with self._lock:

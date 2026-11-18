@@ -14,6 +14,7 @@ import { useAsync, type Async } from "../useAsync";
 import { useIndicator, usePaneSlide } from "../useMotion";
 import { QueryTab } from "./TopicQuery";
 import { ExportTab } from "./TopicExport";
+import { RubricTab } from "./TopicRubric";
 import { SettingsTab } from "./TopicSettings";
 import { MapTab, RouteTab } from "./TopicRoute";
 import { SurveyTab } from "./TopicSurvey";
@@ -162,8 +163,8 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
   );
 }
 
-type Tab = "query" | "survey" | "route" | "map" | "export" | "papers" | "settings";
-const TAB_ORDER: Tab[] = ["survey", "route", "map", "export", "query", "papers", "settings"];
+type Tab = "query" | "survey" | "route" | "map" | "export" | "rubric" | "papers" | "settings";
+const TAB_ORDER: Tab[] = ["survey", "route", "map", "export", "query", "rubric", "papers", "settings"];
 
 /** 从别的页面直接打开某个标签：/topics/<id>#route（首页“课题调研”用）。读完就从地址里去掉。 */
 function tabFromHash(): Tab | null {
@@ -189,7 +190,7 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
     return <div className="screen-in">{crumb}<div className="empty"><h2>没有找到这个课题</h2><p>课题文件可能被删除或改名了。</p></div></div>;
   }
   const papers = (inbox.state === "ready" ? mergeLibrary(inbox.data) : []).filter((p) => p.topic_id === topic.id);
-  const labels: Record<Tab, string> = { survey: "调研进度", route: "阅读路线", map: "课题地图", export: "对比与综述", query: "检索词", papers: `每日推荐 ${papers.length}`, settings: "课题设置" };
+  const labels: Record<Tab, string> = { survey: "调研进度", route: "阅读路线", map: "课题地图", export: "对比与综述", query: "检索词", rubric: "评分准则", papers: `每日推荐 ${papers.length}`, settings: "课题设置" };
   const tabs = TAB_ORDER.map((key): [Tab, string] => [key, labels[key]]);
   const tab = chosen ?? (topic.terms === 0 ? "query" : "survey");
   const { label } = topicStatus(topic);
@@ -212,6 +213,9 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
           if (topic.status !== "active" && status === "active") setTab("survey"); // 刚启用：下一步是调研
           reloadList(); reload();
         }} />
+      </div>
+      <div hidden={tab !== "rubric"}>
+        <RubricTab key={topic.id} topicId={topic.id} onChanged={() => { reloadList(); reload(); }} />
       </div>
       <div hidden={tab !== "settings"}>
         <SettingsTab key={topic.id} topic={topic} goQuery={() => setTab("query")} onChanged={() => { reloadList(); reload(); }} />

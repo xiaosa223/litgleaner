@@ -23,6 +23,7 @@ from litgleaner.domain.inbox import InboxItem
 from litgleaner.domain.reading import Annotation, NewAnnotation
 from litgleaner.ports.catalog import CatalogQuery, StatusFilter
 from litgleaner.ports.model_settings import ModelSettings
+from litgleaner.ports.rubric_settings import RubricSettings
 from litgleaner.ports.source_settings import SystemSettings
 from litgleaner.ports.topic_settings import TopicSettings
 from litgleaner.server.citations import install_citation_routes
@@ -35,6 +36,7 @@ from litgleaner.server.model_setup import install_model_routes
 from litgleaner.server.outlines import install_outline_routes
 from litgleaner.server.qa import install_qa_routes
 from litgleaner.server.relations import install_relation_routes
+from litgleaner.server.rubrics import install_rubric_routes
 from litgleaner.server.runtime import Context
 from litgleaner.server.schemas import (
     AddPaperBody,
@@ -252,6 +254,7 @@ def create_app(
     model_settings: ModelSettings | None = None,
     topic_settings: TopicSettings | None = None,
     system_settings: SystemSettings | None = None,
+    rubric_settings: RubricSettings | None = None,
 ) -> FastAPI:
     app = FastAPI(title="拾穗领读器", docs_url=None, redoc_url=None, openapi_url=None)
     install_guard(app, security)
@@ -259,6 +262,7 @@ def create_app(
     app.state.model_settings = model_settings
     app.state.topic_settings = topic_settings
     app.state.system_settings = system_settings
+    app.state.rubric_settings = rubric_settings
     _configuration_errors(app)
 
     @app.exception_handler(NotFound)
@@ -283,6 +287,7 @@ def create_app(
     install_relation_routes(app)
     install_citation_routes(app)
     install_topic_routes(app)
+    install_rubric_routes(app)
     install_export_routes(app)
     install_outline_routes(app)
     _static_routes(app, static_dir)

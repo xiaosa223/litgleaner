@@ -41,3 +41,25 @@ class FakeParser:
             front_matter=(),
             quality="ok",
         )
+
+
+class FakeStructuredParser:
+    parser_id = "fake_structured@1"
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[bytes, str, bytes | None]] = []
+        self.fail_next: list[Exception] = []
+
+    def parse_structured(
+        self, content: bytes, source_sha256: str, pdf: bytes | None = None
+    ) -> ParseResult:
+        self.calls.append((content, source_sha256, pdf))
+        if self.fail_next:
+            raise self.fail_next.pop(0)
+        blocks = (Block("text", content.decode(), 0),) if content else ()
+        return ParseResult(
+            NormalizedDocument(
+                DOCUMENT_SCHEMA_VERSION, source_sha256, self.parser_id, None, blocks, (), "ok"
+            ),
+            raw=None,
+        )

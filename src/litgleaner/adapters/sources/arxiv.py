@@ -25,9 +25,16 @@ from litgleaner.adapters.common.query import boolean_query
 from litgleaner.adapters.common.records import RecordBuilder, ensure_supported
 from litgleaner.adapters.common.text import parse_date, strip_markup
 from litgleaner.adapters.common.window import Window, next_cursor, window_from_cursor
+from litgleaner.adapters.sources.historical_common import HistoryCollector
 from litgleaner.domain.errors import SchemaChanged, TransientError
 from litgleaner.domain.identity import normalize_arxiv_id
-from litgleaner.domain.query import AuthorWatch, IdentifierLookup, KeywordSearch, Query
+from litgleaner.domain.query import (
+    AuthorWatch,
+    HistoricalSearch,
+    IdentifierLookup,
+    KeywordSearch,
+    Query,
+)
 from litgleaner.ports.source import FetchResult
 
 _NS = {
@@ -52,7 +59,9 @@ class _Page:
 
 
 class ArxivSource:
-    capabilities: frozenset[type] = frozenset({KeywordSearch, AuthorWatch, IdentifierLookup})
+    capabilities: frozenset[type] = frozenset(
+        {KeywordSearch, AuthorWatch, IdentifierLookup, HistoricalSearch}
+    )
 
     def __init__(
         self,
@@ -79,6 +88,8 @@ class ArxivSource:
         ensure_supported(self.capabilities, query)
         if isinstance(query, IdentifierLookup):
             return self._lookup(query)
+        if isinstance(query, HistoricalSearch):
+            return self._history(query)
         options = self._options
         window = window_from_cursor(
             cursor,
@@ -97,6 +108,31 @@ class ArxivSource:
             raw=self._http.raw_log(),
         )
 
+    def _history(self, query: HistoricalSearch) -> FetchResult:
+        if query.category != "recent":
+            return FetchResult(
+                (), None, (f"arXiv {query.category} 不支持：无官方综述类型或被引数",)
+            )
+        terms = KeywordSearch(terms=query.terms, required=query.required, exclude=query.exclude)
+        window = Window(query.since, query.until)
+        expression = f"({_expression(terms)}) AND {_date_range(window)}"
+        collector = HistoryCollector(query, RecordBuilder(self.name), self._options.max_records, "")
+        self._http.reset_raw_log()
+        while True:
+            start = collector.seen
+            room = collector.limit - start
+            page = self._page(expression, start, min(room, self._options.page_size))
+            if not page.entries and start < page.total:
+                raise TransientError(f"arXiv 在第 {start} 条处返回空页（共 {page.total} 条）")
+            collector.consume(
+                [{"entry": entry} for entry in page.entries], lambda item: _fields(item["entry"])
+            )
+            if collector.full or collector.seen >= page.total:
+                return collector.result(
+                    self._http.raw_log(),
+                    truncated=page.total > collector.seen or len(page.entries) > room,
+                )
+
     def _lookup(self, query: IdentifierLookup) -> FetchResult:
         builder = RecordBuilder(self.name)
         self._http.reset_raw_log()
@@ -104,7 +140,7 @@ class ArxivSource:
             params = {"id_list": query.arxiv_id, "max_results": "1"}
             page = _parse_feed(self._http.get_text("/query", params) or "")
             for entry in page.entries[:1]:
-                _add(builder, entry)
+                builder.add(**_fields(entry))
         return FetchResult(builder.records, None, builder.warnings, raw=self._http.raw_log())
 
     def _search(self, expression: str, window: Window, builder: RecordBuilder) -> None:
@@ -119,7 +155,7 @@ class ArxivSource:
                 submitted = parse_date(_text(entry, "atom:published"))
                 if submitted is not None and submitted < window.since:
                     return
-                _add(builder, entry)
+                builder.add(**_fields(entry))
                 seen += 1
             if seen >= page.total:
                 return
@@ -191,17 +227,17 @@ def _venue(entry: ET.Element) -> str | None:
     return f"arXiv {term}" if term else "arXiv"
 
 
-def _add(builder: RecordBuilder, entry: ET.Element) -> None:
+def _fields(entry: ET.Element) -> dict[str, Any]:
     names = (strip_markup(_text(a, "atom:name")) for a in entry.findall("atom:author", _NS))
-    builder.add(
-        title=strip_markup(_text(entry, "atom:title")) or "",
-        abstract=strip_markup(_text(entry, "atom:summary")),
-        authors=tuple(name for name in names if name),
-        venue=_venue(entry),
-        published_at=parse_date(_text(entry, "atom:published")),
-        doi=_text(entry, "arxiv:doi"),
-        arxiv_id=normalize_arxiv_id(_text(entry, "atom:id")),
-    )
+    return {
+        "title": strip_markup(_text(entry, "atom:title")) or "",
+        "abstract": strip_markup(_text(entry, "atom:summary")),
+        "authors": tuple(name for name in names if name),
+        "venue": _venue(entry),
+        "published_at": parse_date(_text(entry, "atom:published")),
+        "doi": _text(entry, "arxiv:doi"),
+        "arxiv_id": normalize_arxiv_id(_text(entry, "atom:id")),
+    }
 
 
 def _is_number(text: str) -> bool:

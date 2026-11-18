@@ -51,7 +51,9 @@ def snapshot(ctx: AppContext, topic: Topic) -> TopicExportSnapshot:
     """对比、引用与综述共用同一课题范围的一致来源快照。"""
     rubric = ctx.rubrics[topic.rubric]
     return ctx.store.topic_export_snapshot(
-        TopicExportQuery(topic.id, topic.topic_hash, rubric.semantic_hash, rubric.policy_hash)
+        TopicExportQuery(
+            topic.id, topic.topic_hash, rubric.semantic_hash, ctx.rubric_policy_hash(rubric)
+        )
     )
 
 

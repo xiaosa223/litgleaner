@@ -246,6 +246,11 @@ _SOURCE_EXTENSION = (
     ", source VARCHAR NOT NULL DEFAULT 'model' CONSTRAINT ck_concept_merge_source CHECK "
     "((source='model' AND guide_id IS NOT NULL) OR (source='rule' AND guide_id IS NULL))"
 )
+_FULLTEXT_EXTENSION = (
+    ", source_sha256 VARCHAR, source_format VARCHAR CONSTRAINT ck_fulltext_source_format "
+    "CHECK (source_format IS NULL OR source_format IN ('html', 'jats_xml')), "
+    "source_provider VARCHAR"
+)
 ADDED_COLUMN_VALUES = {"job": None, "concept_occurrence": None, "concept_merge_candidate": "model"}
 
 
@@ -262,7 +267,9 @@ def _assert_extended_definition(before, current, extension, rewrites=()):
 
 
 def assert_added_columns(table, before, after):
-    if table in ADDED_COLUMN_VALUES:
+    if table == "fulltext":
+        assert after == [(*row, None, None, None) for row in before]
+    elif table in ADDED_COLUMN_VALUES:
         assert after == [(*row, ADDED_COLUMN_VALUES[table]) for row in before]
     else:
         assert before == after
@@ -280,6 +287,8 @@ def _assert_definition(table, before, current):
     elif table == "concept_merge_candidate":
         rewrite = ("guide_id VARCHAR NOT NULL,", "guide_id VARCHAR,")
         _assert_extended_definition(before, current, _SOURCE_EXTENSION, (rewrite,))
+    elif table == "fulltext":
+        _assert_extended_definition(before, current, _FULLTEXT_EXTENSION)
     else:
         assert before == current
 

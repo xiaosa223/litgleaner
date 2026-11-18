@@ -145,6 +145,7 @@ class Service:
             model_settings=self._models,
             topic_settings=self._models,
             system_settings=self._models,
+            rubric_settings=self._models.rubric_settings,
         )
         settings = uvicorn.Config(
             app,

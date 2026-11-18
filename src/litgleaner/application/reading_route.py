@@ -75,7 +75,7 @@ def reading_route(ctx: AppContext, topic_id: str, *, limit_per_group: int = 10) 
         raise NotFound(f"课题不存在：{topic_id}")
     rubric = ctx.rubrics[topic.rubric]
     snapshot = ctx.store.reading_routes.snapshot(
-        topic.id, topic.topic_hash, rubric.semantic_hash, rubric.policy_hash
+        topic.id, topic.topic_hash, rubric.semantic_hash, ctx.rubric_policy_hash(rubric)
     )
     statuses = _reading_statuses(ctx)
     candidates: list[RouteCandidate] = []

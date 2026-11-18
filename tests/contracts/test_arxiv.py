@@ -14,7 +14,13 @@ from litgleaner.adapters.fulltext.arxiv import ArxivFullText
 from litgleaner.adapters.sources.arxiv import ArxivSource
 from litgleaner.domain.errors import ConfigError, RateLimited, SchemaChanged, TransientError
 from litgleaner.domain.identity import Alias
-from litgleaner.domain.query import AuthorWatch, IdentifierLookup, JournalWatch, KeywordSearch
+from litgleaner.domain.query import (
+    AuthorWatch,
+    HistoricalSearch,
+    IdentifierLookup,
+    JournalWatch,
+    KeywordSearch,
+)
 from litgleaner.ports.fulltext import FullTextRequest
 
 PDF = b"%PDF-1.5\nbody"
@@ -118,8 +124,10 @@ def source(router: Router, **options) -> ArxivSource:
     )
 
 
-def test_declares_keyword_author_and_identifier_queries_only():
-    assert {KeywordSearch, AuthorWatch, IdentifierLookup} == set(source(Router()).capabilities)
+def test_declares_supported_queries():
+    assert {KeywordSearch, AuthorWatch, IdentifierLookup, HistoricalSearch} == set(
+        source(Router()).capabilities
+    )
     with pytest.raises(ValueError, match="不支持"):
         source(Router()).fetch(JournalWatch(issns=("1234-5678",)), None)
 
@@ -241,3 +249,55 @@ def test_identifier_lookup_uses_id_list_without_date_window():
 def test_identifier_lookup_without_arxiv_id_returns_nothing():
     source = ArxivSource("arxiv", {}, contact_email=None, transport=Router().transport)
     assert source.fetch(IdentifierLookup(doi="10.1/x"), None).records == ()
+
+
+@pytest.mark.parametrize("category", ["reviews", "highly_cited"])
+def test_unsupported_history_categories_do_not_query_or_guess(category):
+    router = Router()
+    query = HistoricalSearch(terms=("survey",), since=TODAY, until=TODAY, category=category)
+    result = source(router).fetch(query, "ignored")
+    assert (result.records, result.next_cursor) == ((), None)
+    assert result.warnings and category in result.warnings[0]
+    assert not router.requests
+
+
+def test_history_recent_uses_explicit_dates_and_raw_budget():
+    router = Router().reply("/query", body=COMPLETE)
+    query = HistoricalSearch(
+        terms=("model",), since=date(2026, 11, 1), until=TODAY, category="recent", limit=2
+    )
+    result = source(router, max_records=1).fetch(query, "ignored")
+    params = router.params()
+    assert (
+        params["search_query"] == '((all:"model")) AND submittedDate:[202611010000 TO 202611052359]'
+    )
+    assert (params["sortBy"], params["sortOrder"], params["max_results"]) == (
+        "submittedDate",
+        "descending",
+        "1",
+    )
+    assert len(result.records) == 1
+    assert result.next_cursor is None and result.truncated
+    assert any("SourceOptions.max_records=1" in warning for warning in result.warnings)
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (200, b"<article><p>Text</p></article>", True),
+        (200, b'<div class="ltx_p">Text</div>', True),
+        (200, b"<html>Missing</html>", False),
+        (404, b"<article>Missing</article>", False),
+    ],
+)
+def test_structured_html_requires_a_successful_article_response(status, body, expected):
+    router = Router().reply("arxiv.org/html/2411.01234", status, body=body)
+    found = fulltext(router).fetch_structured(request(Alias("doi", "10.48550/arxiv.2411.01234")))
+    assert bool(found) is expected
+    if found:
+        assert (found.content, found.format, found.license_basis, found.provider) == (
+            body,
+            "html",
+            "open",
+            "arxiv",
+        )

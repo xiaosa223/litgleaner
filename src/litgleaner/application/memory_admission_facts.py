@@ -3,6 +3,7 @@
 import logging
 
 from litgleaner.application.context import AppContext
+from litgleaner.application.documents import parse_job_key
 from litgleaner.application.job_runner import StageReport, run_stage
 from litgleaner.application.stages.base import Stage
 from litgleaner.application.stages.extract import (
@@ -52,9 +53,8 @@ def _parse(ctx: AppContext, paper_id: str, reports: list[StageReport] | None = N
         return False
     if state.doc_key:
         return True
-    if not state.pdf_sha256:
+    if (key := parse_job_key(ctx, state)) is None:
         return False
-    key = f"parse:{paper_id}:{state.pdf_sha256}:{ctx.parser.parser_id}"
     return _run(ctx, ParseStage(), JobSpec(key, "parse", {"paper_id": paper_id}), reports)
 
 
@@ -129,9 +129,12 @@ def has_due_inbox_facts(ctx: AppContext) -> bool:
             key = f"acquire:{paper_id}"
             if ctx.store.jobs.get(key) is None or key in due_acquire:
                 return True
-        elif state.status == "available" and state.pdf_sha256 and not state.doc_key:
-            key = f"parse:{paper_id}:{state.pdf_sha256}:{ctx.parser.parser_id}"
-            if ctx.store.jobs.get(key) is None or key in due_parse:
+        elif (
+            state.status == "available"
+            and not state.doc_key
+            and (parse_key := parse_job_key(ctx, state)) is not None
+        ):
+            if ctx.store.jobs.get(parse_key) is None or parse_key in due_parse:
                 return True
         elif (
             can_extract

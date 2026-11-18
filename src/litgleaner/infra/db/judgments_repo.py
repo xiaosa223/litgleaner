@@ -42,6 +42,7 @@ def _to_assessment(row: Row[Any]) -> Assessment:
         levels=json.loads(row.levels),
         evidence=json.loads(row.evidence),
         fulltext_used=bool(row.fulltext_used),
+        created_at=row.created_at,
         goal_links=tuple(GoalLink.model_validate(item) for item in json.loads(row.goal_links)),
     )
 

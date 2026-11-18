@@ -8,7 +8,7 @@ from typing import Any
 from litgleaner.application import corrections
 from litgleaner.application.cards import build_card, card_from_dict, tier_label
 from litgleaner.application.context import AppContext
-from litgleaner.application.documents import load_document, pdf_key
+from litgleaner.application.documents import document_source_format, load_document, pdf_key
 from litgleaner.application.memory_admission import register
 from litgleaner.application.stages.archive import assessment_entries
 from litgleaner.application.stages.extract import extraction_is_stale
@@ -86,6 +86,7 @@ class PaperView:
     reading: ReadingState | None
     annotations: tuple[Annotation, ...]
     extraction_stale: bool = False
+    source_format: str | None = None
 
 
 @dataclass(frozen=True)
@@ -229,7 +230,7 @@ def _local_recommendations(ctx: AppContext, seen: set[str]) -> list[InboxItem]:
                 topic.id,
                 topic.topic_hash,
                 rubric.semantic_hash,
-                rubric.policy_hash,
+                ctx.rubric_policy_hash(rubric),
                 tiers,
                 "",
                 _RECENT_LIMIT,
@@ -318,6 +319,7 @@ def paper_view(ctx: AppContext, paper_id: str) -> PaperView:
         fulltext_status=fulltext.status if fulltext else None,
         parse_quality=fulltext.quality if fulltext else None,
         has_pdf=bool(fulltext and fulltext.pdf_sha256),
+        source_format=document_source_format(fulltext),
         has_document=bool(fulltext and fulltext.doc_key),
         extraction=extraction.data if extraction else None,
         assessments=_labeled(ctx, assessment_entries(ctx, paper_id)),

@@ -175,8 +175,8 @@ litgleaner/
 | 事实 | `source_cursor` | `(source, query_hash)` | 增量抓取水位 |
 | 事实 | `citation` | `(citing_paper, position)` | 参考文献条目：原始文字、来源（信号源或解析结果）、对上的 `cited_paper`（对不上时为空）；正文中引用它的句子（`contexts`）、信号源给出的意图（`intents`：背景、方法、结果比较）和 `influential`，按来源原样记录。只记关系，不做图谱可视化 |
 | 事实 | `paper_mention` | `(source_kind, source_id, paper)` | 用户笔记或论文正文中按 FTS5 匹配到的库内论文名、方法名的位置（第 12.9 节） |
-| 事实 | `artifact` | `(sha256, kind)` | PDF、归一化文档、解析器原始输出、双语 PDF 等文件的索引、许可依据和保留期 |
-| 事实 | `fulltext` | `paper` | 全文状态：`available`、`parsed`、`unavailable`、`failed` |
+| 事实 | `artifact` | `(sha256, kind)` | PDF、原生结构化全文（`html`、`jats_xml`）、归一化文档、解析器原始输出、双语 PDF 等文件的索引、许可依据和保留期 |
+| 事实 | `fulltext` | `paper` | 全文状态：`available`、`parsed`、`unavailable`、`failed`；同时记录人类阅读的 `pdf_sha256` 与 Agent 消费的原生结构化全文 `source_sha256` / `source_format`（[ADR 0024](adr/0024-structured-fulltext-and-configurable-rubric.md)） |
 | 事实 | `extraction` | `(paper, input_hash, extractor_version)` | 结论、不足、创新点、方法、数据、指标、结果，均带证据 |
 | 事实 | `translation` | `(unit, source_hash, target_lang, glossary_hash, translator_version)` | `unit` 为 `block`（段落及其句对译文）；导出的译文 PDF 只是由这些译文生成的文件，存为 `artifact` |
 | 事实 | `explanation` | `(paper, kind, input_hash, producer_version)` | 领读器生成的背景卡、章节要点、前置阅读指引，带证据 |
@@ -298,10 +298,12 @@ sources:
 - 离线入口只组装所选来源的解析环境，复用既有映射、筛选、配额和引文逻辑；使用录制输入、原选项、原日期和认证占位状态，不构造模型、发布、全文或真实本地资料库，不读取真实凭据。请求顺序、参数或输入摘要失配、缺页、读到未录制输入时明确停止，禁止联网回退。
 - 重放按原业务用途采纳，论文、别名、发现、引文及对应解码版本的完成凭据在同一事务保存；在线游标逐值保持。完成凭据保证同一录制与解码版本幂等，修改解析合同须更新显式解码版本。旧 raw 缺少完整上下文时标为无法忠实重放，不猜测来源、查询或原消费范围。
 
-### 6.4 全文获取
+### 6.4 全文获取（双轨产物）
 
-`FullTextProvider` 按配置顺序依次尝试：用户自己的 Zotero → 预印本（arXiv、PMC 开放子集）→ 开放获取聚合（Unpaywall、OpenAlex、Semantic Scholar、CORE）→ 出版商在 Crossref 登记的文本挖掘链接（订阅文章需机构网络）→ 手动投喂 → 仅摘要。
+全文获取拆分为人类阅读的 **PDF 轨**（`FullTextProvider`）与 Agent 消费的 **原生结构化文本轨**（`StructuredTextProvider`，格式为 `html` 或 `jats_xml`，见 [ADR 0024](adr/0024-structured-fulltext-and-configurable-rubric.md)）：
 
+- `FullTextProvider` 按配置顺序依次尝试：用户自己的 Zotero → 预印本（arXiv、PMC 开放子集）→ 开放获取聚合（Unpaywall、OpenAlex、Semantic Scholar、CORE）→ 出版商在 Crossref 登记的文本挖掘链接（订阅文章需机构网络）→ 手动投喂 → 仅摘要。
+- `StructuredTextProvider` 独立按标识符尝试获取原生结构化全文（如 arXiv 语义 HTML5、PMC 开放子集 JATS XML），即使 PDF 已由本地 Zotero 提供仍可获取结构化源码，避免无谓的 PDF 视觉解析开销；仅拿到结构化源码而暂无 PDF 时，Agent 仍可完成提取、深评与问答。
 - 单个来源出错时继续尝试下一个；全部没拿到且有错误时交给调度重试，不标记为“没有全文”。
 - 第三方 PDF 链接统一由 `adapters/common/download.py` 下载：每一跳都检查不是内网地址，限制大小和总耗时，校验 PDF 文件头。
 - 每个 `artifact` 记录 `license_basis`（`open` / `subscribed` / `user_supplied`），决定保留策略，并保证这些文件不会进入公开渠道。
@@ -352,10 +354,10 @@ public: false                   # 是否允许出现在公开渠道
 - 翻译和就地释义必须使用术语表中的译名；术语表内容的哈希（`glossary_hash`）计入译文指纹。
 - 术语表变化后旧译文不自动重译，打开论文时提示“术语表已更新”，由用户选择是否重译。
 
-**期刊分级**：`journals/<set>.yaml` 的每本期刊可以带 `tier` 标签（如“中科院一区”“CCF-A”）。
+**期刊分级与影响因子**：`journals/<set>.yaml` 的每条记录支持 `issn`、规范化期刊/会议名及别名、`tier` 标签（如“中科院一区”“CCF-A”“Q1”）和可选 `impact_factor`（[ADR 0024](adr/0024-structured-fulltext-and-configurable-rubric.md)）。
 
-- 分级数据由用户导入：导师或学校给的 CSV，在设置页导入。项目不内置受授权限制的分区数据。
-- 卡片显示期刊分级，路由可以按分级过滤。
+- 分级与影响因子数据由用户导入：导师或学校给的 CSV/TSV，在设置页导入并写入 `journals/`。项目不内置受授权限制的商业分区数据。
+- 卡片显示期刊分级，评分准则可按分级与影响因子确定性赋分或过滤，修改后零模型费用重算。
 
 ### 7.2 起草检索式
 
@@ -507,19 +509,20 @@ reading_value = round( Σ(weight × level / levels.max) / Σ(weight) × 100 )   
 | **缺全文**：只有摘要，`requires_fulltext` 的维度 | 代码按全文状态置空，不看模型回答 | 结果标记为临时分 `provisional`，不能进入 `must_read`；达到 `provisional.min_score` 时归入 `need_fulltext`，推送时附“需要全文”操作 |
 | **无法判断**：有输入但模型给不出等级 | 模型返回空 | 只按可判断维度计算，不限制等级，结果标记 `undetermined` 并在卡片上注明哪些维度无法判断 |
 
-- **门槛**：门槛维度低于 `min_level` 时直接归入兜底等级（`drop`）。门槛维度为空时同样不放行，并进入误杀抽查。
-- 启动时校验：权重总和为 100、等级和门槛合法、`tiers` 完整、`provisional.tier` 不与普通等级重名。校验失败直接退出。
+- **门槛与硬性排除项**：门槛维度低于 `min_level` 时直接归入兜底等级（`drop`）；门槛维度为空时同样不放行，并进入误杀抽查。指标还可选配置布尔型硬性排除清单 `exclusions`（每条需大模型返回触发理由与原文引证，经 `verify_quote` 核验通过才触发，缺全文时 `requires_fulltext` 排除项置空），触发任一条直接归入兜底等级（[ADR 0024](adr/0024-structured-fulltext-and-configurable-rubric.md)）。
+- **确定性文献计量信号（`bibliometrics`）**：可选开启 `venue_impact`（期刊/会议分区与影响因子，支持预印本豁免/基准分/拦截策略）与 `citation_impact`（按发表时长归一化的年均被引与课题内共被引次数，默认带新论文保护期 `grace_days` 豁免），并支持客观硬门槛。两项均由 `domain` 纯函数直接从元数据、引文事实和 `journals/` 分级表算出等级，不经过大模型；启用时其权重与主观维度权重之和必须为 100，且仅计入 `policy_hash`。
+- 启动与保存时校验：主观维度与已启用文献计量项的权重总和为 100、等级和门槛合法、`tiers` 完整、`provisional.tier` 不与普通等级重名。校验失败直接拒绝。
 - 门槛维度不能是 `requires_fulltext` 维度：只读摘要时它必然为空，所有摘要论文都会被门槛挡掉，进不了 `need_fulltext`。
-- 算分规则本身（上面的公式和处理方式）有版本号，计入 `policy_hash`。规则变化后已有分数按新规则零费用重算。
+- 算分规则本身（上面的公式和处理方式）有版本号，计入 `policy_hash`。规则、文献计量参数或期刊分级表变化后已有分数按新规则零费用重算。
 
 ### 8.3 修改指标的两种情况
 
-直接改 JSON，git 记录历史，系统保存快照。系统用两个哈希判断影响范围：
+支持在课题页“评分准则”标签可视化配置（含内置维度库、场景预设模板、自定义维度、硬性排除项、文献计量权重与规则），底层与命令行读写同一份 `config/rubrics/<id>.json`，git 记录历史，系统保存快照。系统用两个哈希判断影响范围：
 
 | 修改内容 | 变化的哈希 | 处理方式 | 费用 |
 |---|---|---|---|
-| 权重、门槛、等级线 | `policy_hash` | `litgleaner rubric rescore`，用已有维度等级重算 | 零 LLM 费用 |
-| 增删维度、问题、锚点 | `semantic_hash` | `litgleaner rubric reassess <主题>` 先预览，加 `--execute` 按范围重评 | 有 LLM 费用 |
+| 权重、门槛、等级线、`bibliometrics`（影响因子/被引规则）、期刊分级表 | `policy_hash` | `litgleaner rubric rescore`（界面保存时自动执行），用已有维度等级与客观事实重算 | 零 LLM 费用 |
+| 增删主观维度、问题、锚点、硬性排除清单 `exclusions` | `semantic_hash` | `litgleaner rubric reassess <主题>` 先预览，加 `--execute`（或界面显式确认）按范围重评 | 有 LLM 费用 |
 
 只有 `semantic_hash` 和 `policy_hash` 都相同的分数才能直接比较。选文只使用当前画像和当前指标下的分数，没有重算的旧分数不参与排序。
 
@@ -558,7 +561,10 @@ class NormalizedDocument:
     quality: Literal["ok", "degraded"]
 ```
 
-默认使用 MinerU 精准 API 的 `vlm` 模型（适配器 `mineru_cloud`）。不使用只返回 Markdown 的轻量接口，因为它没有页码、坐标和结构信息，生成不了上面的格式。不耗额度的备选是 `pdf_text`，英文论文效果接近，中文期刊明显较差（对比见 [parser-comparison](experiments/2026-11-05-parser-comparison.md)）。
+**解析策略：原生结构化格式优先，MinerU 兜底**（[ADR 0024](adr/0024-structured-fulltext-and-configurable-rubric.md)）：
+
+1. 若 `fulltext` 带有原生结构化源码（`html` 对应语义学术 HTML5、`jats_xml` 对应 NISO JATS 全文 XML），优先使用确定性的 `StructuredParser` 直接转换为 `NormalizedDocument`（完整保留章节层级、LaTeX/MathML 公式、HTML 表格与结构化参考文献，零额度且毫秒级完成）；若同时拥有 PDF，则在本地用 `pypdf` 文字行坐标将结构化块对齐回零基 `page` 与 `0–1000` `bbox` 供领读器原版视图跳页和高亮。
+2. **仅当没有可用的原生结构化源码，或结构化解析失败/为空时**，才使用 PDF 解析器转换 PDF：默认使用 MinerU 精准 API 的 `vlm` 模型（适配器 `mineru_cloud`）。不使用只返回 Markdown 的轻量接口，因为它没有页码、坐标和结构信息，生成不了上面的格式。不耗额度的备选是 `pdf_text`，英文论文效果接近，中文期刊明显较差（对比见 [parser-comparison](experiments/2026-11-05-parser-comparison.md)）。
 
 **MinerU 字段映射**（`*_content_list.json`）：
 
@@ -1038,11 +1044,11 @@ LLM 输出来自不可信的论文内容：所有输出都限制长度；发给�
 | 入口 | 回答的问题 | 内容 |
 |---|---|---|
 | 今天（首页） | 现在该做什么 | 顶部是课题调研（每个启用课题的调研状态和一个主操作：开始调研、进度、结果入口；没有课题时“调研一个课题”，[ADR 0015](adr/0015-survey-speed-and-entry.md)）；然后是继续读（在读的论文和读到的位置）、今日复习（到期数和一个按钮，直接进入复习会话）、新推荐（优先取已推送卡片，未配置或尚未生成外部渠道推送时直接展示当前启用课题下达到推荐等级的已评分论文）；待读超期的必读论文置顶（第 13.1 节） |
-| 课题 | 这个方向有什么，我覆盖到哪里了 | 每个研究画像一页：调研进度和覆盖度、阅读路线、课题地图、对比表、综述骨架（第 7.5、14 节）；检索式、术语表、推送频率在这里编辑 |
+| 课题 | 这个方向有什么，我覆盖到哪里了 | 每个研究画像一页：调研进度和覆盖度、阅读路线、课题地图、对比表、综述骨架（第 7.5、14 节）；检索式、术语表、评分准则、推送频率在这里编辑 |
 | 文库 | 我读过什么、存了什么 | 所有有阅读状态或笔记的论文，按在读、待读、已读、放弃和课题筛选 |
 | 知识库 | 我懂了什么 | 个人知识库（第 12.7 节）：顶部复习条，“概念”标签下是待整理和我的概念，“笔记”标签是全部笔记和高亮的汇总；复习会话是独立的全屏路由，从这里和首页进入 |
 | 对话 | 我读过的论文里怎么说 | 全库问答会话（第 12.4 节，[ADR 0019](adr/0019-chat-threads-and-streaming-draft.md)）：会话列表、当前回答者、带核验引文的回答 |
-| 设置 | — | 模型和花费、语言、渠道、Zotero、本机 agent、数据目录和导出 |
+| 设置 | — | 模型和花费、学术数据源、期刊分级与影响因子导入、本地向量、语言、渠道、Zotero、本机 agent、数据目录和导出 |
 
 导航上另有两个常驻操作：添加论文、全局检索。
 

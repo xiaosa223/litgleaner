@@ -16,3 +16,11 @@ class Parser(Protocol):
     parser_id: str
 
     def parse(self, pdf: bytes, sha256: str) -> ParseResult: ...
+
+
+class StructuredParser(Protocol):
+    parser_id: str
+
+    def parse_structured(
+        self, content: bytes, source_sha256: str, pdf: bytes | None = None
+    ) -> ParseResult: ...

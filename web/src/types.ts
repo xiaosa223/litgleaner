@@ -127,6 +127,7 @@ export interface PaperView {
   identifiers: Record<string, string>;
   fulltext_status: string | null;
   parse_quality: string | null;
+  source_format?: string | null;
   has_pdf: boolean;
   has_document: boolean;
   extraction: Record<string, unknown> | null;

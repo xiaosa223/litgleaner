@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { ModelSetupForm } from "../ModelSetup";
 import { LocalAgents } from "../AgentSettings";
+import { VenueSettings } from "../VenueSettings";
 import { taskSummary } from "../modelForm";
 import { usePref, useTranslateMode } from "../prefs";
 import type { View } from "../ReaderHeader";
@@ -176,6 +177,7 @@ export function Settings() {
   const configured = rows.some((row) => row.status === "ready");
   useEffect(() => {
     if (window.location.hash === "#export") document.getElementById("export")?.scrollIntoView({ block: "center" });
+    if (window.location.hash === "#venues") document.getElementById("venues")?.scrollIntoView({ block: "center" });
   }, []);
   return (
     <div className="screen-in">
@@ -214,6 +216,8 @@ export function Settings() {
       <LocalAgents onChanged={reloadModels} />
 
       <SourcesSettings />
+
+      <VenueSettings />
 
       <EmbeddingSettings />
 

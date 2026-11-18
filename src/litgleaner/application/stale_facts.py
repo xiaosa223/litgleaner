@@ -129,12 +129,14 @@ def check_scores(basis: StaleInputs) -> tuple[StaleItem, ...]:
         saved = basis.assessments[record.id]
         reasons, unchecked, selected = _assessment_checks(basis, saved)
         topic = basis.ctx.topics.get(record.topic_id)
-        if topic is not None and score.policy_hash != basis.ctx.rubrics[topic.rubric].policy_hash:
+        if topic is not None and score.policy_hash != basis.ctx.rubric_policy_hash(
+            basis.ctx.rubrics[topic.rubric]
+        ):
             reasons.append("权重、门槛或等级线策略已变化，可显式零费用重算")
         selected = bool(
             selected
             and topic is not None
-            and score.policy_hash == basis.ctx.rubrics[topic.rubric].policy_hash
+            and score.policy_hash == basis.ctx.rubric_policy_hash(basis.ctx.rubrics[topic.rubric])
             and _input_matches(basis, record, topic)
         )
         result.append(

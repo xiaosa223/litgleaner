@@ -1,7 +1,7 @@
-"""按外部 API 给出的链接下载 PDF。
+"""按外部 API 给出的链接下载 PDF 或结构化全文。
 
 链接来自第三方数据，不可信：只允许 http(s)，每一跳重定向都检查目标不是内网或本机，
-限制大小，并且只接受以 %PDF- 开头的内容。拿不到就返回 None，让下一个全文来源接着试。
+限制大小。PDF 只接受以 %PDF- 开头的内容；结构化全文由调用者验证。
 已知残留风险：检查和连接之间的 DNS 重绑定无法在这一层完全排除。
 
 代理的 fake-IP 模式（Clash、Surge、Shadowrocket 等）会把所有域名解析到 198.18.0.0/15，
@@ -19,7 +19,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from litgleaner.adapters.common.http import retry_after_seconds, user_agent
-from litgleaner.domain.errors import RateLimited
+from litgleaner.domain.errors import RateLimited, TransientError
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +81,11 @@ def _internal_name(host: str) -> bool:
     return name == "localhost" or "." not in name or name.endswith(_INTERNAL_SUFFIXES)
 
 
-class PdfDownloader:
+class _Downloader:
+    _accept: str
+    _magic: bytes
+    _retry_failures = False
+
     def __init__(
         self,
         *,
@@ -100,7 +104,7 @@ class PdfDownloader:
         self._allow_fake_ip = allow_fake_ip
         self._client = httpx.Client(
             # 链接指向任意第三方主机，不带联系邮箱，避免把邮箱泄露给它们。
-            headers={"User-Agent": user_agent(None), "Accept": "application/pdf,*/*"},
+            headers={"User-Agent": user_agent(None), "Accept": self._accept},
             timeout=timeout,
             follow_redirects=False,
             transport=transport,
@@ -136,6 +140,10 @@ class PdfDownloader:
                         continue
                     return self._read(current, response, deadline)
             except httpx.HTTPError as error:
+                if self._retry_failures:
+                    raise TransientError(
+                        f"下载失败 {_host(current)}：{type(error).__name__}"
+                    ) from error
                 logger.info("下载失败 %s：%s", _host(current), type(error).__name__)
                 return None
         logger.info("重定向次数过多：%s", _host(url))
@@ -161,13 +169,15 @@ class PdfDownloader:
         if status == 429:
             wait = retry_after_seconds(response.headers.get("Retry-After"))
             raise RateLimited(f"{_host(url)} 限制下载频率", retry_after_seconds=wait)
+        if self._retry_failures and 500 <= status < 600:
+            raise TransientError(f"{_host(url)} 返回 HTTP {status}")
         if status != 200:
             logger.info("%s 返回 HTTP %s，视为没有全文", _host(url), status)
             return None
         chunks: list[bytes] = []
         total = 0
         for chunk in response.iter_bytes():
-            if not chunks and not chunk.startswith(PDF_MAGIC[: len(chunk)]):
+            if not chunks and not chunk.startswith(self._magic[: len(chunk)]):
                 return None
             total += len(chunk)
             if self._monotonic() > deadline:
@@ -178,7 +188,18 @@ class PdfDownloader:
                 return None
             chunks.append(chunk)
         content = b"".join(chunks)
-        return content if content.startswith(PDF_MAGIC) else None
+        return content if content and content.startswith(self._magic) else None
+
+
+class PdfDownloader(_Downloader):
+    _accept = "application/pdf,*/*"
+    _magic = PDF_MAGIC
+
+
+class MarkupDownloader(_Downloader):
+    _accept = "text/html,application/xml,text/xml,*/*"
+    _magic = b""
+    _retry_failures = True
 
 
 def _downgrades(source: str, target: str) -> bool:

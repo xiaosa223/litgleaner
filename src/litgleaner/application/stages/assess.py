@@ -90,17 +90,27 @@ def _needs_assessment(
 
 
 def _dimension_prompt(rubric: Rubric) -> str:
+    dimensions = [
+        {
+            "key": dim.key,
+            "label": dim.label,
+            "question": dim.question,
+            "anchors": dict(dim.anchors),
+            "requires_fulltext": dim.requires_fulltext,
+        }
+        for dim in rubric.dimensions
+    ]
+    if not rubric.exclusions:
+        return json.dumps(dimensions, ensure_ascii=False, indent=2)
     return json.dumps(
-        [
-            {
-                "key": dim.key,
-                "label": dim.label,
-                "question": dim.question,
-                "anchors": dict(dim.anchors),
-                "requires_fulltext": dim.requires_fulltext,
-            }
-            for dim in rubric.dimensions
-        ],
+        {
+            "dimensions": dimensions,
+            "exclusions": [rule.model_dump() for rule in rubric.exclusions],
+            "instructions": (
+                "逐项判断排除条件；触发时必须提供逐字原文引证。"
+                "证据不足或缺少所需全文时，triggered 置 null。"
+            ),
+        },
         ensure_ascii=False,
         indent=2,
     )
@@ -115,6 +125,23 @@ def _evidence(dimensions: Mapping[str, Any], source: str, sent: str) -> dict[str
         }
         for key, item in dimensions.items()
     }
+
+
+def _assessment_evidence(
+    rubric: Rubric, data: Mapping[str, Any], source: str, sent: str, *, fulltext_used: bool
+) -> dict[str, Any]:
+    evidence = _evidence(data["dimensions"], source, sent)
+    if rubric.exclusions:
+        exclusions = data["exclusions"]
+        verified = _evidence(exclusions, source, sent)
+        evidence["_exclusions"] = [
+            rule.key
+            for rule in rubric.exclusions
+            if (fulltext_used or not rule.requires_fulltext)
+            and exclusions[rule.key]["triggered"] is True
+            and verified[rule.key]["verified"]
+        ]
+    return evidence
 
 
 def _assessment_result(
@@ -144,7 +171,9 @@ def _assessment_result(
         semantic_hash=rubric.semantic_hash,
         input_hash=input_hash,
         levels=apply_fulltext_constraint(rubric, raw_levels, fulltext_used),
-        evidence=_evidence(dimensions, original, clean_untrusted(source.text)),
+        evidence=_assessment_evidence(
+            rubric, result.data, original, clean_untrusted(source.text), fulltext_used=fulltext_used
+        ),
         fulltext_used=fulltext_used,
         model=result.model,
         prompt_version=result.prompt_version,

@@ -127,6 +127,13 @@ fulltext = Table(
     Column("provider", String),
     Column("license_basis", String),
     Column("quality", String),
+    Column("source_sha256", String),
+    Column("source_format", String),
+    Column("source_provider", String),
+    CheckConstraint(
+        "source_format IS NULL OR source_format IN ('html', 'jats_xml')",
+        name="ck_fulltext_source_format",
+    ),
     Column("updated_at", String, nullable=False),
 )
 

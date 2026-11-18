@@ -1,6 +1,8 @@
 """读写统一文档，并给 LLM 准备论文内容。"""
 
+import hashlib
 import re
+from typing import cast
 
 from litgleaner.application.codec import compress, compress_json, decompress_json
 from litgleaner.application.context import AppContext
@@ -8,33 +10,95 @@ from litgleaner.domain.chunker import ChunkedDocument, chunk_document
 from litgleaner.domain.document import NormalizedDocument
 from litgleaner.domain.evidence import select_chunks
 from litgleaner.domain.paper import Paper
+from litgleaner.ports.fulltext import FullText, StructuredFormat, StructuredText
+from litgleaner.ports.parser import StructuredParser
+from litgleaner.ports.store import Artifact, FullTextState
 
 _UNSAFE = re.compile(r"[^a-zA-Z0-9_-]")
 
 
+def _document_prefix(sha256: str) -> str:
+    return f"doc/{sha256[:2]}/{sha256[2:4]}/{sha256}."
+
+
 def document_key(sha256: str, parser_id: str) -> str:
     safe = _UNSAFE.sub("_", parser_id)
-    return f"doc/{sha256[:2]}/{sha256[2:4]}/{sha256}.{safe}.json.zst"
+    return f"{_document_prefix(sha256)}{safe}.json.zst"
 
 
 def pdf_key(sha256: str) -> str:
     return f"pdf/{sha256[:2]}/{sha256[2:4]}/{sha256}.pdf"
 
 
-def save_document(ctx: AppContext, document: NormalizedDocument) -> tuple[str, bytes]:
-    key = document_key(document.source_pdf_sha256, document.parser_id)
+def structured_key(sha256: str, source_format: str) -> str:
+    return f"source/{sha256[:2]}/{sha256[2:4]}/{sha256}.{source_format}"
+
+
+def save_input(ctx: AppContext, found: FullText | StructuredText) -> Artifact:
+    sha256 = hashlib.sha256(found.content).hexdigest()
+    kind: str
+    if isinstance(found, StructuredText):
+        kind, key = found.format, structured_key(sha256, found.format)
+    else:
+        kind, key = "pdf", pdf_key(sha256)
+    ctx.blobs.put(key, found.content)
+    return Artifact(sha256, kind, key, len(found.content), found.provider, found.license_basis)
+
+
+def structured_parser(ctx: AppContext, state: FullTextState) -> StructuredParser | None:
+    source_format = state.source_format
+    if state.source_sha256 and source_format in {"html", "jats_xml"}:
+        return ctx.structured_parsers.get(cast(StructuredFormat, source_format))
+    return None
+
+
+def parse_job_key(ctx: AppContext, state: FullTextState) -> str | None:
+    parser = structured_parser(ctx, state)
+    if parser is not None:
+        pdf = f":{state.pdf_sha256}:{ctx.parser.parser_id}" if state.pdf_sha256 else ""
+        return f"parse:{state.paper_id}:{state.source_sha256}:{parser.parser_id}{pdf}"
+    if state.pdf_sha256:
+        return f"parse:{state.paper_id}:{state.pdf_sha256}:{ctx.parser.parser_id}"
+    return None
+
+
+def _input_digest(source: str, alignment_sha256: str | None) -> str:
+    if alignment_sha256 is None:
+        return source
+    return hashlib.sha256(f"{source}:{alignment_sha256}".encode()).hexdigest()
+
+
+def document_digest(document: NormalizedDocument, alignment_sha256: str | None) -> str:
+    return _input_digest(document.source_pdf_sha256, alignment_sha256)
+
+
+def document_source_format(state: FullTextState | None) -> str | None:
+    if state is None or not state.doc_key or not state.source_sha256:
+        return None
+    digest = _input_digest(state.source_sha256, state.pdf_sha256)
+    return state.source_format if state.doc_key.startswith(_document_prefix(digest)) else None
+
+
+def save_document(
+    ctx: AppContext, document: NormalizedDocument, *, alignment_sha256: str | None = None
+) -> tuple[str, bytes]:
+    key = document_key(document_digest(document, alignment_sha256), document.parser_id)
     payload = compress_json(document.to_dict())
     ctx.blobs.put(key, payload)
     return key, payload
 
 
 def save_parser_raw(
-    ctx: AppContext, document: NormalizedDocument, raw: bytes | None
+    ctx: AppContext,
+    document: NormalizedDocument,
+    raw: bytes | None,
+    *,
+    alignment_sha256: str | None = None,
 ) -> tuple[str, int] | None:
     """解析器原始输出压缩保存，按保留策略短期留存，用于排查解析问题。"""
     if raw is None:
         return None
-    sha256 = document.source_pdf_sha256
+    sha256 = document_digest(document, alignment_sha256)
     safe = _UNSAFE.sub("_", document.parser_id)
     key = f"parser_raw/{sha256[:2]}/{sha256[2:4]}/{sha256}.{safe}.zst"
     payload = compress(raw)

@@ -165,13 +165,9 @@ class ExtractStage(Stage):
 
     def on_dead(self, ctx: AppContext, payload: Mapping[str, Any]) -> None:
         state = ctx.store.papers.get_fulltext(payload["paper_id"])
-        failed = FullTextState(
-            payload["paper_id"],
-            "failed",
-            pdf_sha256=state.pdf_sha256 if state else None,
-            doc_key=state.doc_key if state else None,
-            provider=state.provider if state else None,
-            license_basis=state.license_basis if state else None,
-            quality=state.quality if state else None,
+        failed = (
+            replace(state, status="failed")
+            if state
+            else FullTextState(payload["paper_id"], "failed")
         )
         ctx.store.papers.save_fulltext(failed, ctx.now_iso())

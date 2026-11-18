@@ -16,6 +16,14 @@ import type {
 } from "./topicExport";
 import type { MapPreview, MapStatus, MapView, ReadingRoute, SurveyPreview, SurveyRound, SurveyStatus, TopicSummary } from "./topicView";
 import type {
+  RubricCatalogView,
+  RubricUpdateBody,
+  SavedTopicRubric,
+  TopicRubricView,
+  VenueCatalogView,
+  VenueImportResult,
+} from "./rubricForm";
+import type {
   Annotation,
   BlockTranslation,
   DocumentView,
@@ -294,6 +302,10 @@ export const api = {
     total_papers: number; cached: number; pending: number; reason: string | null;
   }>("/api/settings/embeddings"),
   reembed: () => send<{ created: number; reused: number; skipped: number }>("POST", "/api/settings/embeddings/reembed", {}),
+  venues: () => get<VenueCatalogView>("/api/settings/venues"),
+  importVenues: (csvText: string, mode: "merge" | "replace") =>
+    send<VenueImportResult>("POST", "/api/settings/venues/import", { csv_text: csvText, mode }),
+  rubricCatalog: () => get<RubricCatalogView>("/api/rubrics/catalog"),
 };
 
 const topicPath = (id: string) => `/api/topics/${encodeURIComponent(id)}`;
@@ -354,4 +366,7 @@ export const topicApi = {
   outlineJob: (id: string, jobKey: string) => get<OutlineStatus>(`${topicPath(id)}/outline/jobs/${encodeURIComponent(jobKey)}`),
   downloadOutline: (id: string, resultId: string) =>
     downloadGet(`${topicPath(id)}/exports/outline?result_id=${encodeURIComponent(resultId)}`),
+  rubric: (id: string) => get<TopicRubricView>(`${topicPath(id)}/rubric`),
+  saveRubric: (id: string, body: RubricUpdateBody) => send<SavedTopicRubric>("PUT", `${topicPath(id)}/rubric`, body),
+  reassessRubric: (id: string) => send<{ queued: number }>("POST", `${topicPath(id)}/rubric/reassess`, {}),
 };

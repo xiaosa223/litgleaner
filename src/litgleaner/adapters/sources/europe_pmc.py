@@ -24,8 +24,15 @@ from litgleaner.adapters.common.query import boolean_query
 from litgleaner.adapters.common.records import RecordBuilder, ensure_supported
 from litgleaner.adapters.common.text import parse_date, strip_markup
 from litgleaner.adapters.common.window import Window, next_cursor, window_from_cursor
-from litgleaner.domain.errors import SchemaChanged, TransientError
-from litgleaner.domain.query import AuthorWatch, JournalWatch, KeywordSearch, Query
+from litgleaner.adapters.sources.europe_pmc_history import fetch_history, quoted, search_results
+from litgleaner.adapters.sources.historical_common import citation_count, publication_types
+from litgleaner.domain.query import (
+    AuthorWatch,
+    HistoricalSearch,
+    JournalWatch,
+    KeywordSearch,
+    Query,
+)
 from litgleaner.ports.source import FetchResult
 
 _BASE_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest"
@@ -38,26 +45,10 @@ class EuropePmcOptions(SourceOptions):
     min_interval_seconds: float = Field(default=0.5, ge=0)
 
 
-def _search_results(body: Any) -> list[Mapping[str, Any]]:
-    """取出 search 响应里的记录。服务端故障有时以 200 + errCode 返回。"""
-    if isinstance(body, Mapping) and body.get("errCode"):
-        message = f"Europe PMC 返回错误 {body.get('errCode')}：{str(body.get('errMsg'))[:200]}"
-        if str(body.get("errCode")).startswith("5"):
-            raise TransientError(message)
-        raise SchemaChanged(message)
-    result_list = body.get("resultList") if isinstance(body, Mapping) else None
-    results = result_list.get("result") if isinstance(result_list, Mapping) else None
-    if not isinstance(results, list):
-        raise SchemaChanged("Europe PMC 返回缺少 resultList.result")
-    return [item for item in results if isinstance(item, Mapping)]
-
-
-def _quoted(value: str) -> str:
-    return '"' + value.replace('"', " ").strip() + '"'
-
-
 class EuropePmcSource:
-    capabilities: frozenset[type] = frozenset({KeywordSearch, JournalWatch, AuthorWatch})
+    capabilities: frozenset[type] = frozenset(
+        {KeywordSearch, JournalWatch, AuthorWatch, HistoricalSearch}
+    )
 
     def __init__(
         self,
@@ -83,6 +74,15 @@ class EuropePmcSource:
 
     def fetch(self, query: Query, cursor: str | None) -> FetchResult:
         ensure_supported(self.capabilities, query)
+        if isinstance(query, HistoricalSearch):
+            return fetch_history(
+                self._http,
+                query,
+                RecordBuilder(self.name),
+                self._options,
+                _fields,
+                contact=self._contact,
+            )
         options = self._options
         window = window_from_cursor(
             cursor,
@@ -114,9 +114,9 @@ class EuropePmcSource:
         mark, seen = "*", 0
         while True:
             body = self._http.get_json("/search", {**params, "cursorMark": mark})
-            items = _search_results(body)
+            items = [item for item in search_results(body) if isinstance(item, Mapping)]
             for item in items[: limit - seen]:
-                _add(builder, item)
+                builder.add(**_fields(item))
             seen += len(items)
             total = _int(body.get("hitCount"))
             if seen >= limit and total > limit:
@@ -129,11 +129,11 @@ class EuropePmcSource:
 
 def _query_text(query: Query, window: Window) -> str:
     if isinstance(query, KeywordSearch):
-        clause = boolean_query(query, phrase=_quoted)
+        clause = boolean_query(query, phrase=quoted)
     elif isinstance(query, JournalWatch):
-        clause = "(" + " OR ".join(f"ISSN:{_quoted(i)}" for i in sorted(query.issns)) + ")"
+        clause = "(" + " OR ".join(f"ISSN:{quoted(i)}" for i in sorted(query.issns)) + ")"
     elif isinstance(query, AuthorWatch):
-        clause = "(" + " OR ".join(f"AUTH:{_quoted(n)}" for n in query.names) + ")"
+        clause = "(" + " OR ".join(f"AUTH:{quoted(n)}" for n in query.names) + ")"
     else:
         raise ValueError(f"不支持的查询：{type(query).__name__}")
     dates = f"FIRST_IDATE:[{window.since.isoformat()} TO {window.until.isoformat()}]"
@@ -202,16 +202,21 @@ def _external_ids(item: Mapping[str, Any]) -> dict[str, str | None]:
     return ids
 
 
-def _add(builder: RecordBuilder, item: Mapping[str, Any]) -> None:
+def _fields(item: Mapping[str, Any]) -> dict[str, Any]:
     journal = _journal(item)
     issn = journal.get("issn") or journal.get("essn")
-    builder.add(
-        title=_title(item.get("title")) or "",
-        abstract=_abstract(item.get("abstractText")),
-        authors=_authors(item),
-        venue=_venue(item),
-        issn=str(issn) if issn else None,
-        published_at=_date(item),
-        doi=item.get("doi"),
-        external_ids=_external_ids(item),
-    )
+    types = item.get("pubTypeList")
+    return {
+        "title": _title(item.get("title")) or "",
+        "abstract": _abstract(item.get("abstractText")),
+        "authors": _authors(item),
+        "venue": _venue(item),
+        "issn": str(issn) if issn else None,
+        "published_at": _date(item),
+        "doi": item.get("doi"),
+        "external_ids": _external_ids(item),
+        "publication_types": publication_types(
+            types.get("pubType") if isinstance(types, Mapping) else None
+        ),
+        "citation_count": citation_count(item.get("citedByCount")),
+    }

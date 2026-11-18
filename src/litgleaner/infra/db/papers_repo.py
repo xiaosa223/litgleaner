@@ -212,6 +212,9 @@ class SqlPaperRepo:
                     provider=row.provider,
                     license_basis=row.license_basis,
                     quality=row.quality,
+                    source_sha256=row.source_sha256,
+                    source_format=row.source_format,
+                    source_provider=row.source_provider,
                 )
         return found
 
@@ -223,6 +226,9 @@ class SqlPaperRepo:
             "provider": state.provider,
             "license_basis": state.license_basis,
             "quality": state.quality,
+            "source_sha256": state.source_sha256,
+            "source_format": state.source_format,
+            "source_provider": state.source_provider,
             "updated_at": now,
         }
         self._db.write(

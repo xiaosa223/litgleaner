@@ -24,6 +24,7 @@ from litgleaner.domain.rubric import Rubric
 from litgleaner.domain.survey import SurveySettings
 from litgleaner.domain.topic import Topic
 from litgleaner.domain.topic_map import TopicMapSettings
+from litgleaner.domain.venues import VenueCatalog, VenueEntry, merge_entries
 
 
 class AdapterConfig(FrozenModel):
@@ -197,7 +198,8 @@ class LLMFile(FrozenModel):
 
 
 class JournalSet(FrozenModel):
-    issns: tuple[str, ...]
+    issns: tuple[str, ...] = ()
+    entries: tuple[VenueEntry, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -215,6 +217,7 @@ class LoadedConfig:
     glossaries: Mapping[str, Glossary] = field(default_factory=dict)
     config_dir: Path | None = None
     memory: MemoryConfig = field(default_factory=MemoryConfig)
+    venue_catalog: VenueCatalog = field(default_factory=VenueCatalog)
 
     @property
     def settings_dir(self) -> Path:
@@ -337,16 +340,26 @@ def _zone(name: str) -> ZoneInfo:
         raise ConfigError(f"无效的时区：{name}") from error
 
 
+def load_journal_sets(directory: Path) -> dict[str, JournalSet]:
+    paths = sorted(directory.glob("*.yaml"), key=lambda path: (path.stem == "venues", path.name))
+    return {path.stem: _load(path, JournalSet) for path in paths}
+
+
+def build_venue_catalog(journals: Mapping[str, JournalSet]) -> VenueCatalog:
+    entries: tuple[VenueEntry, ...] = ()
+    for journal in journals.values():
+        entries = merge_entries(entries, journal.entries, "merge")
+    return VenueCatalog(entries=entries)
+
+
 def load_config(config_dir: Path) -> LoadedConfig:
     directory = config_dir.resolve()
     app = _load(directory / "app.yaml", AppSettings)
     channels = _load(directory / "channels.yaml", ChannelsFile)
     topics = _load_topics(directory / "topics")
     rubrics = _load_rubrics(directory / "rubrics")
-    journals = {
-        path.stem: _load(path, JournalSet).issns
-        for path in sorted(directory.glob("journals/*.yaml"))
-    }
+    journal_files = load_journal_sets(directory / "journals")
+    journals = {name: journal.issns for name, journal in journal_files.items()}
     _check_topics(topics, rubrics, journals)
     _check_routes(channels, topics, rubrics)
     return LoadedConfig(
@@ -361,6 +374,7 @@ def load_config(config_dir: Path) -> LoadedConfig:
         topics=topics,
         rubrics=rubrics,
         journal_sets=journals,
+        venue_catalog=build_venue_catalog(journal_files),
         timezone=_zone(app.timezone),
         glossaries=_load_glossaries(directory / "topics", topics),
         config_dir=directory,

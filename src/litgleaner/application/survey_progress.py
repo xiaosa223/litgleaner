@@ -69,7 +69,7 @@ def survey_progress(
                 if (normalized := normalize_doi(value))
             ),
             semantic_hash=rubric.semantic_hash if rubric else "",
-            policy_hash=rubric.policy_hash if rubric else "",
+            policy_hash=ctx.rubric_policy_hash(rubric) if rubric else "",
         )
         prefix = child_prefix(run_id, iteration)
         jobs = ctx.store.jobs.list_by_prefix(prefix)

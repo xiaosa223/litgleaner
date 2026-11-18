@@ -61,7 +61,9 @@ ieee_alerts:
 
 ## 全文来源
 
-按 `config/app.yaml` 里 `fulltext` 的顺序尝试，第一个拿到 PDF 的生效。单个来源出错不影响后面的来源；全部没拿到且有来源出错时，任务稍后重试。
+每次新获取按 `config/app.yaml` 的 `fulltext` 顺序分别尝试两轨：PDF 供人阅读，每轨采用首个成功的来源；arXiv 的学术 HTML 和 Europe PMC 开放获取的 JATS XML 供 Agent 解析。任一轨成功即有全文；两轨均失败且有临时错误才稍后重试。已有 PDF 或结构化源码的记录不自动补抓。
+
+解析优先使用原生结构化全文；有 PDF 时尝试在本地对齐页码和块坐标。没有原生源码或结构化解析失败时，才使用配置的 PDF 解析器（通常是 MinerU）。只有结构化源码时仍能解析和阅读段落，但没有原版 PDF 视图。
 
 | 名称 | 依据 | 记为 | 环境变量 |
 |---|---|---|---|
@@ -91,10 +93,10 @@ CLI 契约核对版本：上游 `7a233a4df767c7fe64f03491ef1b6abe84d08c34`（MIT
 
 采纳合同：仅接收 `complete/manifest.json` 中 DOI 精确匹配、`status=success`、`verified_match=true` 且位于本次 `complete/pdfs/` 下的文件，再检查 PDF 文件头和字节上限。错误 DOI、未核验文件和附件不进入解析。登录未完成的退出码 2 进入等待；其他异常退出和超时可重试。回执留在 `runs_dir`（默认 `data/instsci/runs`，不入 Git），超时不删除仍被长驻 broker 使用的目录。该目录可能含私有论文和诊断，保留在本机。
 
-**HTTP 下载安全**：下列规则适用于内置 HTTP PDF 下载器；InstSci 浏览器网络由上游管理，采用上述清单与文件验收规则。
+**HTTP 下载安全**：下列规则适用于内置 HTTP PDF 和结构化全文下载器；InstSci 浏览器网络由上游管理，采用上述清单与文件验收规则。
 - 只访问 http(s)，每一跳重定向都检查目标不是内网或本机。
 - 单个文件不超过 80 MB，单个链接总耗时不超过 180 秒。
-- 内容以 `%PDF-` 开头才接受。
+- PDF 必须以 `%PDF-` 开头；结构化全文须匹配预期的学术 HTML 或 JATS XML。
 - 不访问内网主机名（`localhost`、`.local`、`.lan`、`.internal`、不带点的主机名等），不允许从 https 重定向到 http，不带联系邮箱，带密钥的请求头不随重定向发往其他主机。
 - 使用 Clash、Surge、Shadowrocket 等代理的 fake-IP 模式时，域名会被解析到 `198.18.0.0/15`。下载器默认放行这种解析结果，否则无法下载；URL 里直接写的 IP 不享受这个例外。对安全要求更高的部署，在全文来源的 `options` 里写 `allow_proxy_fake_ip: false` 关闭。
 
@@ -114,7 +116,7 @@ CLI 契约核对版本：上游 `7a233a4df767c7fe64f03491ef1b6abe84d08c34`（MIT
 
 ## 显式历史检索
 
-`HistoricalSearch` 是课题调研使用的一次性查询协议，目前由 OpenAlex 和 Semantic Scholar 实现，已接入 [`topic survey`](SURVEY.md)。调用方必须给定 `terms`、`since`、`until`、`category`，可选 `exclude` 和 `limit`（1–1000）。查询不使用日常发现游标或 `lookback_days`，返回 `next_cursor=None`，不加入日常发现计划。
+`HistoricalSearch` 是课题调研使用的一次性查询协议，由 OpenAlex、Semantic Scholar、arXiv 和 Europe PMC 实现，已接入 [`topic survey`](SURVEY.md)。调用方必须给定 `terms`、`since`、`until`、`category`，可选 `exclude` 和 `limit`（1–1000）。查询不使用日常发现游标或 `lookback_days`，返回 `next_cursor=None`，不加入日常发现计划。
 
 | 类别 | 检索依据 |
 |---|---|
@@ -124,11 +126,13 @@ CLI 契约核对版本：上游 `7a233a4df767c7fe64f03491ef1b6abe84d08c34`（MIT
 
 每次最多读取 `min(query.limit, options.max_records)` 个原始条目；重复和无效条目也占限额。达到边界会明确报告截断，不能把返回数量作为全部命中数。综述类型漏标不按标题补猜；未知引用数保留为未知并排在末尾。日期只有年份时，Semantic Scholar 按其接口约定换为当年 1 月 1 日，并报告日期精度提示。
 
-两个来源也保存实际 `publication_types` 和 `citation_count`。库内这些事实只首次补空，不覆盖旧值；总被引数仅是来源快照，阅读路线使用另外统计的课题内引用数。畸形可选字段会被忽略并提示，不丢弃其余有效元数据。
+arXiv 按首次提交日期支持 `recent`；`reviews` 和 `highly_cited` 无官方数据，返回空结果与提示，不发请求。Europe PMC 按 `FIRST_PDATE` 使用显式出版日期窗口，支持三种类别，并读取来源的 `pubTypeList` 与 `citedByCount`。
+
+OpenAlex、Semantic Scholar 和 Europe PMC 保存实际 `publication_types` 和 `citation_count`。库内这些事实只首次补空，不覆盖旧值；总被引数仅是来源快照，阅读路线使用另外统计的课题内引用数。畸形可选字段会被忽略并提示，不丢弃其余有效元数据。
 
 参数依据：[OpenAlex 筛选](https://help.openalex.org/api/filtering.md)、[排序](https://help.openalex.org/api/sorting.md)、[文献类型](https://help.openalex.org/data/work-types.md)及 [Semantic Scholar Graph API](https://api.semanticscholar.org/api-docs/graph)。本次契约测试全部使用模拟响应，未请求真实来源 API。
 
-`HistoricalCitations` 同样由这两个来源实现，按明确的 `dois`、`since`、`until`、`limit` 读取历史被引论文，返回 `next_cursor=None`。调研对每个种子单独查询，按实际目标保存“引用方论文 → 种子”关系；读取上限按原始条目计算，坏条目和重复也占额度。日常 `CitationWatch` 不变。参考文献扩展继续使用 `ReferenceList`，其网络上限与采集后限额区别见[调研说明](SURVEY.md)。
+`HistoricalCitations` 由 OpenAlex 和 Semantic Scholar 实现，按明确的 `dois`、`since`、`until`、`limit` 读取历史被引论文，返回 `next_cursor=None`。调研对每个种子单独查询，按实际目标保存“引用方论文 → 种子”关系；读取上限按原始条目计算，坏条目和重复也占额度。日常 `CitationWatch` 不变。参考文献扩展继续使用 `ReferenceList`，其网络上限与采集后限额区别见[调研说明](SURVEY.md)。
 
 `TermCount` 只由 OpenAlex 实现：一个检索词连同同义词（最多 9 个）、排除词和日期闭区间，用与日常关键词检索相同的 `search.title_abstract_keywords`，`per_page=1`、只取 `id`，结果放在 `FetchResult.total`（`meta.count`），不返回论文。领读器“检索词”标签据此显示每个词近一年的篇数（[说明](TOPIC-DRAFT.md)）；每行一次检索请求，计入 OpenAlex 的用量。有多个来源支持时按名称排序取第一个。`fake_source` 只有在选项 `term_counts: true` 时才支持，演示配置里不开，篇数总是来自真实来源。
 

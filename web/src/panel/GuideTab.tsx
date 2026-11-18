@@ -120,6 +120,11 @@ export function GuideTab({ paper, guide, onJump, onJumpSection, onOpenCard, onCh
           {paper.doi && (
             <a className="link" href={`https://doi.org/${encodeDoiPath(paper.doi)}`} target="_blank" rel="noopener noreferrer">doi:{paper.doi}</a>
           )}
+          {paper.source_format && (
+            <span className="badge b-state" title="Agent 直接读取了原生结构化全文，无需经 PDF 视觉转换">
+              Agent 原生：{paper.source_format === "html" ? "HTML5" : paper.source_format === "jats_xml" ? "JATS XML" : paper.source_format}
+            </span>
+          )}
           <MetadataPrompt paper={paper} onSaved={onChange} />
         </div>
       </div>

@@ -115,7 +115,7 @@ def test_acquire_exposes_provider_and_clears_direct_activity(fails):
         with pytest.raises(WaitingForWork):
             _acquire(ctx, FullTextRequest("p", "title", ()))
     else:
-        assert _acquire(ctx, FullTextRequest("p", "title", ())) is None
+        assert _acquire(ctx, FullTextRequest("p", "title", ())) == (None, None)
     assert board.snapshot() == ()
 
 

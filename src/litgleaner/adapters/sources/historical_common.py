@@ -31,7 +31,7 @@ class HistoryCollector:
     ) -> None:
         self.query, self.builder = query, builder
         self.limit, self.max_records = min(query.limit, max_records), max_records
-        self.review_type, self.seen = review_type, 0
+        self.review_type, self.seen = review_type.casefold(), 0
         self.skipped, self.year_only = 0, 0
         self.unknown_counts, self.unknown_types = 0, 0
 
@@ -56,8 +56,8 @@ class HistoryCollector:
             valid_date = (
                 isinstance(published, date) and self.query.since <= published <= self.query.until
             )
-            valid_type = self.category != "reviews" or self.review_type in data.get(
-                "publication_types", ()
+            valid_type = self.category != "reviews" or any(
+                item.casefold() == self.review_type for item in data.get("publication_types", ())
             )
             if not valid_date or not valid_type:
                 self.skipped += 1
