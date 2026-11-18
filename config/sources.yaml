@@ -1,9 +1,10 @@
 # 增加信号源：写适配器、在 bootstrap.py 注册、在这里加一段。
 # 下线信号源：enabled: false，历史记录会保留。
 #
-# 真实来源默认关闭。启用前先设置联系邮箱（所有来源共用，进入各家 API 的礼貌通道）：
+# 常用免密钥公开来源默认开启；需要 API key 或本地地址的来源默认关闭。
+# 建议设置联系邮箱（所有公开来源共用，进入各家 API 的礼貌通道）：
 #   export LITGLEANER_CONTACT_EMAIL="you@example.org"
-# 然后把需要的来源改成 enabled: true，执行 litgleaner doctor 检查。
+# 也可在领读器“设置 → 学术数据源”里直接开关来源，或执行 litgleaner doctor 检查。
 # 每个来源支持的查询类型、可选项和限额见 docs/SOURCES.md。
 sources:
   # ---- 通用：所有学科 ----

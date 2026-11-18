@@ -1,5 +1,6 @@
 """组装层的适配器参数和凭据检查；具体实现注册仍在 bootstrap。"""
 
+import logging
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -8,15 +9,18 @@ from typing import Any
 
 from litgleaner.adapters.common.capture import configured_options
 from litgleaner.adapters.secrets import SystemSecretStore
+from litgleaner.adapters.zotero.local_api import default_key_file, read_local_key, save_local_key
+from litgleaner.adapters.zotero.writer_local import ZoteroLocalLibrary
 from litgleaner.application.context import RuntimeSettings
 from litgleaner.domain.chunker import ChunkerConfig
 from litgleaner.domain.embedding import EmbeddingSettings
 from litgleaner.domain.errors import ConfigError
 from litgleaner.domain.hashing import stable_hash
-from litgleaner.infra.config import LoadedConfig
+from litgleaner.infra.config import AdapterConfig, LoadedConfig
 from litgleaner.ports.secrets import SecretStore
 from litgleaner.ports.source_capture import SourceRecipe
 
+logger = logging.getLogger(__name__)
 CONTACT_EMAIL = "LITGLEANER_CONTACT_EMAIL"
 
 
@@ -93,6 +97,60 @@ def _survey_sources_version(config: LoadedConfig) -> str:
     sources = {name: item.model_dump(mode="json") for name, item in config.sources.items()}
     fulltext = [item.model_dump(mode="json") for item in config.app.fulltext]
     return stable_hash((sources, fulltext, config.app.parser.model_dump(mode="json")))
+
+
+def can_skip_auto_zotero(config: AdapterConfig, error: ConfigError) -> bool:
+    if config.adapter != "zotero":
+        return False
+    if config.options.get("mode", "local") != "local" or "data_dir" in config.options:
+        return False
+    if "找不到 Zotero 数据目录" in str(error):
+        logger.info("未检测到本机 Zotero 数据目录，已自动跳过 zotero")
+        return True
+    return False
+
+
+def should_fallback_parser(config: AdapterConfig, secrets: SecretStore | None = None) -> bool:
+    if config.adapter != "mineru_cloud":
+        return False
+    store = secrets or SystemSecretStore()
+    if store.get("MINERU_API_TOKEN"):
+        return False
+    logger.warning("未配置 MINERU_API_TOKEN，已自动回退到本机解析器 pdf_text")
+    return True
+
+
+def _zotero_local(config: LoadedConfig) -> ZoteroLocalLibrary:
+    library = config.app.library
+    if library is None or library.adapter != "zotero_local":
+        raise ConfigError("config/app.yaml 的 library 不是 zotero_local，见 docs/CHANNELS.md")
+    return ZoteroLocalLibrary(
+        library.options, api_key=read_local_key(os.environ, default_key_file())
+    )
+
+
+def authorize_zotero(config: LoadedConfig) -> Path:
+    writer = _zotero_local(config)
+    try:
+        key = writer.authorize()
+    finally:
+        writer.close()
+    path = default_key_file()
+    save_local_key(key, path)
+    return path
+
+
+def zotero_status(config: LoadedConfig) -> list[str]:
+    writer = _zotero_local(config)
+    try:
+        writer.probe()
+        lines = ["Zotero 正在运行，本地 API 已开启"]
+        key = read_local_key(os.environ, default_key_file())
+        lines.append("已授权" if key else "未授权：运行 litgleaner zotero authorize")
+        lines.append(f"目标分组：{writer.collection_name}（第一次写入时自动创建）")
+        return lines
+    finally:
+        writer.close()
 
 
 def runtime_settings(config: LoadedConfig) -> RuntimeSettings:

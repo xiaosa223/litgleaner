@@ -144,6 +144,7 @@ class Service:
             context_provider=self._models.snapshot,
             model_settings=self._models,
             topic_settings=self._models,
+            system_settings=self._models,
         )
         settings = uvicorn.Config(
             app,

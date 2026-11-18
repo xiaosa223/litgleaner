@@ -281,6 +281,19 @@ export const api = {
   saveModel: (body: ModelBody) => send<ModelSettingsView>("PUT", "/api/settings/models", body),
   /** 按连接信息列出可用模型：只读列表接口，不计费、不保存（ADR 0013）。 */
   listModels: (body: CatalogBody) => send<CatalogResult>("POST", "/api/settings/models/list", body),
+  sources: () => get<{
+    sources: { name: string; adapter: string; enabled: boolean; active: boolean; missing_credentials: string[]; reason: string | null }[];
+    contact_email_set: boolean;
+  }>("/api/settings/sources"),
+  saveSources: (enabled: Record<string, boolean>) => send<{
+    sources: { name: string; adapter: string; enabled: boolean; active: boolean; missing_credentials: string[]; reason: string | null }[];
+    contact_email_set: boolean;
+  }>("PUT", "/api/settings/sources", { enabled }),
+  embeddings: () => get<{
+    enabled: boolean; model: string | null; dimensions: number | null; available: boolean;
+    total_papers: number; cached: number; pending: number; reason: string | null;
+  }>("/api/settings/embeddings"),
+  reembed: () => send<{ created: number; reused: number; skipped: number }>("POST", "/api/settings/embeddings/reembed", {}),
 };
 
 const topicPath = (id: string) => `/api/topics/${encodeURIComponent(id)}`;

@@ -46,10 +46,10 @@ from litgleaner.adapters.sources.pubmed import PubMedSource
 from litgleaner.adapters.sources.rss import RssSource
 from litgleaner.adapters.sources.semantic_scholar import SemanticScholarSource
 from litgleaner.adapters.zotero.fulltext import ZoteroFullText
-from litgleaner.adapters.zotero.local_api import default_key_file, read_local_key, save_local_key
+from litgleaner.adapters.zotero.local_api import default_key_file, read_local_key
 from litgleaner.adapters.zotero.source import ZoteroSource
 from litgleaner.adapters.zotero.writer_local import ZoteroLocalLibrary
-from litgleaner.application.context import AppContext, ChannelBinding
+from litgleaner.application.context import AppContext, ChannelBinding, RuntimeSettings
 from litgleaner.application.llm_gateway import LLMGateway, Prompt, TaskRoute
 from litgleaner.bootstrap_args import BuildArgs, _llm_key
 from litgleaner.domain.errors import ConfigError
@@ -57,6 +57,7 @@ from litgleaner.domain.hashing import stable_hash
 from litgleaner.infra.config import AdapterConfig, EmbeddingConfig, LoadedConfig
 from litgleaner.infra.db.store import SqlStore
 from litgleaner.infra.topic_files import DraftFiles
+from litgleaner.ports.blobstore import BlobStore
 from litgleaner.ports.embedder import Embedder
 from litgleaner.ports.fulltext import FullTextProvider
 from litgleaner.ports.inbound import CardClick
@@ -281,39 +282,8 @@ def build_embedder(config: LoadedConfig) -> Embedder | None:
     return _pick(EMBEDDERS, "本地嵌入", item.adapter)(item, config.embedding_cache_dir)
 
 
-def _zotero_local(config: LoadedConfig) -> ZoteroLocalLibrary:
-    library = config.app.library
-    if library is None or library.adapter != "zotero_local":
-        raise ConfigError("config/app.yaml 的 library 不是 zotero_local，见 docs/CHANNELS.md")
-    return ZoteroLocalLibrary(
-        library.options, api_key=read_local_key(os.environ, default_key_file())
-    )
-
-
-def authorize_zotero(config: LoadedConfig) -> Path:
-    """弹出 Zotero 授权窗口，把 key 存进只有本人可读的文件。返回文件路径，不返回 key。"""
-    writer = _zotero_local(config)
-    try:
-        key = writer.authorize()
-    finally:
-        writer.close()
-    path = default_key_file()
-    save_local_key(key, path)
-    return path
-
-
-def zotero_status(config: LoadedConfig) -> list[str]:
-    """只读检查：Zotero 在运行、本地 API 已开启、有 key、目标分组。不写入任何东西。"""
-    writer = _zotero_local(config)
-    try:
-        writer.probe()
-        lines = ["Zotero 正在运行，本地 API 已开启"]
-        key = read_local_key(os.environ, default_key_file())
-        lines.append("已授权" if key else "未授权：运行 litgleaner zotero authorize")
-        lines.append(f"目标分组：{writer.collection_name}（第一次写入时自动创建）")
-        return lines
-    finally:
-        writer.close()
+authorize_zotero = bootstrap_args.authorize_zotero
+zotero_status = bootstrap_args.zotero_status
 
 
 def build_feishu_listener(
@@ -340,25 +310,57 @@ def build_feishu_listener(
     return listener, FeishuMessenger(app_id, app_secret).update
 
 
+def build_sources_bundle(
+    config: LoadedConfig,
+    store: Store,
+    blobs: BlobStore,
+    clock: Callable[[], datetime],
+    secrets: SecretStore | None = None,
+) -> tuple[dict[str, Source], DurableSourceCapture, RuntimeSettings]:
+    recipes: dict[str, SourceRecipe] = {}
+    sources: dict[str, Source] = {}
+    for name, item in config.sources.items():
+        if not item.enabled:
+            continue
+        try:
+            sources[name] = _build(
+                SOURCES, "信号源", name, item, config.root, secrets=secrets, recipes=recipes
+            )
+        except ConfigError as error:
+            if not bootstrap_args.can_skip_auto_zotero(item, error):
+                raise
+    capture = DurableSourceCapture(store.source_captures, blobs, clock, recipes, sources)
+    return sources, capture, bootstrap_args.runtime_settings(config)
+
+
+def _build_fulltext(config: LoadedConfig) -> tuple[FullTextProvider, ...]:
+    items: list[FullTextProvider] = []
+    for entry in config.app.fulltext:
+        if not entry.enabled:
+            continue
+        try:
+            items.append(_build(FULLTEXT, "全文", entry.adapter, entry, config.root))
+        except ConfigError as error:
+            if not bootstrap_args.can_skip_auto_zotero(entry, error):
+                raise
+    return tuple(items)
+
+
 def build_context(config: LoadedConfig, clock: Callable[[], datetime] | None = None) -> AppContext:
     now = clock or (lambda: datetime.now(UTC))
     store = SqlStore(config.database_url)
-    recipes: dict[str, SourceRecipe] = {}
     blobs = LocalBlobStore(config.path(config.app.blob_root))
-    sources = {
-        name: _build(SOURCES, "信号源", name, source, config.root, recipes=recipes)
-        for name, source in config.sources.items()
-        if source.enabled
-    }
+    sources, capture, settings = build_sources_bundle(config, store, blobs, now)
+    parser = (
+        PdfTextParser()
+        if bootstrap_args.should_fallback_parser(config.app.parser)
+        else _build(PARSERS, "解析", config.app.parser.adapter, config.app.parser, config.root)
+    )
     return AppContext(
         store=store,
         sources=sources,
-        fulltext=tuple(
-            _build(FULLTEXT, "全文", item.adapter, item, config.root)
-            for item in config.app.fulltext
-            if item.enabled
-        ),
-        parser=_build(PARSERS, "解析", config.app.parser.adapter, config.app.parser, config.root),
+        fulltext=_build_fulltext(config),
+        parser=parser,
         llm=build_llm(config, store, now),
         channels=_build_channels(config),
         library=build_library(config),
@@ -367,12 +369,12 @@ def build_context(config: LoadedConfig, clock: Callable[[], datetime] | None = N
         blobs=blobs,
         archive=LocalBlobStore(config.path(config.app.archive_dir)),
         clock=now,
-        settings=bootstrap_args.runtime_settings(config),
+        settings=settings,
         topics=config.topics,
         glossaries=config.glossaries,
         journal_sets=config.journal_sets,
         rubrics=config.rubrics,
         routes=config.routes,
-        source_capture=DurableSourceCapture(store.source_captures, blobs, now, recipes, sources),
+        source_capture=capture,
         topic_drafts=DraftFiles(config.settings_dir / "topics"),
     )

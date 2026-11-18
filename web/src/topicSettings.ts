@@ -49,7 +49,7 @@ const ERRORS: Record<string, string> = {
   topic_incomplete: "名称、背景、内容和至少一个目标都要填。",
   topic_too_large: "名称最多 100 字，研究目标最多 20 个。",
   topic_invalid: "课题内容没有通过检查，刷新页面后再改。",
-  topic_settings_unavailable: "当前运行方式不支持在界面里改课题，请用命令行或直接编辑课题文件。",
+  topic_settings_unavailable: "当前处于只读运行模式，暂不支持在页面里修改课题。",
   topic_save_failed: "没有保存成功：数据目录可能不可写，检查后再试。",
   topic_not_active: "课题启用后才能重新筛选已有论文。",
   plan_changed: "文库或课题描述刚有变化，重新看一下篇数和费用再确认。",

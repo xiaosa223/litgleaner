@@ -6,7 +6,7 @@ import type { Editor } from "../topicQuery";
 import { Wait } from "../Wait";
 
 const COUNT_ERRORS: Record<string, string> = {
-  term_count_unavailable: "没有启用能查篇数的来源（目前只有 OpenAlex）。在 config/sources.yaml 里启用 OpenAlex 后再查。",
+  term_count_unavailable: "没有启用能查篇数的来源（OpenAlex）。请前往“设置 → 学术数据源”启用 OpenAlex 后再查。",
   query_invalid: "检索词有问题：检查是否有空行或过长的词。",
 };
 

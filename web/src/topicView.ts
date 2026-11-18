@@ -121,7 +121,7 @@ export const sourceLabel = (s: SurveySource) => (MODES[s.mode] ? `${s.source} ·
 
 function emptyReason(preview: SurveyPreview): string {
   if (preview.uncovered.some((gap) => gap.includes("没有启用支持该能力的来源"))) {
-    return "现在启用的来源都不支持按课题检索历史论文。需要在来源配置里启用 OpenAlex 或 Semantic Scholar（免费，不需要 key），见 docs/SOURCES.md。";
+    return "现在启用的来源都不支持按课题检索历史论文。请前往“设置 → 学术数据源”启用 OpenAlex 或 Semantic Scholar（免费，无需密钥）后再试。";
   }
   if (preview.uncovered.some((gap) => gap.includes("关键词"))) return "这个课题还没有检索关键词，补上关键词后再试。";
   if (preview.sources.some((s) => s.error)) return "有来源查询失败，可能是网络问题，稍后再试。";

@@ -1,14 +1,16 @@
 import threading
+from collections.abc import Mapping
 from dataclasses import replace
 
 from jsonschema import Draft202012Validator
 
 from litgleaner.adapters.llm.local_agent import LocalAgentLLM, discover_agents
+from litgleaner.application import embeddings
 from litgleaner.application.context import AppContext
 from litgleaner.application.llm_gateway import Prompt, TaskRoute
 from litgleaner.application.topic_setup import define_topic, revise_topic, with_confirmed_query
 from litgleaner.application.topics import ACTIVE, activate_topic, pause_topic
-from litgleaner.bootstrap import LLMS, build_llm, build_model_client
+from litgleaner.bootstrap import LLMS, build_llm, build_model_client, build_sources_bundle
 from litgleaner.domain.errors import (
     BudgetExceeded,
     ConfigError,
@@ -20,6 +22,8 @@ from litgleaner.domain.glossary import Glossary, GlossaryTerm
 from litgleaner.domain.topic import Topic, TopicQuery
 from litgleaner.infra.config import LoadedConfig, LocalAgentPreferences
 from litgleaner.infra.model_settings import ModelConfigFile, SecretOverlay, prepare, settings_view
+from litgleaner.infra.run_lock import try_run_lock
+from litgleaner.infra.source_settings import SourceConfigFile, sources_view
 from litgleaner.infra.topic_files import TopicFiles
 from litgleaner.ports.llm import LLM, LLMCall, LLMRequest
 from litgleaner.ports.local_agents import AgentProbe, AgentSettingsView, AgentView
@@ -30,6 +34,11 @@ from litgleaner.ports.model_settings import (
     probe_output_tokens,
 )
 from litgleaner.ports.secrets import SecretStore
+from litgleaner.ports.source_settings import (
+    EmbeddingSettingsView,
+    ReembedSummary,
+    SourceSettingsView,
+)
 from litgleaner.ports.topic_settings import ProfileChange, TopicFields, TopicProfile
 
 
@@ -42,6 +51,7 @@ class ModelRuntime:
     def __init__(self, config: LoadedConfig, ctx: AppContext, secrets: SecretStore) -> None:
         self._lock = threading.RLock()
         self._file = ModelConfigFile(config, secrets)
+        self._sources = SourceConfigFile(config)
         self._topics = TopicFiles(config.settings_dir / "topics")
         self._ctx = ctx
         self._protocols = tuple(name for name in LLMS if not name.startswith("fake_"))
@@ -194,6 +204,57 @@ class ModelRuntime:
             )
             if topics != self._ctx.topics or glossaries != self._ctx.glossaries:
                 self._ctx = replace(self._ctx, topics=topics, glossaries=glossaries)
+
+    def sources_view(self) -> SourceSettingsView:
+        with self._lock:
+            return sources_view(self._sources.config, self._file.secrets, self._ctx.sources.keys())
+
+    def save_sources(self, enabled: Mapping[str, bool]) -> SourceSettingsView:
+        with self._lock:
+            candidate = self._sources.prepare(self._file.config, enabled)
+            built_sources, capture, settings = build_sources_bundle(
+                candidate,
+                self._ctx.store,
+                self._ctx.blobs,
+                self._ctx.clock,
+                secrets=self._file.secrets,
+            )
+            self._sources.commit(candidate)
+            self._file.config = candidate
+            self._ctx = replace(
+                self._ctx,
+                sources=built_sources,
+                source_capture=capture,
+                settings=settings,
+            )
+            return sources_view(candidate, self._file.secrets, built_sources.keys())
+
+    def embeddings_view(self) -> EmbeddingSettingsView:
+        with self._lock:
+            ctx = self._ctx
+            enabled = self._file.config.memory.embedding.enabled
+        plan = embeddings.preview(ctx)
+        model = plan.model
+        return EmbeddingSettingsView(
+            enabled=enabled,
+            model=model.model if model else None,
+            dimensions=model.dimensions if model else None,
+            available=bool(model and model.available),
+            total_papers=plan.total,
+            cached=plan.cached,
+            pending=len(plan.pending_paper_ids),
+            reason=model.reason if model else None,
+        )
+
+    def run_reembed(self) -> ReembedSummary:
+        with self._lock:
+            config = self._file.config
+            ctx = self._ctx
+        with try_run_lock(config) as acquired:
+            if not acquired:
+                raise InvalidRequest("后台流程正在运行，请稍后再执行本地向量计算")
+            result = embeddings.reembed(ctx)
+        return ReembedSummary(result.created, result.reused, len(result.changed_paper_ids))
 
     def _topic(self, topic_id: str) -> Topic:
         if (topic := self._ctx.topics.get(topic_id)) is None:

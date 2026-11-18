@@ -47,6 +47,19 @@ def test_flow_code_never_names_a_vendor(path: Path):
     assert VENDOR.findall(path.read_text(encoding="utf-8")) == []
 
 
+DOMAIN_VENDOR = re.compile(
+    r"crossref|openalex|unpaywall|pubmed|europe_?pmc|semantic.?scholar|openreview|core\.ac\.uk"
+    r"|anthropic|claude|openai|gpt|gemini|google|deepseek|qwen|feishu|lark|babeldoc",
+    re.IGNORECASE,
+)
+DOMAIN_FILES = sorted((SRC / "domain").rglob("*.py"))
+
+
+@pytest.mark.parametrize("path", DOMAIN_FILES, ids=_ids(DOMAIN_FILES))
+def test_domain_never_names_llm_or_api_vendors(path: Path):
+    assert DOMAIN_VENDOR.findall(path.read_text(encoding="utf-8")) == []
+
+
 def test_no_print_in_library_code():
     for path in PY_FILES:
         calls = [

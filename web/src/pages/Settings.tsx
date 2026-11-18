@@ -24,6 +24,110 @@ function Seg<T extends string>({ value, options, onChange, label }: {
   );
 }
 
+const SOURCE_LABELS: Record<string, [string, string]> = {
+  openalex: ["OpenAlex", "综合学术检索、课题调研、引文扩展与篇数统计（免费免密钥）"],
+  crossref: ["Crossref", "DOI 注册机构与期刊追踪（免费免密钥）"],
+  semantic_scholar: ["Semantic Scholar", "计算机与跨学科检索、引文与参考文献扩展"],
+  arxiv: ["arXiv", "物理、数学、计算机预印本"],
+  openreview: ["OpenReview", "机器学习会议投稿与评审论文"],
+  pubmed: ["PubMed", "生物医学文献"],
+  europe_pmc: ["Europe PMC", "生命科学与开放获取预印本"],
+  core: ["CORE", "全球开放知识库聚合（需配置 CORE_API_KEY）"],
+  zotero: ["Zotero 本地文献库", "同步本机 Zotero 中新加入的文献"],
+  academic_rss: ["RSS / Atom 订阅", "自定义期刊或检索提醒订阅源"],
+};
+
+function SourcesSettings() {
+  const toast = useToast();
+  const [state, reload] = useAsync(() => api.sources(), []);
+  const [saving, setSaving] = useState<string | null>(null);
+  if (state.state === "error") return null;
+
+  const toggle = async (name: string, next: boolean) => {
+    setSaving(name);
+    try {
+      await api.saveSources({ [name]: next });
+      toast(next ? `已启用 ${SOURCE_LABELS[name]?.[0] ?? name}` : `已停用 ${SOURCE_LABELS[name]?.[0] ?? name}`);
+      reload();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "保存失败");
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  return (
+    <>
+      <h2 className="block-title">学术数据源</h2>
+      <div className="group">
+        {state.state === "loading" && <div className="setting"><span><Wait>正在读取数据源…</Wait></span></div>}
+        {state.state === "ready" && state.data.sources.map((item) => {
+          const [title, desc] = SOURCE_LABELS[item.name] ?? [item.name, item.adapter];
+          const blocked = !item.enabled && item.missing_credentials.length > 0;
+          return (
+            <div className="setting" key={item.name}>
+              <div>
+                <b>{title}</b>
+                <span className="d">{desc}</span>
+                {item.reason && <span className="d" style={{ color: "var(--muted)" }}>{item.reason}</span>}
+              </div>
+              <button className={item.enabled ? "ghost sm" : "primary sm"} disabled={saving === item.name || blocked}
+                onClick={() => void toggle(item.name, !item.enabled)}>
+                {item.enabled ? (item.active ? "已启用 · 停用" : "已开启（未就绪）") : "启用"}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function EmbeddingSettings() {
+  const toast = useToast();
+  const [state, reload] = useAsync(() => api.embeddings(), []);
+  const [busy, setBusy] = useState(false);
+  if (state.state === "error") return null;
+
+  const run = async () => {
+    setBusy(true);
+    try {
+      const res = await api.reembed();
+      toast(`向量计算完成：新增 ${res.created} 篇，复用 ${res.reused} 篇`);
+      reload();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "向量计算失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2 className="block-title">本地语义向量</h2>
+      <div className="group">
+        {state.state === "loading" && <div className="setting"><span><Wait>正在检查本地向量…</Wait></span></div>}
+        {state.state === "ready" && (
+          <div className="setting">
+            <div>
+              <b>{state.data.model ?? "本地嵌入模型"}</b>
+              <span className="d">
+                用于全库搜索混排、问答跨论文召回与相似论文发现，在本机离线运行，不消耗大模型费用。
+                {` 文库共 ${state.data.total_papers} 篇，已缓存 ${state.data.cached} 篇，待计算 ${state.data.pending} 篇。`}
+              </span>
+              {state.data.reason && <span className="d">{state.data.reason}</span>}
+            </div>
+            <button className={state.data.available && state.data.pending === 0 ? "ghost sm" : "primary sm"}
+              disabled={busy || !state.data.enabled} onClick={() => void run()}>
+              {busy ? <Wait inButton>正在计算…</Wait> : !state.data.available ? "下载并初始化" : state.data.pending > 0 ? `补算 ${state.data.pending} 篇` : "重新核验"}
+            </button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
 /** 导出我的数据：只导出，不读回；用户写的、模型生成的、作者原文在文件里分开标明。 */
 function ExportData() {
   const toast = useToast();
@@ -108,6 +212,10 @@ export function Settings() {
       </div>
 
       <LocalAgents onChanged={reloadModels} />
+
+      <SourcesSettings />
+
+      <EmbeddingSettings />
 
       <h2 className="block-title">外观</h2>
       <div className="group">

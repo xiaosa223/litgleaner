@@ -91,7 +91,7 @@ const ERRORS: Record<string, string> = {
   query_invalid: "检索词有问题：至少要有一个，排除词不能和检索词重复。",
   glossary_invalid: "术语表有一行写法为空，请补上或删掉。",
   anchor_doi_invalid: "锚点论文里有一个 DOI 写得不对，请检查后再保存。",
-  topic_settings_unavailable: "当前运行方式不支持在页面里修改课题，请改课题文件。",
+  topic_settings_unavailable: "当前处于只读运行模式，暂不支持在页面里修改课题。",
 };
 
 /** 服务端的错误码换成能照着做的话；不认识的原样显示。 */

@@ -23,6 +23,7 @@ from litgleaner.domain.inbox import InboxItem
 from litgleaner.domain.reading import Annotation, NewAnnotation
 from litgleaner.ports.catalog import CatalogQuery, StatusFilter
 from litgleaner.ports.model_settings import ModelSettings
+from litgleaner.ports.source_settings import SystemSettings
 from litgleaner.ports.topic_settings import TopicSettings
 from litgleaner.server.citations import install_citation_routes
 from litgleaner.server.exports import install_export_routes
@@ -50,6 +51,7 @@ from litgleaner.server.security import (
     install_guard,
 )
 from litgleaner.server.streaming import sse_response
+from litgleaner.server.system_settings import install_system_settings_routes
 from litgleaner.server.topics import install_topic_routes
 
 NOT_BUILT = "前端还没有构建：在 web/ 目录执行 pnpm install && pnpm build。接口照常可用。"
@@ -208,6 +210,7 @@ _CONFIG_ERROR_DETAILS = {
     "secret_store_read_failed": "系统钥匙串读取失败，请检查钥匙串权限",
     "secret_store_unavailable": "当前环境不支持系统钥匙串，请改用环境变量提供密钥",
     "secret_store_write_failed": "系统钥匙串保存失败，请检查钥匙串权限",
+    "source_settings_save_failed": "数据源配置保存失败，请检查配置目录权限",
 }
 
 
@@ -247,12 +250,14 @@ def create_app(
     context_provider: Callable[[], AppContext] | None = None,
     model_settings: ModelSettings | None = None,
     topic_settings: TopicSettings | None = None,
+    system_settings: SystemSettings | None = None,
 ) -> FastAPI:
     app = FastAPI(title="拾穗领读器", docs_url=None, redoc_url=None, openapi_url=None)
     install_guard(app, security)
     app.state.context_provider = context_provider or (lambda: ctx)
     app.state.model_settings = model_settings
     app.state.topic_settings = topic_settings
+    app.state.system_settings = system_settings
     _configuration_errors(app)
 
     @app.exception_handler(NotFound)
@@ -269,6 +274,7 @@ def create_app(
     _inbox_routes(app)
     install_model_routes(app)
     install_agent_routes(app)
+    install_system_settings_routes(app)
     install_qa_routes(app)
     install_knowledge_routes(app)
     install_learning_routes(app)
