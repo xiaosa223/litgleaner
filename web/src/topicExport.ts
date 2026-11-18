@@ -1,0 +1,199 @@
+import type { GoalLink } from "./types.ts";
+
+export type RelationKind =
+  | "extends"
+  | "uses_method_of"
+  | "compares_with"
+  | "contradicts"
+  | "similar_approach"
+  | "same_problem";
+
+export type RelationDirection = "outgoing" | "incoming" | "symmetric";
+
+export interface RelationEvidence {
+  paper_id: string;
+  doc_key: string;
+  page: number;
+  quote: string;
+}
+
+export interface PaperRelation {
+  id: string;
+  paper_a: string;
+  paper_b: string;
+  kind: RelationKind;
+  evidence_a: RelationEvidence;
+  evidence_b: RelationEvidence;
+  explanation: string;
+}
+
+export interface MemoryPaper {
+  paper_id: string;
+  title: string;
+  reading_status: string;
+}
+
+export interface UserNoteExcerpt {
+  source_id: string;
+  paper_id: string;
+  text: string;
+  page: number | null;
+  truncated: boolean;
+}
+
+export interface ReadingRelation {
+  relation: PaperRelation;
+  paper: MemoryPaper;
+  direction: RelationDirection;
+  note: UserNoteExcerpt | null;
+}
+
+export interface ReadingCitation {
+  paper: MemoryPaper;
+  cites: { page: number | null; raw_text: string }[];
+  cited_by: { page: number | null; raw_text: string }[];
+  note: UserNoteExcerpt | null;
+}
+
+export interface ReadingMemory {
+  paper: MemoryPaper;
+  relations: ReadingRelation[];
+  citations: ReadingCitation[];
+  total: number;
+}
+
+export interface ExtractionEvidence {
+  text: string;
+  quote: string;
+  page: number;
+  verified?: boolean;
+}
+
+export interface CodeDataItem {
+  kind: "code" | "data";
+  availability: "public" | "not_public" | "unknown";
+  text: string;
+  url: string | null;
+  quote: string | null;
+  page: number | null;
+  verified?: boolean;
+}
+
+export interface ComparisonRow {
+  paper_id: string;
+  title: string;
+  extraction: Record<string, unknown> | null;
+  extraction_stale: boolean;
+  reading_value: number | null;
+  tier: string | null;
+  score_stale: boolean;
+  provisional: boolean | null;
+  goal_links: GoalLink[];
+  goals: Record<string, string>;
+}
+
+export interface TopicComparison {
+  topic_id: string;
+  topic_hash: string;
+  total: number;
+  tiers: string[];
+  rows: ComparisonRow[];
+}
+
+export interface TopicReferences {
+  topic_id: string;
+  topic_hash: string;
+  total: number;
+  only_read: boolean;
+  references: {
+    bibtex: string;
+    csl_json: string;
+    unverified_ids: string[];
+    warnings: string[];
+  };
+  needs_verification: { id: string; title: string; authors: string[]; venue: string | null; published_at: string | null }[];
+}
+
+export interface OutlineGroup {
+  name: string;
+  description: string;
+  goal_ids: string[];
+  paper_ids: string[];
+}
+
+export interface OutlineGap {
+  description: string;
+  paper_ids: string[];
+}
+
+export interface OutlinePaper {
+  paper_id: string;
+  title: string;
+  needs_verification: boolean;
+}
+
+export interface TopicOutline {
+  id: string;
+  topic_id: string;
+  model: string;
+  created_at: string;
+  groups: OutlineGroup[];
+  gaps: OutlineGap[];
+  papers: OutlinePaper[];
+  ungrouped: string[];
+  warnings: string[];
+}
+
+export interface OutlinePreview {
+  topic_id: string;
+  plan_hash: string;
+  total_papers: number;
+  input_paper_ids: string[];
+  omitted_paper_ids: string[];
+  input_tokens: number;
+  token_budget: number;
+  estimated_usd: number | null;
+  cached_outline_id: string | null;
+  warnings: string[];
+}
+
+export interface OutlineStatus {
+  job_key: string;
+  status: "pending" | "done" | "dead";
+  result: TopicOutline | null;
+  cost_usd: number;
+  last_error: string | null;
+}
+
+export interface OutlineView {
+  topic_id: string;
+  result: TopicOutline | null;
+  total_papers: number;
+  new_paper_ids: string[];
+  ungrouped: string[];
+  stale: boolean;
+  stale_reasons: string[];
+}
+
+export function relationPhrase(kind: RelationKind, direction: RelationDirection): string {
+  if (kind === "extends") return direction === "incoming" ? "后来扩展了本文" : "本文扩展了它";
+  if (kind === "uses_method_of") return direction === "incoming" ? "使用了本文的方法" : "使用了它的方法";
+  if (kind === "compares_with") return direction === "incoming" ? "在实验里与本文对比" : "本文与它作了对比";
+  if (kind === "contradicts") return "结论相悖";
+  if (kind === "similar_approach") return "思路相近";
+  return "研究同一问题";
+}
+
+export function cellSummary(extraction: Record<string, unknown> | null, key: string): string {
+  if (!extraction) return "未提取";
+  const value = extraction[key];
+  if (!value) return "—";
+  if (Array.isArray(value)) {
+    const texts = value
+      .map((item) => (typeof item === "object" && item !== null && "text" in item ? String((item as { text: unknown }).text) : ""))
+      .filter(Boolean);
+    return texts.length > 0 ? texts.slice(0, 3).join("；") + (texts.length > 3 ? ` 等 ${texts.length} 项` : "") : "—";
+  }
+  if (typeof value === "object" && "text" in value) return String((value as { text: unknown }).text);
+  return typeof value === "string" ? value : "—";
+}

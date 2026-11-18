@@ -51,7 +51,9 @@ function Editor({ paper, initial, onClose, onSaved }: {
   );
 }
 
-export function MetadataPrompt({ paper, onSaved }: { paper: PaperView; onSaved: () => void }) {
+export function MetadataPrompt({ paper, onSaved, onlyWhenPending = false }: {
+  paper: PaperView; onSaved: () => void; onlyWhenPending?: boolean;
+}) {
   const [view, setView] = useState<MetadataView | null>(null);
   const [editing, setEditing] = useState(false);
   const [version, setVersion] = useState(0);
@@ -68,6 +70,7 @@ export function MetadataPrompt({ paper, onSaved }: { paper: PaperView; onSaved: 
   };
   const done = () => { setVersion((v) => v + 1); onSaved(); };
   const needsTitle = view?.pending && !view.corrected.title;
+  if (onlyWhenPending && !needsTitle && !editing) return null;
   return (
     <>
       {needsTitle ? (

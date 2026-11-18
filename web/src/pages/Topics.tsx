@@ -13,6 +13,7 @@ import { Modal } from "../ui";
 import { useAsync, type Async } from "../useAsync";
 import { useIndicator, usePaneSlide } from "../useMotion";
 import { QueryTab } from "./TopicQuery";
+import { ExportTab } from "./TopicExport";
 import { SettingsTab } from "./TopicSettings";
 import { MapTab, RouteTab } from "./TopicRoute";
 import { SurveyTab } from "./TopicSurvey";
@@ -161,8 +162,8 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
   );
 }
 
-type Tab = "query" | "survey" | "route" | "map" | "papers" | "settings";
-const TAB_ORDER: Tab[] = ["survey", "route", "map", "query", "papers", "settings"];
+type Tab = "query" | "survey" | "route" | "map" | "export" | "papers" | "settings";
+const TAB_ORDER: Tab[] = ["survey", "route", "map", "export", "query", "papers", "settings"];
 
 /** 从别的页面直接打开某个标签：/topics/<id>#route（首页“课题调研”用）。读完就从地址里去掉。 */
 function tabFromHash(): Tab | null {
@@ -188,7 +189,7 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
     return <div className="screen-in">{crumb}<div className="empty"><h2>没有找到这个课题</h2><p>课题文件可能被删除或改名了。</p></div></div>;
   }
   const papers = (inbox.state === "ready" ? mergeLibrary(inbox.data) : []).filter((p) => p.topic_id === topic.id);
-  const labels: Record<Tab, string> = { survey: "调研进度", route: "阅读路线", map: "课题地图", query: "检索词", papers: `每日推荐 ${papers.length}`, settings: "课题设置" };
+  const labels: Record<Tab, string> = { survey: "调研进度", route: "阅读路线", map: "课题地图", export: "对比与综述", query: "检索词", papers: `每日推荐 ${papers.length}`, settings: "课题设置" };
   const tabs = TAB_ORDER.map((key): [Tab, string] => [key, labels[key]]);
   const tab = chosen ?? (topic.terms === 0 ? "query" : "survey");
   const { label } = topicStatus(topic);
@@ -204,6 +205,7 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
       {tab === "survey" && <SurveyTab topicId={topic.id} onRoute={() => setTab("route")} />}
       {tab === "route" && <RouteTab topicId={topic.id} />}
       {tab === "map" && <MapTab topicId={topic.id} />}
+      {tab === "export" && <ExportTab topicId={topic.id} />}
       {/* 一直挂着，切到别的标签再回来时没保存的修改还在 */}
       <div hidden={tab !== "query"}>
         <QueryTab key={topic.id} topicId={topic.id} active={topic.status === "active"} onSaved={(status) => {

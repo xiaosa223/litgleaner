@@ -123,14 +123,19 @@ function Generate({ state }: { state: GuideState }) {
   );
 }
 
-export function PersonalGuide({ state, onJump }: { state: GuideState; onJump: JumpQuote }) {
+export function PersonalGuide({ state, onJump, onJumpSection, onOpenCard }: {
+  state: GuideState; onJump: JumpQuote; onJumpSection?: (section: string) => void; onOpenCard?: () => void;
+}) {
   const { page, error } = state;
   if (!page) return error ? <div className="warnbox" role="alert">{error}</div> : <div className="skeleton" aria-busy aria-label="正在加载导读" />;
   if (page.view.unavailable && !page.view.guide) return <div className="gen-stale" role="status">{page.view.unavailable}</div>;
-  return <GuideBody state={state} page={page} onJump={onJump} />;
+  return <GuideBody state={state} page={page} onJump={onJump} onJumpSection={onJumpSection} onOpenCard={onOpenCard} />;
 }
 
-function GuideBody({ state, page, onJump }: { state: GuideState; page: NonNullable<GuideState["page"]>; onJump: JumpQuote }) {
+function GuideBody({ state, page, onJump, onJumpSection, onOpenCard }: {
+  state: GuideState; page: NonNullable<GuideState["page"]>; onJump: JumpQuote;
+  onJumpSection?: (section: string) => void; onOpenCard?: () => void;
+}) {
   const { error } = state;
   const guide = page.view.guide;
   const concepts = usePaperConcepts(page.view.paper_id);
@@ -153,7 +158,10 @@ function GuideBody({ state, page, onJump }: { state: GuideState; page: NonNullab
                   </li>
                 ))}
               </ol>
-              <div className="tag">读完到“读后”标签用一到三句话回答，先写再看评价。</div>
+              <div className="row" style={{ marginTop: 6 }}>
+                <span className="tag">读完用一到三句话回答，先写再看评价。</span>
+                {onOpenCard && <button className="link-btn" onClick={onOpenCard}>去回答 →</button>}
+              </div>
             </div>
           )}
           {guide.concepts.length > 0 && (
@@ -167,7 +175,16 @@ function GuideBody({ state, page, onJump }: { state: GuideState; page: NonNullab
           {guide.sections.length > 0 && (
             <div className="sec">
               <h4>先读哪里</h4>
-              <ul className="list">{guide.sections.map((s) => <li key={s.section}><b>{s.section}</b><div className="tag" style={{ fontSize: 12 }}>{s.why}</div></li>)}</ul>
+              <ul className="list">
+                {guide.sections.map((s) => (
+                  <li key={s.section}>
+                    {onJumpSection
+                      ? <button className="link-btn" style={{ fontWeight: 600, textAlign: "left" }} onClick={() => onJumpSection(s.section)}>{s.section}</button>
+                      : <b>{s.section}</b>}
+                    <div className="tag" style={{ fontSize: 12 }}>{s.why}</div>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           <div className="tag">导读由模型 {guide.model} 生成；“原文 · 已核验”的引文都在论文里逐字找到过。</div>

@@ -17,10 +17,14 @@ const BAR_WIDTH = 320;
 export function SelectionBar({ selection, autoHl, canAsk, onAction }: {
   selection: TextSelection; autoHl: boolean; canAsk: boolean; onAction: (action: "translate" | "highlight" | "note" | "ask" | "auto") => void;
 }) {
-  const left = Math.max(8, Math.min(selection.anchor.x - BAR_WIDTH / 2, window.innerWidth - BAR_WIDTH - 8));
+  const width = selection.truncatedPages ? 390 : BAR_WIDTH;
+  const left = Math.max(8, Math.min(selection.anchor.x - width / 2, window.innerWidth - width - 8));
   const top = Math.max(8, selection.anchor.top - 44);
   return (
     <div className="selbar" style={{ left, top }} role="toolbar" aria-label="选中文字" onMouseDown={(e) => e.preventDefault()}>
+      {selection.truncatedPages && (
+        <span style={{ fontSize: 11, opacity: 0.72, padding: "0 6px" }} title="跨页选区只保留起始页文字，以保证页码与高亮坐标准确">仅本页</span>
+      )}
       <button onClick={() => onAction("translate")}>翻译</button>
       <button onClick={() => onAction("highlight")}>高亮</button>
       <button onClick={() => onAction("note")}>记笔记</button>

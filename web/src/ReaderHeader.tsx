@@ -1,6 +1,7 @@
 // 阅读页顶栏：只放返回、目录、标题、原文与译文的切换、“显示”面板、侧栏和帮助（第 12.8 节）。
 import { ArrowLeft, Keyboard, PanelLeft, PanelRight, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type { PdfZoom } from "./PdfView";
 import type { TranslateMode } from "./prefs";
 import { goBack, paths } from "./router";
 import type { PaperView, ReadingStatus } from "./types";
@@ -12,9 +13,9 @@ export interface Costs { month_usd: number; paper_usd: number | null }
 
 const STATUS_OPTIONS: [ReadingStatus, string][] = [["queued", "待读"], ["reading", "在读"], ["read", "已读"], ["abandoned", "放弃"]];
 
-function DisplayMenu({ view, canPdf, canFlow, costs, note, status, onStatus, onView, onPure, onTranslateAll }: {
+function DisplayMenu({ view, canPdf, canFlow, costs, note, status, zoom, onStatus, onView, onPure, onTranslateAll }: {
   view: View; canPdf: boolean; canFlow: boolean; costs: Costs | null; note: string | null;
-  status: ReadingStatus | null; onStatus: (status: ReadingStatus) => void;
+  status: ReadingStatus | null; zoom: PdfZoom | null; onStatus: (status: ReadingStatus) => void;
   onView: (view: View) => void; onPure: () => void; onTranslateAll: (() => void) | null;
 }) {
   const [open, setOpen] = useState(false);
@@ -51,6 +52,16 @@ function DisplayMenu({ view, canPdf, canFlow, costs, note, status, onStatus, onV
               {STATUS_OPTIONS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
           </div>
+          {view === "pdf" && zoom && (
+            <div className="menu-row">
+              <span>缩放</span>
+              <div className="seg" role="group" aria-label="PDF 缩放">
+                <button title="缩小（-）" onClick={zoom.zoomOut}>−</button>
+                <button title="适合页宽（0）" onClick={zoom.fitWidth}>{zoom.percent}%</button>
+                <button title="放大（+）" onClick={zoom.zoomIn}>+</button>
+              </div>
+            </div>
+          )}
           {note && <div className="menu-note">{note}</div>}
           {onTranslateAll && (
             <button className="menu-item" onClick={() => { onTranslateAll(); setOpen(false); }}>翻译全文…</button>
@@ -74,9 +85,9 @@ export function ReaderHeader(props: {
   mode: TranslateMode; canTranslate: boolean; canParallel: boolean; narrow: boolean; onMode: (mode: TranslateMode) => void;
   toc: { available: boolean; open: boolean; toggle: () => void }; panel: { open: boolean; toggle: () => void };
   onView: (view: View) => void; onStatus: (status: ReadingStatus) => void; onPure: () => void; onHelp: () => void;
-  onTranslateAll: () => void; progress: string | null;
+  onTranslateAll: () => void; progress: string | null; zoom: PdfZoom | null;
 }) {
-  const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, onView, onStatus, onPure, onHelp, onTranslateAll, progress } = props;
+  const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, onView, onStatus, onPure, onHelp, onTranslateAll, progress, zoom } = props;
   const layout = view === "pdf" && canParallel;
   const modeRef = useIndicator<HTMLDivElement>();
   const small = [paper.venue, paper.published_at?.slice(0, 4), paper.has_pdf ? null : "只有摘要"].filter(Boolean).join(" · ");
@@ -102,7 +113,7 @@ export function ReaderHeader(props: {
         </div>
       )}
       {progress && <span className="tag" title="后台整篇翻译"><Wait timer={false}>{progress}</Wait></span>}
-      <DisplayMenu view={view} canPdf={canPdf} canFlow={canFlow} costs={costs} status={paper.reading?.status ?? null} onStatus={onStatus} onView={onView} onPure={onPure}
+      <DisplayMenu view={view} canPdf={canPdf} canFlow={canFlow} costs={costs} status={paper.reading?.status ?? null} zoom={zoom} onStatus={onStatus} onView={onView} onPure={onPure}
         note={layout && narrow ? "窗口宽度不足 1100 像素，并排暂不可用，译文用覆盖显示" : null}
         onTranslateAll={canTranslate ? onTranslateAll : null} />
       <button className="ghost iconbtn" aria-pressed={panel.open} onClick={panel.toggle} title="侧栏（]）" aria-label="侧栏"><PanelRight size={16} aria-hidden /></button>

@@ -296,6 +296,7 @@ def _labeled(
             **entry,
             "topic_name": topic.name if topic else topic_id,
             "tier_label": label,
+            "goals": {goal.id: goal.text for goal in topic.goals} if topic else {},
         }
     return labeled
 

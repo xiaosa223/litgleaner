@@ -23,6 +23,7 @@ def _entry(scored: ScoredAssessment, stale: bool) -> dict[str, Any]:
         "fulltext_used": assessment.fulltext_used,
         "levels": dict(assessment.levels),
         "evidence": dict(assessment.evidence),
+        "goal_links": [link.model_dump() for link in assessment.goal_links],
         "semantic_hash": assessment.semantic_hash,
         "policy_hash": scored.policy_hash,
         "stale": stale,

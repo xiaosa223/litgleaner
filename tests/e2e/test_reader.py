@@ -152,3 +152,7 @@ def test_inbox_recommends_scored_papers_without_external_channels(harness: Harne
     assert [item.title for item in items] == ["Top Paper"]
     assert items[0].topic_id == "alpha-topic"
     assert items[0].tier_label == "必读"
+    view = reader.paper_view(harness.ctx, items[0].paper_id)
+    entry = view.assessments["alpha-topic"]
+    assert entry["goals"] == {"g1": "alpha goal"}
+    assert "goal_links" in entry

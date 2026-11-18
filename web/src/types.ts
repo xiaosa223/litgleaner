@@ -2,6 +2,14 @@
 
 export type ReadingStatus = "queued" | "reading" | "read" | "abandoned";
 
+export interface GoalLink {
+  goal_id: string;
+  reuse: string;
+  quote: string | null;
+  page: number | null;
+  verified: boolean;
+}
+
 export interface InboxItem {
   paper_id: string;
   title: string;
@@ -18,7 +26,7 @@ export interface InboxItem {
   pushed_at: string | null;
   reading_status: ReadingStatus | null;
   reading_page?: number | null;
-  goal_links?: { goal_id: string; reuse: string; quote: string | null; page: number | null; verified: boolean }[];
+  goal_links?: GoalLink[];
   quotes?: string[];
 }
 
@@ -104,6 +112,8 @@ export interface AssessmentEntry {
   provisional: boolean;
   undetermined: string[];
   stale: boolean;
+  goal_links?: GoalLink[];
+  goals?: Record<string, string>;
 }
 
 export interface PaperView {
@@ -123,6 +133,7 @@ export interface PaperView {
   assessments: Record<string, AssessmentEntry>;
   reading: ReadingState | null;
   annotations: Annotation[];
+  extraction_stale?: boolean;
 }
 
 export interface Block {

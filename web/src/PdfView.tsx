@@ -9,7 +9,7 @@ import { ScrollPluginPackage, Scroller, useScroll, useScrollCapability } from "@
 import { SelectionPluginPackage, useSelectionCapability } from "@embedpdf/plugin-selection/react";
 import { TilingPluginPackage } from "@embedpdf/plugin-tiling/react";
 import { Viewport, ViewportPluginPackage } from "@embedpdf/plugin-viewport/react";
-import { ZoomMode, ZoomPluginPackage } from "@embedpdf/plugin-zoom/react";
+import { ZoomMode, ZoomPluginPackage, useZoom } from "@embedpdf/plugin-zoom/react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject } from "react";
 import type { FlowTranslation } from "./FlowView";
 import type { PdfState } from "./pdf";
@@ -26,10 +26,18 @@ const ACTS_GUTTER = 70; // 段落右侧“译 / 问 / 记”按钮的位置
 const GUTTER_STEP = 80;
 const RESIZE_SETTLE_MS = 300;
 
+export interface PdfZoom {
+  percent: number;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  fitWidth: () => void;
+}
+
 interface ViewProps {
   pdf: PdfState; blocks: Block[]; annotations: Annotation[]; focus: Focus | null;
   onAction: (action: BlockAction, block: Block) => void; translation: FlowTranslation;
   onPage: (page: number) => void; onSelect: (selection: TextSelection | null) => void; canAsk: boolean;
+  onZoom?: (zoom: PdfZoom | null) => void;
 }
 
 type PagesProps = ViewProps & {
@@ -68,11 +76,14 @@ function useBlockSelection(blocks: Block[], go: (block: Block) => void, enabled:
   return [selected, setSelected] as const;
 }
 
-function Pages({ blocks, annotations, focus, onAction, translation, onPage, onSelect, page, gutter, hovered, onHover, canAsk }: PagesProps) {
+function Pages({ blocks, annotations, focus, onAction, translation, onPage, onSelect, page, gutter, hovered, onHover, canAsk, onZoom }: PagesProps) {
   // useScroll 每次渲染都返回新的 scope 对象，不能放进 effect 依赖（否则每次重渲染都会重新跳页，
   // 拖选会被打断）。和 Agentero 一样用 ref 持有，effect 只依赖“是否就绪”。
   const { provides: scroll } = useScroll(DOC_ID);
   const { provides: scrollCapability } = useScrollCapability();
+  const { state: zoomState, provides: zoomScope } = useZoom(DOC_ID);
+  const zoomRef = useRef(zoomScope);
+  zoomRef.current = zoomScope;
   const scrollRef = useRef(scroll);
   scrollRef.current = scroll;
   const [layoutReady, setLayoutReady] = useState(false);
@@ -83,6 +94,19 @@ function Pages({ blocks, annotations, focus, onAction, translation, onPage, onSe
   const latest = useRef({ sizes, blocks, onSelect, onPage });
   latest.current = { sizes, blocks, onSelect, onPage };
   const [focused, setFocused] = useState<number | null>(null);
+  const percent = Math.round((zoomState?.currentZoomLevel ?? 1) * 100);
+
+  useEffect(() => {
+    if (!onZoom) return;
+    if (!zoomRef.current) { onZoom(null); return; }
+    onZoom({
+      percent,
+      zoomIn: () => zoomRef.current?.zoomIn(),
+      zoomOut: () => zoomRef.current?.zoomOut(),
+      fitWidth: () => zoomRef.current?.requestZoom(ZoomMode.FitWidth),
+    });
+    return () => onZoom(null);
+  }, [onZoom, percent, Boolean(zoomScope)]);
 
   // 能拿到 capability 时 Scroller 的 DOM 还可能未布局。此时 scrollToPage 会被
   // 浏览器截为 0；等插件的可回放 layout-ready 事件再恢复位置或执行搜索跳转。

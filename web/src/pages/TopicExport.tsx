@@ -1,0 +1,259 @@
+import { useEffect, useState } from "react";
+import { missingModel, topicApi } from "../api";
+import { useModelSetup } from "../ModelSetup";
+import { paths } from "../router";
+import { cellSummary, type OutlinePreview, type OutlineStatus } from "../topicExport";
+import { jobText, money } from "../topicView";
+import { Modal, SpaLink, useToast } from "../ui";
+import { useAsync } from "../useAsync";
+import { Wait } from "../Wait";
+
+const POLL_MS = 3000;
+
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = Object.assign(document.createElement("a"), { href: url, download: filename });
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function OutlineSection({ topicId }: { topicId: string }) {
+  const toast = useToast();
+  const requireModel = useModelSetup();
+  const [view, reload] = useAsync(() => topicApi.outline(topicId), [topicId]);
+  const [preview, setPreview] = useState<OutlinePreview | null>(null);
+  const [job, setJob] = useState<OutlineStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!job || job.status !== "pending") return;
+    const timer = window.setInterval(() => {
+      topicApi.outlineJob(topicId, job.job_key).then((latest) => {
+        setJob(latest);
+        if (latest.status === "done") { reload(); setJob(null); }
+      }, () => undefined);
+    }, POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [job, reload, topicId]);
+
+  const askPreview = async () => {
+    setBusy(true);
+    try {
+      setPreview(await topicApi.previewOutline(topicId));
+    } catch (error) {
+      const task = missingModel(error);
+      if (task !== null) { requireModel(task || "outline", () => void askPreview()); return; }
+      toast(error instanceof Error ? error.message : "预览失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirm = async () => {
+    if (!preview) return;
+    setBusy(true);
+    try {
+      const started = await topicApi.startOutline(topicId, preview.plan_hash);
+      setPreview(null);
+      if (started.status === "done") reload();
+      else setJob(started);
+    } catch (error) {
+      const task = missingModel(error);
+      if (task !== null) { setPreview(null); requireModel(task || "outline", () => void askPreview()); return; }
+      toast(error instanceof Error ? error.message : "启动失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadOutline = async (resultId: string) => {
+    try {
+      saveBlob(await topicApi.downloadOutline(topicId, resultId), `litgleaner-${topicId}-outline.md`);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "导出失败");
+    }
+  };
+
+  if (view.state === "loading") return <div className="view-msg"><Wait>正在加载综述骨架…</Wait></div>;
+  if (view.state === "error") return <div className="warnbox">{view.message}</div>;
+  const data = view.data;
+  const result = data.result;
+  const titles = new Map((result?.papers ?? []).map((p) => [p.paper_id, p.title]));
+
+  return (
+    <section style={{ marginBottom: 28 }}>
+      <div className="route-head">
+        <b>综述骨架</b>
+        <span className="route-count">已读 {data.total_papers} 篇</span>
+        <div className="row" style={{ marginTop: 0, marginLeft: "auto" }}>
+          {result && (
+            <button className="ghost sm" onClick={() => void downloadOutline(result.id)}>导出 Markdown</button>
+          )}
+          <button className={result ? "ghost sm" : "primary sm"} disabled={busy || data.total_papers === 0} onClick={() => void askPreview()}>
+            {result ? "重新生成…" : "预览并生成"}
+          </button>
+        </div>
+      </div>
+      {data.total_papers === 0 && (
+        <p className="tag">把读完的论文标为“已读”后，系统可按研究目标整理综述提纲与研究空白候选（不代写成段正文）。</p>
+      )}
+      {job && <div className="gen-wait"><Wait>{jobText(job.status, "综述骨架")}</Wait></div>}
+      {data.stale && <div className="warnbox">当前综述骨架基于旧输入或旧配置（{data.stale_reasons.join("；")}），可点击右上角重新生成。</div>}
+      {data.new_paper_ids.length > 0 && <p className="tag">自上次生成后新增了 {data.new_paper_ids.length} 篇已读论文，重新生成即可纳入。</p>}
+      {result && (
+        <>
+          {result.groups.map((group) => (
+            <div key={group.name} className="pcard" style={{ cursor: "default" }}>
+              <div className="pcard-top">
+                <h3>{group.name}</h3>
+                {group.goal_ids.map((g) => <span key={g} className="badge b-state">{g}</span>)}
+              </div>
+              <p className="pcard-sum">{group.description}</p>
+              <ul className="list" style={{ marginTop: 8 }}>
+                {group.paper_ids.map((pid) => (
+                  <li key={pid}><SpaLink className="link" href={paths.paper(pid)}>{titles.get(pid) ?? pid}</SpaLink></li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          {result.gaps.length > 0 && (
+            <div className="pcard" style={{ cursor: "default" }}>
+              <div className="pcard-top"><h3>研究空白候选（基于当前已读集合）</h3></div>
+              <ul className="list" style={{ marginTop: 6 }}>
+                {result.gaps.map((gap, idx) => (
+                  <li key={idx}>
+                    <div>{gap.description}</div>
+                    <div className="tag">
+                      依据：{gap.paper_ids.map((pid, i) => (
+                        <span key={pid}>{i > 0 && "、"}<SpaLink className="link" href={paths.paper(pid)}>{titles.get(pid) ?? pid}</SpaLink></span>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+      {preview && (
+        <Modal title="生成综述骨架" onClose={() => setPreview(null)} width={480}>
+          <p style={{ marginTop: 0 }}>
+            将纳入当前课题下 <b>{preview.input_paper_ids.length}</b> 篇已读论文（共 {preview.total_papers} 篇，输入约 {preview.input_tokens} tokens）。
+            {preview.cached_outline_id ? "已有完全匹配的缓存结果，确认后直接复用，不产生新费用。" : preview.estimated_usd !== null ? `预计费用约 ${money(preview.estimated_usd)}。` : "尚无历史均价，按实际 token 计费。"}
+          </p>
+          {preview.omitted_paper_ids.length > 0 && (
+            <p className="tag">因预算上限省略了 {preview.omitted_paper_ids.length} 篇较早的论文。</p>
+          )}
+          {preview.warnings.map((w, i) => <div key={i} className="tag">{w}</div>)}
+          <div className="row" style={{ justifyContent: "flex-end" }}>
+            <button className="ghost" onClick={() => setPreview(null)}>取消</button>
+            <button className="primary sm" disabled={busy || preview.input_paper_ids.length === 0} onClick={() => void confirm()}>
+              {preview.cached_outline_id ? "复用已有结果" : "确认生成"}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
+}
+
+export function ExportTab({ topicId }: { topicId: string }) {
+  const toast = useToast();
+  const [onlyRead, setOnlyRead] = useState(false);
+  const [tableState] = useAsync(() => topicApi.comparison(topicId), [topicId]);
+  const [refsState] = useAsync(() => topicApi.references(topicId, onlyRead), [topicId, onlyRead]);
+
+  const runDownload = async (task: () => Promise<Blob>, filename: string) => {
+    try {
+      saveBlob(await task(), filename);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "导出失败");
+    }
+  };
+
+  return (
+    <div>
+      <OutlineSection topicId={topicId} />
+
+      <section style={{ marginBottom: 28 }}>
+        <div className="route-head">
+          <b>方法对比表</b>
+          {tableState.state === "ready" && <span className="route-count">{tableState.data.total} 篇</span>}
+          <div className="row" style={{ marginTop: 0, marginLeft: "auto" }}>
+            <button className="ghost sm" onClick={() => void runDownload(() => topicApi.downloadTable(topicId, "md"), `litgleaner-${topicId}-comparison.md`)}>导出 Markdown</button>
+            <button className="ghost sm" onClick={() => void runDownload(() => topicApi.downloadTable(topicId, "csv"), `litgleaner-${topicId}-comparison.csv`)}>导出 CSV</button>
+          </div>
+        </div>
+        {tableState.state === "loading" && <div className="view-msg"><Wait>正在整理对比表…</Wait></div>}
+        {tableState.state === "error" && <div className="warnbox">{tableState.message}</div>}
+        {tableState.state === "ready" && (
+          tableState.data.rows.length === 0
+            ? <p className="tag">当前课题下还没有通过初筛的论文。对比表由本地提取结果直接拼装，不消耗模型费用。</p>
+            : (
+              <div style={{ overflowX: "auto" }}>
+                <table className="keys" style={{ width: "100%", fontSize: 13 }}>
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign: "left" }}>论文</th>
+                      <th style={{ textAlign: "left" }}>分数</th>
+                      <th style={{ textAlign: "left" }}>方法</th>
+                      <th style={{ textAlign: "left" }}>数据集</th>
+                      <th style={{ textAlign: "left" }}>关键结果</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tableState.data.rows.map((row) => (
+                      <tr key={row.paper_id}>
+                        <td style={{ minWidth: 180 }}>
+                          <SpaLink className="link" href={paths.paper(row.paper_id)}>{row.title}</SpaLink>
+                          {(row.extraction_stale || row.score_stale) && <span className="tag"> · 旧版本</span>}
+                        </td>
+                        <td style={{ whiteSpace: "nowrap" }}>{row.reading_value ?? "—"}</td>
+                        <td>{cellSummary(row.extraction, "method")}</td>
+                        <td>{cellSummary(row.extraction, "datasets")}</td>
+                        <td>{cellSummary(row.extraction, "results")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+        )}
+      </section>
+
+      <section>
+        <div className="route-head">
+          <b>参考文献导出</b>
+          {refsState.state === "ready" && <span className="route-count">{refsState.data.total} 篇</span>}
+          <label className="tag" style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 8 }}>
+            <input type="checkbox" checked={onlyRead} onChange={(e) => setOnlyRead(e.target.checked)} />仅已读论文
+          </label>
+          <div className="row" style={{ marginTop: 0, marginLeft: "auto" }}>
+            {refsState.state === "ready" && refsState.data.references.bibtex && (
+              <button className="ghost sm" onClick={() => void navigator.clipboard.writeText(refsState.data.references.bibtex).then(() => toast("已复制 BibTeX"), () => toast("复制失败"))}>复制 BibTeX</button>
+            )}
+            <button className="ghost sm" onClick={() => void runDownload(() => topicApi.downloadRefs(topicId, "bibtex", onlyRead), `litgleaner-${topicId}.bib`)}>下载 .bib</button>
+            <button className="ghost sm" onClick={() => void runDownload(() => topicApi.downloadRefs(topicId, "csl-json", onlyRead), `litgleaner-${topicId}.csl.json`)}>下载 CSL-JSON</button>
+          </div>
+        </div>
+        {refsState.state === "loading" && <div className="view-msg"><Wait>正在整理引用…</Wait></div>}
+        {refsState.state === "error" && <div className="warnbox">{refsState.message}</div>}
+        {refsState.state === "ready" && (
+          <>
+            <p className="tag">引用完全由学术数据源的原始 DOI / arXiv 元数据生成，模型不参与，避免幻觉文献。</p>
+            {refsState.data.needs_verification.length > 0 && (
+              <div className="warnbox">
+                <div>以下 {refsState.data.needs_verification.length} 篇缺少 DOI 或 arXiv 标识符，未自动写入引用文件，请人工核对：</div>
+                <ul className="list" style={{ marginTop: 4 }}>
+                  {refsState.data.needs_verification.map((p) => (
+                    <li key={p.id}><SpaLink className="link" href={paths.paper(p.id)}>{p.title}</SpaLink></li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

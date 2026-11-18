@@ -11,6 +11,9 @@ import type { QaScope, QaSubmission, QaThread, QaView } from "./qa";
 import type { DraftPreview, DraftStatus, DraftView, QueryBody } from "./topicQuery";
 import type { BackfillPlan, ProfileBody, TopicDetail } from "./topicSettings";
 import type { CountBody, TermCounts } from "./termCounts";
+import type {
+  OutlinePreview, OutlineStatus, OutlineView, ReadingMemory, TopicComparison, TopicReferences,
+} from "./topicExport";
 import type { MapPreview, MapStatus, MapView, ReadingRoute, SurveyPreview, SurveyRound, SurveyStatus, TopicSummary } from "./topicView";
 import type {
   Annotation,
@@ -105,6 +108,12 @@ async function download(path: string, body: unknown): Promise<Blob> {
     credentials: "same-origin",
     body: JSON.stringify(body),
   });
+  if (!response.ok) await parse<never>(response);
+  return response.blob();
+}
+
+async function downloadGet(path: string): Promise<Blob> {
+  const response = await fetch(path, { credentials: "same-origin" });
   if (!response.ok) await parse<never>(response);
   return response.blob();
 }
@@ -218,6 +227,8 @@ export const api = {
     send<Annotation>("POST", `/api/qa/questions/${encodeURIComponent(questionId)}/annotation`),
   qaEventsUrl: (questionId: string) => `/api/qa/questions/${encodeURIComponent(questionId)}/events`,
   guide: (id: string, signal?: AbortSignal) => get<GuidePage>(`${paperPath(id)}/guide`, signal),
+  readingMemory: (id: string, signal?: AbortSignal) =>
+    get<ReadingMemory>(`${paperPath(id)}/reading-memory?limit=20`, signal),
   /** 用户确认后才生成导读：plan_hash 对应确认时看到的输入和费用。 */
   generateGuide: (id: string, planHash: string) => send<GuidePage>("POST", `${paperPath(id)}/guide`, { plan_hash: planHash }),
   submitAnswer: (id: string, guideId: string, questionIndex: number, text: string, evaluate: boolean) =>
@@ -314,4 +325,20 @@ export const topicApi = {
   previewMap: (id: string) => send<MapPreview>("POST", `${topicPath(id)}/map/preview`, {}),
   startMap: (id: string, planHash: string) => send<MapStatus>("POST", `${topicPath(id)}/map`, { plan_hash: planHash }),
   mapJob: (id: string, jobKey: string) => get<MapStatus>(`${topicPath(id)}/map/jobs/${encodeURIComponent(jobKey)}`),
+  comparison: (id: string, tier?: string) =>
+    get<TopicComparison>(`${topicPath(id)}/comparison-table${tier ? `?tier=${encodeURIComponent(tier)}` : ""}`),
+  downloadTable: (id: string, format: "md" | "csv", tier?: string) => {
+    const q = new URLSearchParams({ format, ...(tier ? { tier } : {}) });
+    return downloadGet(`${topicPath(id)}/exports/table?${q}`);
+  },
+  references: (id: string, onlyRead = false) =>
+    get<TopicReferences>(`${topicPath(id)}/references?only_read=${onlyRead}`),
+  downloadRefs: (id: string, format: "bibtex" | "csl-json", onlyRead = false) =>
+    downloadGet(`${topicPath(id)}/exports/refs?${new URLSearchParams({ format, only_read: String(onlyRead) })}`),
+  outline: (id: string) => get<OutlineView>(`${topicPath(id)}/outline`),
+  previewOutline: (id: string) => send<OutlinePreview>("POST", `${topicPath(id)}/outline/preview`, {}),
+  startOutline: (id: string, planHash: string) => send<OutlineStatus>("POST", `${topicPath(id)}/outline`, { plan_hash: planHash }),
+  outlineJob: (id: string, jobKey: string) => get<OutlineStatus>(`${topicPath(id)}/outline/jobs/${encodeURIComponent(jobKey)}`),
+  downloadOutline: (id: string, resultId: string) =>
+    downloadGet(`${topicPath(id)}/exports/outline?result_id=${encodeURIComponent(resultId)}`),
 };

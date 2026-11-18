@@ -3,13 +3,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { parseChanged, parseNote, PARSE_POLL_LIMIT, PARSE_POLL_MS } from "./parsing";
 import { api } from "./api";
 import { FlowView, type FlowTranslation } from "./FlowView";
+import { MetadataPrompt } from "./panel/Metadata";
 import { Panel, type Tab } from "./panel/Panel";
 import { pageFromSearch, paperPageLink } from "./pageLink";
 import { navigate } from "./router";
 import { selectForQa, type QaSelection } from "./qa";
 import { usePdf } from "./pdf";
 import { MOD } from "./platform";
-import { PdfView, type BlockAction, type Focus } from "./PdfView";
+import { PdfView, type BlockAction, type Focus, type PdfZoom } from "./PdfView";
 import { useMedia, usePref, useTranslateMode, type TranslateMode } from "./prefs";
 import { ReaderHeader, type View } from "./ReaderHeader";
 import { SelectionBar, NoteDialog, type NoteTarget } from "./SelectionBar";
@@ -29,6 +30,7 @@ const KEYS: [string, string][] = [
   ["选中文字", "翻译、高亮、记笔记"],
   ["T", "原文 ↔ 上次用的翻译方式"],
   ["1 / 2", "原版视图 / 段落视图"],
+  ["+ / - / 0", "原版视图放大 / 缩小 / 适宽"],
   ["[ / ]", "收起或展开目录 / 侧栏"],
   [`${MOD} K`, "搜索"],
   ["Esc", "关闭浮层；再按一次回到纯原文"],
@@ -92,6 +94,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [help, setHelp] = useState(false);
   const [wholeOpen, setWholeOpen] = useState(false);
   const [activeHeading, setActiveHeading] = useState<number | null>(null);
+  const [zoom, setZoom] = useState<PdfZoom | null>(null);
   const [restored, setRestored] = useState(false);
   const [requestedPage, setRequestedPage] = useState(() => ({ page: pageFromSearch(window.location.search) }));
   const appliedPage = useRef<typeof requestedPage | null>(null);
@@ -151,6 +154,22 @@ export function Reader({ paperId }: { paperId: string }) {
     if (view === "flow" && !block) block = blocks.find((b) => b.index >= (doc?.body_start ?? 0) && b.kind !== "reference" && b.page >= page) ?? null;
     setFocus({ block: block?.index ?? null, page, quote, nonce: Date.now() });
   }, [view, blocks, doc?.body_start]);
+
+  const onPdfPage = useCallback((page: number) => {
+    savePosition(page);
+    let last: number | null = null;
+    for (const block of blocks) {
+      if (block.kind === "heading" && block.page <= page) last = block.index;
+    }
+    setActiveHeading(last);
+  }, [blocks, savePosition]);
+
+  const jumpToSection = useCallback((section: string) => {
+    const clean = section.trim().toLowerCase();
+    const match = blocks.find((b) => b.kind === "heading" && (b.text.toLowerCase().includes(clean) || clean.includes(b.text.trim().toLowerCase())));
+    if (match) jumpTo(match, match.page);
+    else toast("未在目录中找到对应章节标题");
+  }, [blocks, jumpTo, toast]);
 
   useEffect(() => {
     const update = () => setRequestedPage({ page: pageFromSearch(window.location.search) });
@@ -233,6 +252,11 @@ export function Reader({ paperId }: { paperId: string }) {
       if (event.metaKey || event.ctrlKey || event.altKey || document.querySelector(".modal, .menu")) return;
       if (event.key === "1" && canPdf) setPreferred("pdf");
       if (event.key === "2" && canFlow) setPreferred("flow");
+      if (view === "pdf" && zoom) {
+        if (event.key === "+" || event.key === "=") { event.preventDefault(); zoom.zoomIn(); return; }
+        if (event.key === "-") { event.preventDefault(); zoom.zoomOut(); return; }
+        if (event.key === "0") { event.preventDefault(); zoom.fitWidth(); return; }
+      }
       if (event.key === "/" && canAsk) { event.preventDefault(); ask(null); }
       if ((event.key === "t" || event.key === "T") && canTranslate) chooseMode(mode === "off" ? lastMode.current : "off");
       if (event.key === "[" && hasToc) toc.toggle();
@@ -270,13 +294,19 @@ export function Reader({ paperId }: { paperId: string }) {
         toc={{ available: hasToc, open: toc.open, toggle: toc.toggle }} panel={panel}
         onView={setPreferred} onStatus={changeStatus} onPure={pure} onHelp={() => setHelp(true)}
         onTranslateAll={() => { setWholeOpen(true); void whole.refresh(); }}
-        progress={whole.running && whole.plan ? `全文翻译中 · 剩 ${whole.plan.pending} 段` : null} />
+        progress={whole.running && whole.plan ? `全文翻译中 · 剩 ${whole.plan.pending} 段` : null}
+        zoom={view === "pdf" ? zoom : null} />
       <div className={`layout${hasToc && toc.open ? " has-toc" : ""}${panel.open ? " has-panel" : ""}`}>
         {hasToc && toc.open && (
           // 目录是浮层时，跳转后收起，不挡正文
           <Toc blocks={blocks} active={activeHeading} onJump={(b) => { jumpTo(b, b.page); if (!tocDocked) toc.toggle(); }} />
         )}
         <main className={`doc${view === "pdf" && pdf ? " pdf-mode" : ""}`} ref={setScroller} onScroll={onScroll} onMouseUp={onMouseUp}>
+          {!panel.open && (
+            <div style={{ maxWidth: 900, margin: "8px auto 0", padding: "0 16px" }}>
+              <MetadataPrompt paper={data} onSaved={reload} onlyWhenPending />
+            </div>
+          )}
           {!data.has_pdf && !data.has_document && (
             <article className="flow"><h1>{data.title}</h1><div className="degraded">还没有全文，下面是摘要。</div><p>{data.abstract ?? "（无摘要）"}</p></article>
           )}
@@ -284,13 +314,13 @@ export function Reader({ paperId }: { paperId: string }) {
           {view === "pdf" && pdfError && <div className="view-msg">{pdfError}</div>}
           {view === "pdf" && canPdf && !pdf && <div className="view-msg"><Wait>正在打开 PDF…</Wait></div>}
           {view === "pdf" && pdf && <PdfView pdf={pdf} blocks={blocks} annotations={data.annotations} focus={focus} onAction={onBlockAction}
-            translation={translation} onPage={savePosition} onSelect={onSelected} canAsk={canAsk} />}
+            translation={translation} onPage={onPdfPage} onSelect={onSelected} canAsk={canAsk} onZoom={setZoom} />}
           {view === "flow" && doc && <FlowView paper={data} document={doc} pdf={pdf} annotations={data.annotations} focus={focus} scroller={scroller}
             onAction={onBlockAction} onToPdf={(b) => { setPreferred("pdf"); window.setTimeout(() => jumpTo(b, b.page), 60); }}
             translation={translation} canAsk={canAsk} />}
         </main>
         <Panel open={panel.open} tab={tab} onTab={setTab} paper={data} canAsk={canAsk} askQuote={askQuote} onAskQuote={setAskQuote}
-          onChange={reload} onStatus={changeStatus} onAnswered={reloadCosts}
+          onChange={reload} onStatus={changeStatus} onAnswered={reloadCosts} onJumpSection={jumpToSection}
           onJumpCitation={(citation) => citation.paper_id === paperId ? jumpTo(null, citation.page, citation.quote) : navigate(paperPageLink(citation.paper_id, citation.page))}
           onJumpNote={(note) => note.page !== null && jumpTo(locate(blocks, note), note.page, note.quote)} />
       </div>

@@ -12,6 +12,7 @@ export interface TextSelection {
   rects: Rect[];
   anchor: { x: number; y: number; top: number }; // 工具条的定位（视口坐标）
   clear: () => void; // 取消选区：段落视图清浏览器选区，原版视图清引擎选区
+  truncatedPages?: boolean;
 }
 
 const MAX_RECTS = 200;
@@ -53,7 +54,15 @@ export async function pdfSelection(
   const rects = first.segmentRects.map(normalize).slice(0, MAX_RECTS);
   const [x, y, , h] = normalize(first.segmentRects[0] ?? first.rect);
   const block = hitBlock(blocks, first.pageIndex, x + 2, y + h / 2) ?? null;
-  return { text, page: first.pageIndex, block, rects, anchor: anchorOf(first.pageIndex, first.rect, size), clear: () => scope.clear() };
+  return {
+    text,
+    page: first.pageIndex,
+    block,
+    rects,
+    anchor: anchorOf(first.pageIndex, first.rect, size),
+    clear: () => scope.clear(),
+    truncatedPages: parts.length > 1,
+  };
 }
 
 function anchorOf(page: number, rect: PdfRect, size: { width: number }): TextSelection["anchor"] {
