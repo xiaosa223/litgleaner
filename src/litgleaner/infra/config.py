@@ -155,9 +155,16 @@ class LLMBudget(FrozenModel):
     daily_tokens_unpriced: int = Field(default=2_000_000, ge=0, strict=True)
 
 
+ReasoningEffort = Literal["low", "medium", "high", "xhigh"]
+
+
 class LocalAgentPreferences(FrozenModel):
     selected: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,47}$")
     disabled: tuple[str, ...] = ()
+    model: str | None = Field(
+        default=None, min_length=1, max_length=120, pattern=r"^[a-zA-Z0-9._:/-]+$"
+    )
+    reasoning_effort: ReasoningEffort | None = None
 
     @model_validator(mode="after")
     def _selection_enabled(self) -> "LocalAgentPreferences":

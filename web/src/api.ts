@@ -273,7 +273,7 @@ export const api = {
   evaluateRecall: (cardId: string) =>
     send<RecallView>("POST", `/api/knowledge/recalls/${encodeURIComponent(cardId)}/evaluate`),
   models: () => get<ModelSettingsView>("/api/settings/models"),
-  agents: () => get<AgentSettingsView>("/api/settings/agents"),
+  agents: (refresh = false) => get<AgentSettingsView>(`/api/settings/agents${refresh ? "?refresh=true" : ""}`),
   saveAgents: (body: AgentSettingsBody) => send<AgentSettingsView>("PUT", "/api/settings/agents", body),
   testAgent: (agent: string) => send<AgentProbeResult>("POST", "/api/settings/agents/test", { agent }),
   /** 用草稿参数实际调用一次模型：会产生很少的费用，不保存任何东西。 */

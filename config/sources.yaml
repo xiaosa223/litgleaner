@@ -1,54 +1,72 @@
-# 增加信号源：写适配器、在 bootstrap.py 注册、在这里加一段。
-# 下线信号源：enabled: false，历史记录会保留。
-#
-# 常用免密钥公开来源默认开启；需要 API key 或本地地址的来源默认关闭。
-# 建议设置联系邮箱（所有公开来源共用，进入各家 API 的礼貌通道）：
-#   export LITGLEANER_CONTACT_EMAIL="you@example.org"
-# 也可在领读器“设置 → 学术数据源”里直接开关来源，或执行 litgleaner doctor 检查。
-# 每个来源支持的查询类型、可选项和限额见 docs/SOURCES.md。
 sources:
-  # ---- 通用：所有学科 ----
-  crossref:            # 期刊追踪（ISSN）、关键词。DOI 注册机构，覆盖最全
+  crossref:
     adapter: crossref
-  openalex:            # 期刊、关键词、引文追踪、作者追踪
+    enabled: true
+    credentials_env: []
+    optional_env: []
+    options: {}
+  openalex:
     adapter: openalex
-    optional_env: [OPENALEX_API_KEY]
-  semantic_scholar:    # 关键词、引文追踪、作者追踪。无 key 时经常限频
+    enabled: true
+    credentials_env: []
+    optional_env:
+    - OPENALEX_API_KEY
+    options: {}
+  semantic_scholar:
     adapter: semantic_scholar
-    optional_env: [SEMANTIC_SCHOLAR_API_KEY]
-  core:                # 关键词。聚合全球机构知识库，免费注册 key
+    enabled: true
+    credentials_env: []
+    optional_env:
+    - SEMANTIC_SCHOLAR_API_KEY
+    options: {}
+  core:
     adapter: core
     enabled: false
-    credentials_env: [CORE_API_KEY]
-
-  # ---- 预印本与学科库 ----
-  arxiv:               # 关键词、作者。物理、数学、计算机等预印本
+    credentials_env:
+    - CORE_API_KEY
+    optional_env: []
+    options: {}
+  arxiv:
     adapter: arxiv
-  openreview:          # 关键词。机器学习会议投稿（含审稿中的论文）
+    enabled: true
+    credentials_env: []
+    optional_env: []
+    options: {}
+  openreview:
     adapter: openreview
-  pubmed:              # 关键词、期刊、作者。生物医学
+    enabled: true
+    credentials_env: []
+    optional_env: []
+    options: {}
+  pubmed:
     adapter: pubmed
-    optional_env: [NCBI_API_KEY]
-  europe_pmc:          # 关键词、期刊、作者。含 PubMed 和 bioRxiv、medRxiv 等预印本
+    enabled: true
+    credentials_env: []
+    optional_env:
+    - NCBI_API_KEY
+    options: {}
+  europe_pmc:
     adapter: europe_pmc
-
-  # 替换为 SCI/IEEE/EI 检索提醒、期刊或高校知识库提供的 RSS/Atom 地址后启用。
+    enabled: true
+    credentials_env: []
+    optional_env: []
+    options: {}
   academic_rss:
     adapter: rss
     enabled: false
+    credentials_env: []
+    optional_env: []
     options:
       feeds:
-        - url: https://example.org/replace-with-your-feed
-          venue: 示例期刊
-          issns: [1234-5678]
-
-  # ---- 你自己的文献库：新加入 Zotero 的条目自动进入流程 ----
+      - url: https://example.org/replace-with-your-feed
+        venue: 示例期刊
+        issns:
+        - 1234-5678
   zotero:
     adapter: zotero
-    optional_env: [ZOTERO_API_KEY]   # 只有 mode: web 时需要
+    enabled: true
+    credentials_env: []
+    optional_env:
+    - ZOTERO_API_KEY
     options:
-      mode: local                    # local 自动发现本机 Zotero 数据目录；服务器上用 web
-      # data_dir: ~/Zotero           # 自动发现失败时手动指定
-      # collection: 待读             # 只读某个分组
-      # lookback_days: 30            # 首次运行导入最近多少天加入的条目
-      # user_id: "123456"            # web 模式
+      mode: local

@@ -18,6 +18,7 @@ from litgleaner.adapters.common.options import parse_options
 from litgleaner.adapters.llm.base import parse_json_object
 from litgleaner.adapters.llm.local_agent_args import (
     _launch_prefix,
+    agent_defaults,
     build_args,
 )
 from litgleaner.adapters.llm.local_agent_events import AgentEvents
@@ -55,6 +56,9 @@ class LocalAgentInfo:
     version: str | None
     supported: bool
     detail: str
+    models: tuple[str, ...] = ()
+    default_model: str | None = None
+    default_effort: str | None = None
 
 
 _PRESETS = (
@@ -82,8 +86,9 @@ def _executable(command: str) -> str | None:
     for location in locations:
         for suffix in suffixes:
             path = location / f"{command}{suffix}"
-            if path.is_file() and os.access(path, os.X_OK):
-                return str(path)
+            with suppress(OSError):
+                if path.is_file() and os.access(path, os.X_OK):
+                    return str(path)
     return None
 
 
@@ -142,6 +147,7 @@ def discover_agents() -> tuple[LocalAgentInfo, ...]:
             if supported
             else "暂未支持论文问答接入"
         )
+        models, default_model, default_effort = agent_defaults(id_)
         result.append(
             LocalAgentInfo(
                 id_,
@@ -151,6 +157,9 @@ def discover_agents() -> tuple[LocalAgentInfo, ...]:
                 version,
                 supported,
                 detail,
+                models,
+                default_model,
+                default_effort,
             )
         )
     return tuple(result)
@@ -158,6 +167,7 @@ def discover_agents() -> tuple[LocalAgentInfo, ...]:
 
 class LocalAgentOptions(FrozenModel):
     agent: Literal["codex", "claude"]
+    reasoning_effort: Literal["low", "medium", "high", "xhigh"] | None = None
     timeout_seconds: float = Field(default=180, gt=0, le=1800)
     max_output_bytes: int = Field(default=2_000_000, ge=4096, le=10_000_000)
 
@@ -191,7 +201,13 @@ class LocalAgentLLM:
         executable = self._executable(request)
         with tempfile.TemporaryDirectory(prefix="litgleaner-agent-") as temporary:
             directory = Path(temporary)
-            args = build_args(executable, self._options.agent, directory, request)
+            args = build_args(
+                executable,
+                self._options.agent,
+                directory,
+                request,
+                reasoning_effort=self._options.reasoning_effort,
+            )
             try:
                 code, output, _ = _run(
                     args,
@@ -253,7 +269,14 @@ class LocalAgentLLM:
         state = AgentEvents(self._options.agent, request)
         with tempfile.TemporaryDirectory(prefix="litgleaner-agent-") as temporary:
             directory = Path(temporary)
-            args = build_args(executable, self._options.agent, directory, request, streaming=True)
+            args = build_args(
+                executable,
+                self._options.agent,
+                directory,
+                request,
+                streaming=True,
+                reasoning_effort=self._options.reasoning_effort,
+            )
             lines = _run_lines(
                 args,
                 cwd=directory,

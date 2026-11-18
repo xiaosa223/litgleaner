@@ -1,7 +1,23 @@
 // 后端已核验的问答；作者、用户和模型来源分别保留。
 export interface QaSelection { text: string; page: number | null }
+export interface QaAttachment {
+  name: string;
+  media_type: string;
+  kind: "text" | "image";
+  content: string;
+}
+export interface QaAttachmentMeta {
+  name: string;
+  media_type: string;
+  kind: "text" | "image";
+  content?: string;
+}
 export interface QaSubmission {
-  text: string; selection: string | null; page: number | null; request_id: string;
+  text: string;
+  selection: string | null;
+  page: number | null;
+  request_id: string;
+  attachments?: QaAttachment[];
 }
 export interface QaCitation { paper_id: string; page: number; quote: string }
 export interface QaNoteCitation {
@@ -20,6 +36,7 @@ export interface QaView {
   question: {
     id: string; paper_id: string | null; text: string; selection: string | null;
     page: number | null; request_id: string; created_at: string;
+    attachments?: QaAttachmentMeta[];
   };
   thread_id: string;
   answer: { id: string; statements: QaStatement[]; model: string; context?: { papers?: Record<string, string> } } | null;
@@ -49,10 +66,73 @@ export function mergeQa(current: QaView[], incoming: QaView[]): QaView[] {
     a.question.created_at.localeCompare(b.question.created_at) || a.question.id.localeCompare(b.question.id));
 }
 
-export function submission(text: string, selected: QaSelection | null, previous: QaSubmission | null): QaSubmission {
-  const fields = { text: text.trim(), selection: selected?.text ?? null, page: selected?.page ?? null };
-  if (previous && previous.text === fields.text && previous.selection === fields.selection && previous.page === fields.page) return previous;
+function sameAttachments(a?: QaAttachment[], b?: QaAttachment[]): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  return (
+    left.length === right.length &&
+    left.every(
+      (item, index) =>
+        item.name === right[index].name &&
+        item.media_type === right[index].media_type &&
+        item.kind === right[index].kind &&
+        item.content === right[index].content,
+    )
+  );
+}
+
+export function submission(
+  text: string,
+  selected: QaSelection | null,
+  previous: QaSubmission | null,
+  attachments: QaAttachment[] = [],
+): QaSubmission {
+  const fields: Omit<QaSubmission, "request_id"> = {
+    text: text.trim(),
+    selection: selected?.text ?? null,
+    page: selected?.page ?? null,
+    ...(attachments.length > 0 ? { attachments } : {}),
+  };
+  if (
+    previous &&
+    previous.text === fields.text &&
+    previous.selection === fields.selection &&
+    previous.page === fields.page &&
+    sameAttachments(previous.attachments, fields.attachments)
+  ) {
+    return previous;
+  }
   return { ...fields, request_id: crypto.randomUUID() };
+}
+
+const IMAGE_MIME = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_TEXT_CHARS = 6000;
+
+export async function readQaAttachment(file: File): Promise<QaAttachment> {
+  const name = file.name.trim() || "attachment";
+  const type = (file.type || "").toLowerCase();
+  if (IMAGE_MIME.has(type)) {
+    if (file.size > MAX_IMAGE_BYTES) throw new Error("单张图片附件不能超过 4 MB");
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    return { name, media_type: type, kind: "image", content: btoa(binary) };
+  }
+  const text = (await file.text()).trim();
+  if (!text) throw new Error(`附件 ${name} 内容为空`);
+  if (text.length > MAX_TEXT_CHARS) {
+    throw new Error(`文本附件 ${name} 超过 ${MAX_TEXT_CHARS} 字符，请精简后再上传`);
+  }
+  return {
+    name,
+    media_type: type || "text/plain",
+    kind: "text",
+    content: text,
+  };
 }
 
 export function qaStatus(view: QaView): string {

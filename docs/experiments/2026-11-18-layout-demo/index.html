@@ -1,0 +1,1724 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拾穗 LitGleaner · 全站高密度去冗余工作台 Demo</title>
+<link rel="icon" href="data:,">
+<style>
+/* ==================== 1. 严格沿用 web/src/tokens.css（ADR 0014） ==================== */
+:root {
+  color-scheme: light;
+  --bg: #f7f7f8; --surface: #ffffff; --surface-2: #efeff1; --line: #e6e6ea; --side: #f0f0f2;
+  --fill: rgba(120, 120, 128, .12); --fill-2: rgba(120, 120, 128, .2); --thumb: #ffffff;
+  --text: #1d1d1f; --muted: #6e6e73; --faint: #8e8e93;
+  --primary: #1d1d1f; --on-primary: #ffffff;
+  --ring: 0 0 0 1px rgba(0, 0, 0, .05), 0 1px 2px rgba(0, 0, 0, .04);
+  --accent: #0071e3; --accent-soft: #e5f1ff; --on-accent: #ffffff;
+  --ok: #248a3d; --ok-soft: #e3f4e8;
+  --author: #3a3a3c; --author-line: #c7c7cc;
+  --model: #6a4fc4; --model-soft: #f1edfc;
+  --infer: #b45a00; --infer-soft: #fdf1e3;
+  --user: #8a6d00; --user-soft: #fff7d1;
+  --goal: #e0f0ff; --goal-bar: #3b82c4;
+  --warn: #9a3412; --warn-soft: #fff1ea;
+  --shadow: 0 8px 30px rgba(0, 0, 0, .12), 0 0 0 .5px rgba(0, 0, 0, .06);
+  --serif: ui-serif, "New York", Georgia, "Songti SC", "Microsoft YaHei", serif;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161617; --surface: #1e1e20; --surface-2: #2a2a2d; --line: #2f2f32; --side: #111112;
+  --primary: #f5f5f7; --on-primary: #1d1d1f;
+  --ring: 0 0 0 1px rgba(255, 255, 255, .06);
+  --fill: rgba(120, 120, 128, .24); --fill-2: rgba(120, 120, 128, .36); --thumb: #5b5b60;
+  --text: #f5f5f7; --muted: #a1a1a6; --faint: #7c7c82;
+  --accent: #4da3ff; --accent-soft: #14304f; --on-accent: #04203f;
+  --ok: #30d158; --ok-soft: #1d3524;
+  --author: #e5e5ea; --author-line: #636366;
+  --model: #b9a5ff; --model-soft: #312a46;
+  --infer: #ffb066; --infer-soft: #3d2c1a;
+  --user: #ffd84d; --user-soft: #3a3418;
+  --goal: #1f3347; --goal-bar: #6fb3ef;
+  --warn: #ffae85; --warn-soft: #3d2519;
+  --shadow: 0 8px 30px rgba(0, 0, 0, .5), 0 0 0 .5px rgba(255, 255, 255, .08);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 13.5px/1.5 var(--sans);
+  letter-spacing: -.003em;
+  -webkit-font-smoothing: antialiased;
+  display: flex;
+  flex-direction: column;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+input, select { font: inherit; color: inherit; }
+svg.ico { flex: none; stroke-width: 1.75; }
+
+/* ==================== 2. 顶部实验切换栏（仅用于 Demo 对比） ==================== */
+.demo-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  background: #18181a;
+  color: #f5f5f7;
+  font-size: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, .1);
+  z-index: 90;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.demo-tag { font-weight: 600; color: #fff; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.demo-tag i { width: 7px; height: 7px; border-radius: 50%; background: #4da3ff; }
+.demo-seg { display: inline-flex; padding: 2px; background: rgba(255, 255, 255, .1); border-radius: 7px; gap: 1px; flex: none; }
+.demo-seg button {
+  border: 0; background: transparent; color: rgba(255, 255, 255, .72);
+  padding: 3px 9px; border-radius: 5px; font-size: 12px; white-space: nowrap;
+}
+.demo-seg button:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+.demo-seg button[aria-pressed="true"] { background: #fff; color: #18181a; font-weight: 600; }
+.demo-sep { width: 1px; height: 14px; background: rgba(255, 255, 255, .16); flex: none; }
+.demo-stat { margin-left: auto; color: rgba(255, 255, 255, .68); font-size: 11.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ==================== 3. 应用外壳（Shell） ==================== */
+.shell {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  background: var(--bg);
+}
+.shell.hide-nav { grid-template-columns: minmax(0, 1fr); }
+.shell.hide-nav .side-nav { display: none; }
+
+.side-nav {
+  display: flex; flex-direction: column; gap: 5px; padding: 12px 10px;
+  background: var(--side); border-right: 1px solid var(--line); min-height: 0;
+}
+.brand {
+  font: 600 15px/1 var(--sans); padding: 4px 8px 12px;
+  display: flex; align-items: center; gap: 8px;
+}
+.brand svg { flex: none; border-radius: 6px; box-shadow: 0 0 0 .5px color-mix(in srgb, var(--text) 22%, transparent); }
+.brand small { font: 400 11px/1 var(--sans); color: var(--faint); padding-top: 2px; }
+.nav-btn {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 31px;
+  border-radius: 8px; padding: 4px 10px; font-size: 13px; text-align: left;
+}
+.nav-btn.add { border: 0; background: var(--surface); color: var(--text); font-weight: 500; box-shadow: var(--ring); }
+.nav-btn.add:hover { background: var(--surface-2); }
+.nav-btn.find { border: 0; background: transparent; color: var(--muted); }
+.nav-btn.find:hover { background: var(--fill); }
+.nav-btn .grow { flex: 1; }
+kbd { font: 11px var(--sans); color: var(--faint); border-radius: 4px; padding: 0 5px; background: var(--fill); }
+.nav-list { margin-top: 10px; display: flex; flex-direction: column; gap: 1px; }
+.nav-item {
+  display: flex; align-items: center; gap: 9px; min-height: 31px; padding: 4px 10px;
+  border-radius: 8px; color: var(--muted); border: 0; background: transparent; width: 100%; text-align: left; font-size: 13px;
+}
+.nav-item:hover { background: var(--fill); color: var(--text); }
+.nav-item[aria-current="page"] { background: var(--fill); color: var(--text); font-weight: 500; }
+.nav-item[aria-current="page"] svg { color: var(--accent); }
+.nav-item .nav-cnt { margin-left: auto; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.nav-foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; }
+
+/* 通用按钮与小标记 */
+.ghost, .primary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  border-radius: 7px; line-height: 1.25; text-decoration: none; white-space: nowrap;
+}
+.ghost { border: 1px solid transparent; background: var(--fill); min-height: 28px; padding: 3px 10px; font-size: 12.5px; }
+.ghost:hover { background: var(--fill-2); }
+.ghost.xs { min-height: 23px; padding: 1px 7px; font-size: 11.5px; border-radius: 6px; }
+.primary { border: 1px solid transparent; background: var(--primary); color: var(--on-primary); min-height: 30px; padding: 4px 13px; font-size: 12.5px; font-weight: 500; }
+.primary.xs { min-height: 24px; padding: 2px 9px; font-size: 12px; border-radius: 6px; }
+
+.goal { font: 600 10.5px/1.2 var(--sans); color: var(--goal-bar); background: var(--goal); border-radius: 4px; padding: 1px 4.5px; flex: none; }
+.badge { display: inline-flex; align-items: center; gap: 3px; font: 600 10.5px/1 var(--sans); padding: 3px 5.5px; border-radius: 4px; white-space: nowrap; }
+.b-model { color: var(--model); background: var(--model-soft); }
+.b-author { color: var(--author); background: var(--surface-2); }
+.b-user { color: var(--user); background: var(--user-soft); }
+.b-state { color: var(--muted); background: var(--surface-2); }
+
+/* 四种溯源微标（不重复长文字胶囊，保留图标+颜色语义，符合第 12.1 节） */
+.src-mark {
+  display: inline-flex; align-items: center; gap: 2.5px;
+  font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums;
+  padding: 2px 4.5px; border-radius: 4px; white-space: nowrap; flex: none;
+}
+.src-mark.m { color: var(--model); background: var(--model-soft); }
+.src-mark.a { color: var(--author); background: var(--surface-2); }
+.src-mark.u { color: var(--user); background: var(--user-soft); }
+
+/* ==================== 4. 高密度工作台通用骨架（Workbench） ==================== */
+.screen { min-height: 0; overflow: hidden; display: flex; flex-direction: column; background: var(--surface); }
+[data-mode="legacy"] .screen { overflow: auto; background: var(--bg); display: block; }
+
+/* 通栏紧凑顶栏：高度 48px，所有筛选/搜索/主操作合并到同一水平带，不再纵向占 120px */
+.wb-top {
+  flex: none;
+  min-height: 48px;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wb-title { font: 600 17px/1.2 var(--sans); letter-spacing: -.015em; margin: 0; white-space: nowrap; }
+.wb-sub { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.wb-end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+/* 紧凑筛选胶囊与搜索框 */
+.pills { display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+.pill-btn {
+  border: 0; background: transparent; color: var(--muted);
+  border-radius: 6px; padding: 3px 8px; font-size: 12.5px; white-space: nowrap;
+}
+.pill-btn:hover { background: var(--fill); color: var(--text); }
+.pill-btn[aria-pressed="true"] { background: var(--fill-2); color: var(--text); font-weight: 600; }
+.pill-btn .n { margin-left: 3px; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }
+.pill-btn[aria-pressed="true"] .n { color: var(--muted); }
+
+.wb-search {
+  border: 1px solid var(--line); border-radius: 7px; background: var(--bg);
+  padding: 4px 9px; font-size: 12.5px; width: 196px; color: var(--text); outline: 0;
+}
+.wb-search:focus { border-color: var(--accent); background: var(--surface); }
+
+/* 次级紧凑状态带（例如“今天”页的调研与到期复习汇总、课题内页折叠的目标条） */
+.wb-strip {
+  flex: none;
+  padding: 6px 18px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12.5px;
+  flex-wrap: wrap;
+}
+.wb-strip-sep { width: 1px; height: 13px; background: var(--line); }
+.wb-drawer {
+  flex: none;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  padding: 6px 18px 10px;
+}
+
+/* 主体区：左全宽结构化列表/表格 + 右可折叠详情核验栏（消灭两侧无归属留白） */
+.wb-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 396px;
+}
+.wb-main.no-insp { grid-template-columns: minmax(0, 1fr); }
+.wb-main.no-insp .wb-insp { display: none; }
+.wb-list-pane { min-height: 0; overflow-y: auto; background: var(--surface); }
+.wb-insp {
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+  padding: 16px 18px 40px;
+}
+
+/* ==================== 5. 高密度表格体系（表头声明一次，行内零重复单位/标签） ==================== */
+table.dense-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+.dense-tbl thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--line);
+  padding: 7px 10px;
+  text-align: left;
+  font: 500 11.5px/1.2 var(--sans);
+  color: var(--faint);
+  white-space: nowrap;
+  user-select: none;
+}
+.dense-tbl thead th:first-child, .dense-tbl tbody td:first-child { padding-left: 18px; }
+.dense-tbl thead th:last-child, .dense-tbl tbody td:last-child { padding-right: 18px; }
+.dense-tbl th.r, .dense-tbl td.r { text-align: right; font-variant-numeric: tabular-nums; }
+.dense-tbl th.c, .dense-tbl td.c { text-align: center; font-variant-numeric: tabular-nums; }
+
+.dense-tbl tbody tr {
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  cursor: pointer;
+}
+.dense-tbl tbody tr:hover { background: var(--bg); }
+.dense-tbl tbody tr[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+.dense-tbl tbody tr[aria-selected="true"] td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.dense-tbl tbody td {
+  padding: 8px 10px;
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dense-tbl tbody tr.group-row {
+  background: var(--bg);
+  cursor: default;
+}
+.dense-tbl tbody tr.group-row td {
+  padding: 5px 18px;
+  font: 600 11.5px/1.3 var(--sans);
+  color: var(--muted);
+  letter-spacing: .01em;
+}
+
+/* 表格内的紧凑排版原子 */
+.cell-title { font-weight: 600; color: var(--text); }
+.cell-serif { font: 600 13.5px/1.35 var(--serif); color: var(--text); }
+.cell-muted { color: var(--muted); }
+.cell-faint { color: var(--faint); }
+.cell-two { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cell-line { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cell-line > .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* 状态圆点：替代满屏色块胶囊 */
+.st-dot { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.st-dot i { width: 6.5px; height: 6.5px; border-radius: 50%; background: var(--author-line); flex: none; }
+.st-dot.on { color: var(--text); }
+.st-dot.on i { background: var(--ok); }
+.st-dot.run { color: var(--accent); font-weight: 500; }
+.st-dot.run i { background: var(--accent); }
+
+/* 行内悬停快捷操作（平时隐藏或弱化，悬停浮现，省掉每张卡底部的整行按钮栏） */
+.row-acts { display: inline-flex; gap: 4px; opacity: 0; transition: opacity .12s; }
+tr:hover .row-acts, tr[aria-selected="true"] .row-acts { opacity: 1; }
+
+/* ==================== 6. 右侧详情与核验面板（Inspector） ==================== */
+.insp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.insp-head h2 { margin: 0; font: 600 16px/1.38 var(--sans); }
+.insp-head h2.serif { font: 600 16px/1.4 var(--serif); }
+.insp-meta { font-size: 12px; color: var(--muted); margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.insp-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.insp-sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.insp-sec-title {
+  font: 600 11.5px/1.2 var(--sans); color: var(--muted); margin: 0 0 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.insp-goals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.insp-goals li { display: flex; align-items: baseline; gap: 6px; line-height: 1.5; }
+.insp-quote {
+  margin: 6px 0; padding: 7px 10px; border-left: 2.5px solid var(--author-line);
+  background: var(--surface); border-radius: 0 7px 7px 0;
+  font: italic 12.5px/1.55 var(--serif); color: var(--author);
+}
+.insp-quote .pg-link {
+  font: normal 11px var(--sans); color: var(--accent); background: var(--accent-soft);
+  border-radius: 4px; padding: 0 5px; margin-left: 5px; text-decoration: none; display: inline-block;
+}
+.insp-model {
+  padding: 8px 10px; border-left: 2.5px dashed var(--model);
+  background: var(--model-soft); border-radius: 0 7px 7px 0; font-size: 13px; line-height: 1.55;
+}
+.insp-user {
+  padding: 8px 10px; border-left: 2.5px solid var(--user);
+  background: var(--user-soft); border-radius: 0 7px 7px 0; font-size: 13px; line-height: 1.55; margin: 6px 0;
+}
+
+/* ==================== 7. 课题内页：紧凑检索词电子表格 ==================== */
+.grid-edit { width: 100%; border-collapse: collapse; font-size: 13px; }
+.grid-edit th {
+  text-align: left; font: 500 11.5px var(--sans); color: var(--faint);
+  padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--surface);
+  position: sticky; top: 0; z-index: 2;
+}
+.grid-edit th:first-child, .grid-edit td:first-child { padding-left: 18px; }
+.grid-edit th:last-child, .grid-edit td:last-child { padding-right: 18px; }
+.grid-edit td { padding: 3px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent); vertical-align: middle; }
+.grid-edit tr:hover { background: var(--bg); }
+.cell-inp {
+  width: 100%; border: 1px solid transparent; border-radius: 5px;
+  background: transparent; padding: 4px 6px; font-size: 13px; color: var(--text); outline: 0;
+}
+.cell-inp:hover { border-color: var(--line); background: var(--surface); }
+.cell-inp:focus { border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 2px var(--accent-soft); }
+.icon-del {
+  border: 0; background: transparent; color: var(--faint); padding: 3px 5px; border-radius: 5px; opacity: .4;
+}
+tr:hover .icon-del { opacity: 1; }
+.icon-del:hover { background: var(--fill); color: var(--warn); }
+
+/* 课题内页：紧凑顶部标签栏 */
+.wb-subtabs {
+  flex: none; display: flex; align-items: center; gap: 20px; padding: 0 18px;
+  border-bottom: 1px solid var(--line); background: var(--surface);
+}
+.wb-subtabs button {
+  border: 0; background: transparent; padding: 9px 0; font-size: 13px; color: var(--muted);
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.wb-subtabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+
+/* ==================== 8. 旧版现状样式（用于同数据一键对照） ==================== */
+.legacy-in { max-width: 820px; margin: 0 auto; padding: 40px 32px 96px; }
+.legacy-in.wide { max-width: 1080px; margin-left: max(0px, calc((100% - 820px) / 2)); margin-right: 0; }
+.legacy-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 20px; }
+.legacy-head h1 { font: 600 26px/1.2 var(--sans); margin: 0; }
+.legacy-pcard { background: var(--surface); border-radius: 12px; padding: 18px 20px; margin-bottom: 12px; box-shadow: var(--ring); }
+.legacy-block { font: 500 12px var(--sans); color: var(--muted); margin: 28px 0 10px; }
+.legacy-goals { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.legacy-prow { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 14px; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.legacy-qrow { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.legacy-qfields { display: grid; grid-template-columns: 2fr 3fr auto auto; gap: 8px; align-items: center; }
+.legacy-inp { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 6px 8px; font-size: 13px; width: 100%; }
+.legacy-kcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+
+@media (max-width: 1060px) {
+  .wb-main { grid-template-columns: minmax(0, 1fr) 330px; }
+}
+@media (max-width: 860px) {
+  .shell { grid-template-columns: 56px minmax(0, 1fr); }
+  .side-nav .nav-lbl, .brand small, .brand-name, .side-nav kbd, .nav-cnt { display: none; }
+  .nav-btn, .nav-item { justify-content: center; padding: 8px; }
+  .wb-main { grid-template-columns: minmax(0, 1fr); }
+  .wb-insp { border-left: 0; border-top: 1px solid var(--line); max-height: 44vh; }
+}
+</style>
+</head>
+<body data-mode="dense">
+
+<!-- 顶部对比控制条 -->
+<div class="demo-bar" role="region" aria-label="信息密度与去冗余对比栏">
+  <span class="demo-tag"><i></i>全站高密度对比</span>
+  <div class="demo-seg" id="mode-seg" role="group" aria-label="新旧对比">
+    <button data-mode="dense" aria-pressed="true">高密度工作台（新版）</button>
+    <button data-mode="legacy" aria-pressed="false">现状（820px 卡片堆叠）</button>
+  </div>
+  <span class="demo-sep"></span>
+  <div class="demo-seg" id="page-seg" role="group" aria-label="切换页面看同类列表">
+    <button data-page="topics" aria-pressed="true">1. 课题 (10)</button>
+    <button data-page="today" aria-pressed="false">2. 今天 (7课题+10篇)</button>
+    <button data-page="topicDetail" aria-pressed="false">3. 课题内页 (路线/检索词)</button>
+    <button data-page="library" aria-pressed="false">4. 文库 (16篇)</button>
+    <button data-page="knowledge" aria-pressed="false">5. 知识库 (12概念/笔记)</button>
+  </div>
+  <span class="demo-sep"></span>
+  <div class="demo-seg" role="group" aria-label="布局开关">
+    <button id="toggle-insp" aria-pressed="true" title="切换右侧详情/核验栏展开或收起">右侧详情栏</button>
+    <button id="toggle-nav" aria-pressed="false">隐左导航</button>
+    <button id="toggle-theme" aria-pressed="false">深色</button>
+  </div>
+  <span class="demo-stat" id="demo-stat"></span>
+</div>
+
+<div class="shell" id="shell">
+  <nav class="side-nav" aria-label="主导航">
+    <div class="brand">
+      <svg viewBox="0 0 512 512" width="21" height="21" aria-hidden="true">
+        <defs>
+          <linearGradient id="m-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A3A3D"/><stop offset="1" stop-color="#161617"/></linearGradient>
+          <linearGradient id="m-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F3DDA6"/><stop offset="1" stop-color="#C99A4B"/></linearGradient>
+          <path id="m-g" d="M0,-46 C18,-34 25,-6 22,14 C19,34 10,46 0,46 C-10,46 -19,34 -22,14 C-25,-6 -18,-34 0,-46 Z"/>
+        </defs>
+        <rect width="512" height="512" rx="116" fill="url(#m-bg)"/>
+        <path d="M256,420 L256,220" fill="none" stroke="#D9B46A" stroke-width="28" stroke-linecap="round"/>
+        <g fill="url(#m-gold)">
+          <use href="#m-g" transform="translate(256 150) scale(1.7)"/>
+          <use href="#m-g" transform="translate(186 276) rotate(-34) scale(1.7)"/>
+        </g>
+        <use href="#m-g" fill="#FFF4D6" transform="translate(386 372) rotate(62) scale(1.5)"/>
+      </svg>
+      <span class="brand-name">拾穗</span><small>LitGleaner</small>
+    </div>
+    <button class="nav-btn add">
+      <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 12h14M12 5v14" stroke-linecap="round"/></svg>
+      <span class="nav-lbl">添加论文</span>
+    </button>
+    <button class="nav-btn find">
+      <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3" stroke-linecap="round"/></svg>
+      <span class="nav-lbl grow">搜索</span><kbd>⌘K</kbd>
+    </button>
+    <div class="nav-list" id="side-nav">
+      <button class="nav-item" data-nav="today">
+        <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke-linecap="round"/></svg>
+        <span class="nav-lbl">今天</span><span class="nav-cnt">10</span>
+      </button>
+      <button class="nav-item" data-nav="topics" aria-current="page">
+        <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" stroke-linejoin="round"/></svg>
+        <span class="nav-lbl">课题</span><span class="nav-cnt">10</span>
+      </button>
+      <button class="nav-item" data-nav="library">
+        <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16" stroke-linecap="round"/></svg>
+        <span class="nav-lbl">文库</span><span class="nav-cnt">16</span>
+      </button>
+      <button class="nav-item" data-nav="knowledge">
+        <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z" stroke-linejoin="round"/><path d="M22 10v6M6 12.5V16a6 3 0 0 0 12 0v-3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="nav-lbl">知识库</span><span class="nav-cnt">12</span>
+      </button>
+    </div>
+    <div class="nav-foot">
+      <button class="nav-item" data-nav="topics">
+        <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="nav-lbl">设置</span>
+      </button>
+    </div>
+  </nav>
+  <main class="screen" id="screen"></main>
+</div>
+
+<script>
+/* ==================== 固定图标（遵循第 12.1 节四种内容溯源） ==================== */
+const ICO = {
+  spark: `<svg class="ico" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l1.9 5.8L20 10.8l-6.1 1.9L12 18.5l-1.9-5.8L4 10.8l6.1-2z" stroke-linejoin="round"/></svg>`,
+  quote: `<svg class="ico" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 21c3 0 7-1 7-8V5H4v6h3c0 4-2 6-4 7zm11 0c3 0 7-1 7-8V5h-6v6h3c0 4-2 6-4 7z" stroke-linejoin="round"/></svg>`,
+  pen: `<svg class="ico" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  ext: `<svg class="ico" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M7 17 17 7M7 7h10v10" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  del: `<svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6 6 18M6 6l12 12" stroke-linecap="round"/></svg>`,
+  chev: `<svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m9 18 6-6-6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+};
+
+/* ==================== 真实 + 规模化同构测试数据 ==================== */
+const TOPICS = [
+  {
+    id: "topic", name: "非侵入式脑电基础模型跨任务泛化研究", status: "running", terms: 9, relevant: 42, unread: 4, round: "第 2 轮 · 初筛 48/120",
+    bg: "构建具备跨被试、跨数据集和跨任务泛化能力的脑电（EEG）基础模型，建立基于真实脑电数据的统一评测框架。",
+    goals: [
+      { id: "g1", text: "形成有代表性文献依据的研究方案，说明所选任务的研究动机、方法比较和拟解决的问题。" },
+      { id: "g2", text: "设计可实施的模型训练与下游适配流程，并提出能检验关键模块或策略作用的实验及消融方案。" },
+      { id: "g3", text: "在复赛统一评测的14个数据集上完成下游评测，并按三个指定种子的测试结果均值报告平衡准确率及辅助指标。" },
+      { id: "g4", text: "在决赛使用规定的21个OpenNeuro数据集从随机初始化预训练自研基础模型，并提交可复现的模型、权重和方法报告。" },
+    ],
+  },
+  {
+    id: "topic-2", name: "rflymad数据集", status: "active", terms: 7, relevant: 14, unread: 2, round: "已覆盖 (92%)",
+    bg: "rflymad数据集是无人机故障诊断的开源数据集，重点调研特征提取方法。",
+    goals: [{ id: "g1", text: "找适用于rflymad数据集的特征提取的方法。" }],
+  },
+  {
+    id: "t-chan", name: "异构脑电电极排布对齐与三维空间位置编码", status: "active", terms: 11, relevant: 31, unread: 3, round: "第 2 轮完成",
+    bg: "不同公开 EEG 数据集采用 19/32/64/128 导联及不同参考电极，需研究不依赖固定通道顺序的空间编码与缺失导联插补。",
+    goals: [
+      { id: "g1", text: "对比球面谐波编码、3D 坐标 MLP 与电极名称码本在跨导联迁移时的表征退化幅度。" },
+      { id: "g2", text: "验证训练期随机通道掩码对下游少导联设备（≤8 导）的零样本适配收益。" },
+    ],
+  },
+  {
+    id: "t-ssl", name: "神经信号掩码自监督重构与离散码本退化问题", status: "active", terms: 8, relevant: 27, unread: 1, round: "已覆盖 (95%)",
+    bg: "VQ-VAE 类神经分词器在低信噪比脑电上容易发生码本坍缩，比较连续潜空间预测（JEPA）与频域相位重构方案。",
+    goals: [
+      { id: "g1", text: "定位神经分词器码本利用率低的根因及 EMA/SimVQ 等稳定手段的实际效果。" },
+      { id: "g2", text: "评估幅频+相位双分支掩码重构在睡眠分期与癫痫检测上的线性探测表现。" },
+    ],
+  },
+  {
+    id: "t-tta", name: "跨被试分布偏移下的测试时自适应（TTA）策略", status: "active", terms: 6, relevant: 19, unread: 0, round: "第 1 轮完成",
+    bg: "被试隔离评测下个体解剖与阻抗差异导致严重协变量偏移，调研无需目标标签的欧氏对齐（EA）与熵最小化适配。",
+    goals: [
+      { id: "g1", text: "梳理无标签校准约束下合规的统计量对齐方法（如黎曼均值对齐、EA），明确比赛规则边界。" },
+      { id: "g2", text: "测量在线滑动窗口批归一化更新在极短试次运动想象上的稳定性。" },
+    ],
+  },
+  {
+    id: "t-uav-fdi", name: "多旋翼执行器并发故障隔离与残差估计", status: "active", terms: 8, relevant: 23, unread: 0, round: "已覆盖 (91%)",
+    bg: "针对电机效率退化与螺旋桨缺损耦合工况，对比观测器残差与时频深度网络混合方法。",
+    goals: [
+      { id: "g1", text: "整理基于物理动力学残差与数据驱动特征融合的故障隔离框架。" },
+      { id: "g2", text: "统计实飞风扰下误报率控制指标与检测延迟。" },
+    ],
+  },
+  {
+    id: "t-peft", name: "参数高效微调（LoRA / Adapter）在小样本脑电任务中的过拟合控制", status: "active", terms: 5, relevant: 0, unread: 0, round: "待首轮调研",
+    bg: "复赛部分下游数据集每被试样本不足百条，全量微调极易冲掉预训练特征。",
+    goals: [
+      { id: "g1", text: "比较 Linear Probing、LoRA、SSF（缩放偏移调制）在 14 个下游任务上的平均平衡准确率。" },
+    ],
+  },
+  {
+    id: "demo-topic", name: "演示主题", status: "new", terms: 1, relevant: 0, unread: 0, round: "未启用",
+    bg: "研究背景：领域现状，要解决的问题为什么重要。",
+    goals: [
+      { id: "g1", text: "研究目标一" },
+      { id: "g2", text: "研究目标二" },
+    ],
+  },
+  {
+    id: "t-openneuro", name: "OpenNeuro 大规模预训练语料清洗、去伪迹与重参考规范", status: "new", terms: 0, relevant: 0, unread: 0, round: "缺检索词",
+    bg: "决赛 21 个 OpenNeuro 数据集采样率、陷波滤波与坏道标注不一致，需建立零信息泄露的自动化预处理流水线。",
+    goals: [
+      { id: "g1", text: "制定跨数据集统一重采样、带通/工频陷波与幅值截断阈值标准。" },
+      { id: "g2", text: "评估重参考方式（平均参考 vs REST）对预训练收敛速度的影响。" },
+    ],
+  },
+  {
+    id: "t-sleep", name: "长程多导睡眠图（PSG）单通道脑电跨夜泛化", status: "paused", terms: 6, relevant: 16, unread: 0, round: "已暂停",
+    bg: "早期支线调研，现已并入主课题七类下游任务之一，暂停单独每日检索。",
+    goals: [{ id: "g1", text: "提取跨夜慢波与纺锤波时序上下文建模基线。" }],
+  },
+];
+
+const PAPERS = [
+  {
+    id: "p1", score: 95, tier: "必读", status: "reading", year: "2024", venue: "ICLR", cited: 38, routeGroup: "代表作",
+    title: "Large Brain Model for Learning Generic Representations with Tremendous EEG Data in BCI",
+    authors: "Wei-Bang Jiang, Li-Ming Zhao, Bao-Liang Lu",
+    topicId: "topic", topic: "脑电基础模型",
+    summary: "将异构导联脑电切片编码为神经离散码本 token，在 2500 小时语料上掩码预训练，显著提升跨数据集分类平衡准确率。",
+    goalLinks: [
+      { g: "g1", text: "提供大规模异构 EEG 预训练完整代表作基线及与 BIOT/BENDR 的系统对比。" },
+      { g: "g2", text: "给出神经分词器 + 对称掩码预训练两阶段训练配方及码本规模消融实验。" },
+    ],
+    quotes: [
+      { g: "g2", page: 4, text: "We segment multichannel EEG signals into fixed-length patches and train a neural tokenizer to predict Fourier spectrum amplitude and phase." },
+      { g: "g3", page: 7, text: "All downstream evaluations strictly follow subject-independent splits with balanced accuracy and AUROC reported across three random seeds." },
+    ],
+    userNotes: ["复赛可重点参考其通道位置嵌入表设计，但注意其分词器两阶段训练耗时较长。"],
+  },
+  {
+    id: "p2", score: 92, tier: "必读", status: "reading", year: "2023", venue: "NeurIPS", cited: 54, routeGroup: "奠基工作",
+    title: "BIOT: Biosignal Transformer for Cross-data Learning in the Wild",
+    authors: "Chaoqi Yang, M. Brandon Westover, Jimeng Sun",
+    topicId: "topic", topic: "脑电基础模型",
+    summary: "把任意采样率、缺失通道与变长生物电信号重排成带通道嵌入的扁平 token 序列，直接支撑跨数据集联合预训练。",
+    goalLinks: [
+      { g: "g2", text: "通道嵌入与相对位置编码解耦，可直接处理 14 个下游数据集的不同导联数。" },
+      { g: "g4", text: "从随机初始化混合多源数据集联合训练的稳定归一化方案。" },
+    ],
+    quotes: [
+      { g: "g2", page: 3, text: "Each channel patch is independently projected and summed with a learnable channel token and relative temporal positional encoding." },
+    ],
+    userNotes: ["通道数过多时序列长度线性膨胀，长窗口需配合分块注意力。"],
+  },
+  {
+    id: "p3", score: 90, tier: "必读", status: "new", year: "2024", venue: "NeurIPS", cited: 19, routeGroup: "近两年进展",
+    title: "EEGPT: Pretrained Transformer for Universal and Reliable Representation of EEG Signals",
+    authors: "Guangyi Wang, Wenchao Liu, Yuhong He 等",
+    topicId: "t-ssl", topic: "掩码自监督重构",
+    summary: "采用时空对齐的双重自监督目标（潜表征预测 + 时域重构），无需离散码本即可避免低信噪比伪迹塌缩。",
+    goalLinks: [
+      { g: "g1", text: "绕开 VQ 码本坍缩问题，直接在连续表征空间对齐动量编码器输出。" },
+      { g: "g2", text: "提供本地时空滤波前端 + 线性探测的轻量适配流程。" },
+    ],
+    quotes: [
+      { g: "g1", page: 5, text: "Instead of quantizing noisy raw EEG into discrete tokens, dual self-supervised alignment regularizes spatiotemporal representations." },
+      { g: "g2", page: 8, text: "Adding a lightweight spatial conv adapter before frozen transformer blocks improves cross-montage transfer by 4.6%." },
+    ],
+    userNotes: [],
+  },
+  {
+    id: "p4", score: 89, tier: "必读", status: "new", year: "2023", venue: "Aerosp. Sci. Technol.", cited: 26, routeGroup: "奠基工作",
+    title: "RFlyMAD: A Dataset for Multicopter Fault Diagnosis and Health Assessment",
+    authors: "Xunhua Dai, Kewei Li, Quan Quan",
+    topicId: "topic-2", topic: "rflymad数据集",
+    summary: "发布涵盖硬件在环、仿真与实飞的 11 类多旋翼故障数据集，定义传感器采样对齐协议与时频基线特征。",
+    goalLinks: [{ g: "g1", text: "给出 RFlyMAD 官方字段释义、飞行阶段切分与 STFT/小波基线精度。" }],
+    quotes: [{ g: "g1", page: 6, text: "Flight logs include IMU, barometer, magnetometer, GPS, and motor PWM outputs sampled asynchronously from 10 Hz to 250 Hz." }],
+    userNotes: ["注意各传感器采样率异步，特征提取前必须先按时间戳重采样对齐！"],
+  },
+  {
+    id: "p5", score: 87, tier: "必读", status: "new", year: "2025", venue: "ICLR", cited: 11, routeGroup: "近两年进展",
+    title: "CBraMod: A Criss-Cross Brain Foundation Model for EEG Decoding",
+    authors: "Jiarui Wang, Sitao Zeng 等",
+    topicId: "topic", topic: "脑电基础模型",
+    summary: "将空间导联间注意力与时间片段注意力分解为纵横交错双通路，降低长序列复杂度的同时保留不对称脑区交互。",
+    goalLinks: [{ g: "g2", text: "纵横轴向注意力显著降低 21 个预训练数据集上的显存占用。" }],
+    quotes: [{ g: "g2", page: 4, text: "Criss-cross attention factorizes full spatiotemporal complexity from O(C^2 T^2) to O(CT(C+T)) without fixed channel order." }],
+    userNotes: [],
+  },
+  {
+    id: "p6", score: 85, tier: "推荐", status: "new", year: "2021", venue: "Front. Hum. Neurosci.", cited: 67, routeGroup: "奠基工作",
+    title: "BENDR: Using Transformers and a Contrastive Self-Supervised Learning Task to Learn From Massive Amounts of EEG Data",
+    authors: "Demetrius Kostas, Stephane Aroca-Ouellette, Frank Rudzicz",
+    topicId: "topic", topic: "脑电基础模型",
+    summary: "早期将 wav2vec 2.0 对比掩码预训练迁移到大规模 TUEG 脑电语料的奠基工作，揭示跨任务线性探测可行性。",
+    goalLinks: [{ g: "g1", text: "作为相关工作中对比学习路线最早期的代表基线。" }],
+    quotes: [{ g: "g1", page: 9, text: "Contrastive masked prediction over convolutional latents generalizes across P300, ERN, and sleep staging benchmarks." }],
+    userNotes: [],
+  },
+  {
+    id: "p7", score: 84, tier: "推荐", status: "new", year: "2024", venue: "IEEE TNSRE", cited: 22, routeGroup: "先读综述",
+    title: "Foundation Models for Physiological Signals: A Comprehensive Survey on EEG, ECG, and EMG",
+    authors: "Haoran Li, Yuxuan Zhou, Chen Li 等",
+    topicId: "topic", topic: "脑电基础模型",
+    summary: "系统对比 28 个生理信号基础模型的预训练目标、导联对齐方式、公开语料规模与下游评测协议。",
+    goalLinks: [{ g: "g1", text: "提供完整的文献分类框架与公开预训练权重合规性核对表。" }],
+    quotes: [{ g: "g1", page: 11, text: "Coordinate-based spatial encoding outperforms discrete channel ID lookup whenever unseen electrode layouts appear at test time." }],
+    userNotes: [],
+  },
+  {
+    id: "p8", score: 83, tier: "推荐", status: "new", year: "2024", venue: "Mech. Syst. Signal Process.", cited: 9, routeGroup: "近两年进展",
+    title: "Physics-Guided Time-Frequency Representation Learning for Quadrotor Actuator Fault Diagnosis on RFlyMAD",
+    authors: "Minghao Chen, Ziyang Wang 等",
+    topicId: "topic-2", topic: "rflymad数据集",
+    summary: "结合机体角加速度动力学残差与自适应同步压缩小波变换，在 RFlyMAD 实飞子集上提升微弱桨叶损伤识别率。",
+    goalLinks: [{ g: "g1", text: "直接在 RFlyMAD 实飞数据上对比了 STFT、CWT、SST 与残差融合特征。" }],
+    quotes: [{ g: "g1", page: 7, text: "Concatenating control-allocation residuals with synchrosqueezed wavelet ridges boosts macro-F1 on real-flight faults from 84.2% to 93.7%." }],
+    userNotes: [],
+  },
+  {
+    id: "p9", score: 82, tier: "推荐", status: "queued", year: "2020", venue: "IEEE TBME", cited: 89, routeGroup: "奠基工作",
+    title: "Transfer Learning for Brain–Computer Interfaces: A Euclidean Space Data Alignment Approach",
+    authors: "He He, Dongrui Wu",
+    topicId: "t-tta", topic: "测试时自适应",
+    summary: "提出无需标签的欧氏空间协方差白化对齐（EA），几乎零算力开销消除跨被试基线幅值与空间协方差差异。",
+    goalLinks: [{ g: "g1", text: "无监督对齐经典基线，适合作为预训练前端输入标准化步骤消融。" }],
+    quotes: [{ g: "g1", page: 3, text: "Euclidean Alignment aligns the mean covariance matrix of each subject to the identity matrix using unlabeled trials only." }],
+    userNotes: [],
+  },
+  {
+    id: "p10", score: 80, tier: "推荐", status: "queued", year: "2024", venue: "ICML", cited: 15, routeGroup: "近两年进展",
+    title: "Brant-2: Foundation Model for Brain Signals with Scalable Channel-Coordinate Attention",
+    authors: "Daoze Zhang, Zhizhang Yuan 等",
+    topicId: "t-chan", topic: "电极空间编码",
+    summary: "使用连续球面坐标相对偏置注入注意力矩阵，支持任意导联子集输入下的跨模态迁移。",
+    goalLinks: [{ g: "g1", text: "提供 3D 球面测地线距离偏置实现方案。" }],
+    quotes: [],
+    userNotes: [],
+  },
+  {
+    id: "p11", score: 78, tier: "", status: "read", year: "2022", venue: "J. Neural Eng.", cited: 74, routeGroup: "先读综述",
+    title: "Deep Learning-based Electroencephalography Analysis: A Systematic Review",
+    authors: "Yannick Roy, Hubert Banville 等",
+    topicId: "topic", topic: "脑电基础模型",
+    summary: "汇总 154 篇深度学习脑电论文的预处理、跨被试划分陷阱（试次泄露）与可复现性问题。",
+    goalLinks: [{ g: "g3", text: "明确指出被试内随机划分会导致准确率虚高 15%~30%，支撑被试隔离评测论证。" }],
+    quotes: [{ g: "g3", page: 14, text: "Intra-subject epoch-wise splitting leaks subject-specific artifacts and inflates accuracy by a median of 21%." }],
+    userNotes: ["写初赛方案“评测严谨性”一节时引用这篇关于数据泄露的统计。"],
+  },
+  {
+    id: "p12", score: 76, tier: "", status: "read", year: "2024", venue: "IEEE TIM", cited: 6, routeGroup: "代表作",
+    title: "Multi-Scale Wavelet Packet Energy Entropy and Lightweight 1D-CNN for UAV Sensor Faults",
+    authors: "Lin Zhou, Haibo Pei 等",
+    topicId: "topic-2", topic: "rflymad数据集",
+    summary: "对比 4 种小波基在无人机陀螺仪偏置与电机失步上的能量熵区分度，计算开销极低。",
+    goalLinks: [{ g: "g1", text: "给出手工时频统计特征与端到端 1D-CNN 的速度/精度折中表。" }],
+    quotes: [],
+    userNotes: [],
+  },
+  {
+    id: "p13", score: 75, tier: "", status: "read", year: "2023", venue: "ICLR", cited: 31, routeGroup: "代表作",
+    title: "Scaling Laws and Data Mixing Ratios for Self-Supervised Biosignal Pretraining",
+    authors: "kovacs 等",
+    topicId: "t-ssl", topic: "掩码自监督重构",
+    summary: "分析语料时长、被试人数与模型参数量的幂律缩放关系，指出增加被试多样性比单被试加长更有效。",
+    goalLinks: [{ g: "g4", text: "指导 21 个 OpenNeuro 数据集采样配比：按被试数温度重加权优于按时长采样。" }],
+    quotes: [{ g: "g4", page: 6, text: "Downstream transfer scales primarily with unique subject count rather than recording hours per subject." }],
+    userNotes: [],
+  },
+  {
+    id: "p14", score: 73, tier: "", status: "read", year: "2024", venue: "NeurIPS", cited: 12, routeGroup: "近两年进展",
+    title: "SimVQ: Addressing Representation Collapse in Vector Quantized Models with One Linear Layer",
+    authors: "Yongxin Zhu 等",
+    topicId: "t-ssl", topic: "掩码自监督重构",
+    summary: "冻结随机码本并仅学习线性投影基底，在多模态分词器中实现接近 100% 的码本激活率。",
+    goalLinks: [{ g: "g1", text: "一行线性层改动即可解决 LaBraM 类分词器码本坍缩。" }],
+    quotes: [],
+    userNotes: [],
+  },
+  {
+    id: "p15", score: 71, tier: "", status: "abandoned", year: "2023", venue: "Sensors", cited: 4, routeGroup: "近两年进展",
+    title: "Single-Dataset Motor Imagery Classification with Handcrafted CSP Filters",
+    authors: "P. Kumar 等",
+    topicId: "topic", topic: "脑电基础模型",
+    summary: "仅在 BCI Competition IV-2a 9 名被试内做传统滤波器组调参，不涉及跨数据集泛化。",
+    goalLinks: [],
+    quotes: [],
+    userNotes: ["单数据集被试内调参，与跨任务基础模型无关，放弃。"],
+  },
+  {
+    id: "p16", score: 69, tier: "", status: "read", year: "2022", venue: "NeurIPS", cited: 45, routeGroup: "代表作",
+    title: "Scaling Up and Distilling Down: Language-Guided Adaptation for Parameter-Efficient Fine-Tuning",
+    authors: "dongze Lian 等",
+    topicId: "t-peft", topic: "参数高效微调",
+    summary: "SSF 通过每层仅引入通道级缩放与平移两个一维向量即可追平全量微调，推理阶段可零开销重参数化合并。",
+    goalLinks: [{ g: "g1", text: "比 LoRA 参数更少，适合极小样本脑电下游微调防过拟合。" }],
+    quotes: [],
+    userNotes: [],
+  },
+];
+
+const QUERY_TERMS = [
+  { term: "EEG foundation model", syn: "foundation model for EEG, brain signal foundation model", must: true, hits: 184, why: "直接命中脑电基础模型核心研究对象" },
+  { term: "electroencephalography pretraining", syn: "EEG pretraining, self-supervised EEG", must: true, hits: 612, why: "覆盖不写 foundation model 但做大规模脑电自监督预训练的早期代表作（如 BENDR、BIOT）" },
+  { term: "cross-dataset generalization", syn: "cross-corpus EEG, multi-dataset EEG", must: false, hits: 290, why: "对应 g3/g4 跨异构数据集迁移评测场景" },
+  { term: "cross-subject transfer", syn: "subject-independent EEG, zero-shot subject", must: false, hits: 1420, why: "对应被试隔离 8:1:1 划分下的泛化问题" },
+  { term: "channel-agnostic", syn: "heterogeneous electrode, variable channels, montage-independent", must: false, hits: 148, why: "解决 14/21 个数据集导联排布不一致的关键技术词" },
+  { term: "neural tokenizer", syn: "discrete neural representation, EEG vector quantization", must: false, hits: 96, why: "覆盖 LaBraM 等神经离散分词预训练路线" },
+  { term: "masked EEG modeling", syn: "masked signal modeling, masked autoencoders for EEG", must: false, hits: 235, why: "主流预训练代理任务写法" },
+  { term: "linear probing", syn: "linear evaluation, frozen backbone EEG", must: false, hits: 410, why: "复赛规定的核心轻量适配方式之一" },
+  { term: "parameter-efficient adaptation", syn: "adapter tuning, LoRA EEG, prompt tuning EEG", must: false, hits: 175, why: "复赛规定的适配器实验方向" },
+  { term: "EEG benchmark", syn: "unified EEG evaluation, clinical EEG benchmark", must: false, hits: 520, why: "检索多任务统一评测基准与综述（对应 g1/g3）" },
+  { term: "Euclidean alignment", syn: "Riemannian alignment, test-time adaptation EEG", must: false, hits: 318, why: "跨被试无标签协方差校准关键基线" },
+  { term: "OpenNeuro", syn: "TUEG, Temple University EEG Corpus", must: false, hits: 460, why: "命中大规模公开预训练语料清洗与混合配比文献" },
+];
+
+const GLOSSARY = [
+  { term: "balanced accuracy, BAcc", zh: "平衡准确率", def: "各类别召回率的算术均值，比赛主指标" },
+  { term: "linear probing", zh: "线性探测", def: "冻结预训练骨干，仅训练顶层线性分类头" },
+  { term: "Euclidean Alignment, EA", zh: "欧氏对齐", def: "用无标签试次均值协方差矩阵对单被试脑电做白化对齐" },
+  { term: "neural tokenizer", zh: "神经分词器", def: "将连续脑电片段映射为离散码本索引的编码器" },
+  { term: "montage", zh: "导联排布", def: "电极空间位置与参考电极组合方式" },
+  { term: "subject-independent split", zh: "被试隔离划分", def: "训练、验证、测试集被试互不重叠" },
+];
+
+const CONCEPTS = [
+  { id: "c1", name: "Euclidean Alignment", zh: "欧氏对齐", status: "mastered", level: 3, kind: "方法", papers: 4, due: "14 天后", src: "u", line: "对每个被试的无标签试次算平均协方差 R̄，乘以 R̄^(-1/2) 让各被试二阶统计量对齐到单位阵，不依赖任何测试标签。", defs: [{ paper: "Transfer Learning for BCIs: An EA Approach", page: 3, quote: "EA aligns the mean covariance matrix of each subject to the identity matrix using unlabeled trials only." }] },
+  { id: "c2", name: "Neural Tokenizer", zh: "神经分词器", status: "learning", level: 2, kind: "方法", papers: 3, due: "今天到期", src: "u", line: "把固定长度脑电 patch 投到离散码本，让后续 Transformer 做类似 BERT 的掩码 token 预测；难点是低信噪比下码本容易坍缩。", defs: [{ paper: "Large Brain Model (LaBraM)", page: 4, quote: "A neural tokenizer is trained to vector-quantize EEG patches by predicting Fourier amplitude and phase spectra." }] },
+  { id: "c3", name: "Codebook Collapse", zh: "码本坍缩", status: "learning", level: 1, kind: "效应", papers: 3, due: "今天到期", src: "a", line: "Only a tiny fraction of codebook vectors receive gradients while the majority become dead codes under high-amplitude artifacts.", defs: [{ paper: "SimVQ", page: 2, quote: "Representation collapse occurs when encoder outputs concentrate on a few codewords, wasting codebook capacity." }] },
+  { id: "c4", name: "Coordinate Positional Encoding", zh: "三维坐标位置编码", status: "learning", level: 2, kind: "方法", papers: 5, due: "明天", src: "u", line: "不用固定的第 i 通道下标，而是输入国际 10-20 系统的 (x,y,z) 球面坐标过 MLP，遇到没见过的导联子集也能直接前向。", defs: [{ paper: "Foundation Models for Physiological Signals", page: 11, quote: "Coordinate-based spatial encoding maps continuous 3D scalp coordinates into channel embeddings." }] },
+  { id: "c5", name: "Balanced Accuracy (BAcc)", zh: "平衡准确率", status: "mastered", level: 3, kind: "指标", papers: 6, due: "21 天后", src: "u", line: "各类别 Recall 的等权平均，防止癫痫发作或睡眠 N1 期等少数类被多数类淹没。", defs: [] },
+  { id: "c6", name: "Synchrosqueezed Wavelet Transform", zh: "同步压缩小波变换", status: "learning", level: 1, kind: "方法", papers: 2, due: "今天到期", src: "a", line: "Reallocates wavelet coefficients along the instantaneous frequency trajectory to sharpen time-frequency ridges.", defs: [{ paper: "Physics-Guided TFR on RFlyMAD", page: 4, quote: "SST sharpens blurred wavelet scalograms along instantaneous frequency curves of rotor harmonics." }] },
+  { id: "c7", name: "Epoch-wise Data Leakage", zh: "试次级划分泄露", status: "mastered", level: 3, kind: "方法论", papers: 2, due: "30 天后", src: "u", line: "把同一被试连续滑窗切片打乱分进训练和测试集，模型实际记住的是被试个体肌电/眼电指纹而非任务脑电。", defs: [{ paper: "Deep Learning-based EEG Analysis", page: 14, quote: "Intra-subject epoch-wise splitting leaks subject-specific baseline artifacts and inflates accuracy by 21%." }] },
+  { id: "c8", name: "Criss-Cross Spatiotemporal Attention", zh: "纵横时空分解注意力", status: "learning", level: 1, kind: "方法", papers: 1, due: "3 天后", src: "a", line: "Factorizes full 2D channel-time self-attention into parallel spatial-head and temporal-head pathways.", defs: [] },
+  { id: "c9", name: "Scaling & Shifting Your Features (SSF)", zh: "特征缩放偏移微调", status: "learning", level: 2, kind: "方法", papers: 2, due: "5 天后", src: "u", line: "冻结权重矩阵，只学通道维 γ ⊙ x + β，推理时直接融合进前一层线性层权重，零额外延迟。", defs: [] },
+  { id: "c10", name: "Control-Allocation Residual", zh: "控制分配残差", status: "pending", level: 0, kind: "方法", papers: 2, due: "待整理", src: "a", line: "Difference between commanded rotor thrust/torque and IMU-estimated angular acceleration.", defs: [] },
+  { id: "c11", name: "Subject Temperature Sampling", zh: "按被试数温度重采样", status: "pending", level: 0, kind: "方法", papers: 1, due: "待整理", src: "a", line: "Upweights smaller multi-subject cohorts relative to long single-subject recordings during pretraining.", defs: [] },
+  { id: "c12", name: "Average Reference vs. REST", zh: "平均参考与无穷远参考", status: "pending", level: 0, kind: "预处理", papers: 3, due: "待整理", src: "a", line: "Re-referencing scalp potentials to channel mean or reconstructed infinity reference to unify across datasets.", defs: [] },
+];
+
+const NOTE_COUNT = PAPERS.reduce((total, paper) => total + paper.quotes.length + paper.userNotes.length, 0);
+const STATUS_ZH = { reading: "在读", new: "新推荐", queued: "待读", read: "已读", abandoned: "放弃" };
+
+/* ==================== 页面状态 ==================== */
+const st = {
+  mode: "dense",
+  page: "topics",
+  showInsp: true,
+  topicFilter: "all",
+  topicSearch: "",
+  selTopicId: "topic",
+  todaySurveyOpen: false,
+  todayFilter: "inbox",
+  selPaperId: "p1",
+  detailTab: "route",
+  libFilter: "all",
+  kbTab: "concepts",
+  kbFilter: "all",
+  selConceptId: "c2",
+};
+
+function visibleSelection(rows, selectedId) {
+  return rows.find(row => row.id === selectedId) ?? rows[0];
+}
+
+function emptyInspector(label, message) {
+  return `<aside class="wb-insp" aria-label="${label}"><div class="insp-head"><h2>${message}</h2></div></aside>`;
+}
+
+function selectedTopic() {
+  return TOPICS.find(topic => topic.id === st.selTopicId) ?? TOPICS[0];
+}
+
+function topicPapers(topic) {
+  return PAPERS.filter(paper => paper.topicId === topic.id);
+}
+
+function inboxPapers() {
+  return PAPERS.filter(p => ["reading", "new", "queued"].includes(p.status));
+}
+
+/* ==================== 1. 课题页 ==================== */
+function renderTopicsDense() {
+  const counts = {
+    all: TOPICS.length,
+    active: TOPICS.filter(t => t.status === "active" || t.status === "running").length,
+    new: TOPICS.filter(t => t.status === "new").length,
+    paused: TOPICS.filter(t => t.status === "paused").length,
+  };
+  return `
+    <header class="wb-top">
+      <h1 class="wb-title">课题</h1>
+      <div class="pills" role="group" aria-label="按课题状态筛选">
+        ${[
+          ["all", "全部", counts.all],
+          ["active", "跟踪中", counts.active],
+          ["new", "未启用", counts.new],
+          ["paused", "已暂停", counts.paused],
+        ].map(([k, lbl, n]) => `
+          <button class="pill-btn" aria-pressed="${st.topicFilter === k}" onclick="setSt({topicFilter:'${k}'})">${lbl}<span class="n">${n}</span></button>
+        `).join("")}
+      </div>
+      <div class="wb-end">
+        <input id="topic-search" class="wb-search" type="search" placeholder="筛选课题或目标…">
+        <button class="primary">新建课题</button>
+      </div>
+    </header>
+    <div id="topic-results" class="wb-main${st.showInsp ? "" : " no-insp"}">${renderTopicResults()}</div>
+  `;
+}
+
+function renderTopicResults() {
+  const q = st.topicSearch.trim().toLowerCase();
+  const list = TOPICS.filter(t => {
+    if (st.topicFilter === "active" && t.status !== "active" && t.status !== "running") return false;
+    if (st.topicFilter === "new" && t.status !== "new") return false;
+    if (st.topicFilter === "paused" && t.status !== "paused") return false;
+    if (q && !`${t.name} ${t.goals.map(g => g.text).join(" ")}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const sel = visibleSelection(list, st.selTopicId);
+
+  const statusCell = (t) => {
+    if (t.status === "running") return `<span class="st-dot run"><i></i>调研中</span>`;
+    if (t.status === "active") return `<span class="st-dot on"><i></i>跟踪中</span>`;
+    if (t.status === "paused") return `<span class="st-dot"><i></i>已暂停</span>`;
+    return `<span class="st-dot"><i></i>未启用</span>`;
+  };
+
+  return `
+      <div class="wb-list-pane">
+        <table class="dense-tbl" aria-label="全部课题">
+          <colgroup>
+            <col style="width:28%">
+            <col style="width:36%">
+            <col style="width:70px">
+            <col style="width:76px">
+            <col style="width:76px">
+            <col style="width:128px">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>课题名称</th>
+              <th>研究目标（共 ${TOPICS.reduce((s, t) => s + t.goals.length, 0)} 项，选中看全貌）</th>
+              <th class="r">检索词</th>
+              <th class="r">相关论文</th>
+              <th class="r">待处理</th>
+              <th>状态 · 进度</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map(t => `
+              <tr aria-selected="${t.id === sel?.id}" onclick="setSt({selTopicId:'${t.id}'})" ondblclick="openTopicDetail('${t.id}')" title="单击右侧速览，双击进入课题内页">
+                <td><span class="cell-title">${t.name}</span></td>
+                <td>
+                  <div class="cell-line">
+                    <span class="goal">${t.goals.length} 项</span>
+                    <span class="trunc cell-muted">${t.goals[0].text}</span>
+                  </div>
+                </td>
+                <td class="r ${t.terms === 0 ? "cell-faint" : ""}">${t.terms || "—"}</td>
+                <td class="r ${t.relevant === 0 ? "cell-faint" : ""}">${t.relevant || "—"}</td>
+                <td class="r">${t.unread > 0 ? `<b>${t.unread}</b>` : `<span class="cell-faint">0</span>`}</td>
+                <td>
+                  <div class="cell-line" style="justify-content:space-between">
+                    ${statusCell(t)}
+                    <button class="ghost xs row-acts" onclick="event.stopPropagation();openTopicDetail('${t.id}')">打开</button>
+                  </div>
+                </td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+      ${sel ? `<aside class="wb-insp" aria-label="选中课题速览">
+        <div class="insp-head">
+          <h2>${sel.name}</h2>
+        </div>
+        <div class="insp-meta">
+          <span>${sel.round}</span>
+          <span>·</span>
+          <span>${sel.terms} 个检索词</span>
+          <span>·</span>
+          <span>${sel.relevant} 篇相关论文</span>
+        </div>
+        <div class="insp-actions">
+          <button class="primary xs" onclick="openTopicDetail('${sel.id}', 'route')">进入课题内页 ${ICO.chev}</button>
+          <button class="ghost xs" onclick="openTopicDetail('${sel.id}', 'query')">编辑检索词 (${sel.terms})</button>
+        </div>
+        <div class="insp-sec">
+          <div class="insp-sec-title"><span>研究目标（${sel.goals.length}）</span></div>
+          <ul class="insp-goals">
+            ${sel.goals.map(g => `<li><span class="goal">${g.id}</span><span>${g.text}</span></li>`).join("")}
+          </ul>
+        </div>
+        <div class="insp-sec">
+          <div class="insp-sec-title"><span>研究背景摘录</span></div>
+          <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.55">${sel.bg}</p>
+        </div>
+      </aside>` : emptyInspector("选中课题速览", "暂无匹配课题")}
+  `;
+}
+
+function renderTopicsLegacy() {
+  return `
+    <div class="legacy-in">
+      <div class="legacy-head">
+        <h1>课题</h1><span style="color:var(--muted);font-size:13px">调研一个方向，并持续跟踪新论文</span>
+        <button class="primary" style="margin-left:auto">新建课题</button>
+      </div>
+      ${TOPICS.map(t => `
+        <div class="legacy-pcard" onclick="openTopicDetail('${t.id}')" style="cursor:pointer">
+          <div style="display:flex;align-items:center;gap:10px">
+            <h3 style="margin:0;font:600 16px var(--sans)">${t.name}</h3>
+            ${t.status === "new" ? `<span class="badge b-state">未启用</span>` : t.status === "paused" ? `<span class="badge b-state">已暂停</span>` : ""}
+            <span style="margin-left:auto;font-size:12px;color:var(--muted)">${t.terms === 0 ? "还没有检索词" : `${t.unread} 篇推荐`}</span>
+          </div>
+          <ul class="legacy-goals">
+            ${t.goals.map(g => `<li><span class="goal">${g.id}</span> ${g.text}</li>`).join("")}
+          </ul>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+/* ==================== 2. 今天页 ==================== */
+function renderTodayDense() {
+  const activeTopics = TOPICS.filter(t => t.status === "active" || t.status === "running");
+  const inbox = inboxPapers();
+  const shown = st.todayFilter === "inbox" ? inbox : PAPERS.filter(p => p.status === st.todayFilter);
+  const sel = visibleSelection(shown, st.selPaperId);
+
+  const renderGroup = (label, list) => list.length === 0 ? "" : `
+    <tr class="group-row"><td colspan="5">${label} · ${list.length}</td></tr>
+    ${list.map(p => `
+      <tr aria-selected="${p.id === sel?.id}" onclick="setSt({selPaperId:'${p.id}'})">
+        <td class="r"><b style="font-size:14px">${p.score}</b></td>
+        <td>
+          <div class="cell-two">
+            <div class="cell-line">
+              ${p.tier === "必读" ? `<span class="badge b-state" style="padding:2px 4px;font-size:10px">必读</span>` : ""}
+              <span class="cell-serif trunc">${p.title}</span>
+            </div>
+            <div class="cell-line cell-muted" style="font-size:12px">
+              <span class="trunc">${p.summary}</span>
+            </div>
+          </div>
+        </td>
+        <td><span class="cell-muted">${p.topic}</span></td>
+        <td class="cell-muted">${p.venue} · ${p.year}</td>
+        <td class="r">
+          <div class="cell-line" style="justify-content:flex-end">
+            ${p.quotes.length > 0 ? `<span class="src-mark a" title="已通过 verify_quote 核验的作者原话段数">${ICO.quote}${p.quotes.length}</span>` : ""}
+            <span class="row-acts"><button class="primary xs">${p.status === "reading" ? "继续" : "去读"}</button></span>
+          </div>
+        </td>
+      </tr>
+    `).join("")}
+  `;
+
+  return `
+    <header class="wb-top">
+      <h1 class="wb-title">今天</h1>
+      <span class="wb-sub">11月18日 · 星期三</span>
+      <div class="pills" style="margin-left:8px">
+        <button class="pill-btn" aria-pressed="${st.todayFilter === "inbox"}" onclick="setSt({todayFilter:'inbox'})">全部待看<span class="n">${inbox.length}</span></button>
+        <button class="pill-btn" aria-pressed="${st.todayFilter === "reading"}" onclick="setSt({todayFilter:'reading'})">继续读<span class="n">${inbox.filter(p => p.status === "reading").length}</span></button>
+        <button class="pill-btn" aria-pressed="${st.todayFilter === "new"}" onclick="setSt({todayFilter:'new'})">新推荐<span class="n">${inbox.filter(p => p.status === "new").length}</span></button>
+        <button class="pill-btn" aria-pressed="${st.todayFilter === "queued"}" onclick="setSt({todayFilter:'queued'})">待读<span class="n">${inbox.filter(p => p.status === "queued").length}</span></button>
+      </div>
+      <div class="wb-end">
+        <span style="font-size:11.5px;color:var(--faint);display:inline-flex;align-items:center;gap:8px">
+          <span>次行要点：<span class="src-mark m">${ICO.spark}模型概括</span></span>
+          <span>依据：<span class="src-mark a">${ICO.quote}已核验原话</span></span>
+        </span>
+      </div>
+    </header>
+
+    <!-- 原本占掉首屏 7 张大白卡的“课题调研 + 今日复习”，压缩成 1 条 36px 高密度状态带（可按需展开） -->
+    <div class="wb-strip">
+      <span class="st-dot run"><i></i>调研进行中：<b>脑电基础模型</b>（初筛 48/120）</span>
+      <span class="cell-muted">另 1 个课题待首轮调研 · 4 个已覆盖</span>
+      <button class="ghost xs" onclick="setSt({todaySurveyOpen:!st.todaySurveyOpen})">${st.todaySurveyOpen ? `收起 ${activeTopics.length} 个课题 ▴` : `展开 ${activeTopics.length} 个课题 ▾`}</button>
+      <span class="wb-strip-sep"></span>
+      <span>今日复习：<b>3</b> 个概念到期</span>
+      <button class="primary xs" onclick="setSt({page:'knowledge'})">开始复习</button>
+    </div>
+    ${st.todaySurveyOpen ? `
+      <div class="wb-drawer">
+        <table class="dense-tbl">
+          <tbody>
+            ${activeTopics.map(t => `
+              <tr onclick="openTopicDetail('${t.id}')">
+                <td style="width:34%"><b>${t.name}</b></td>
+                <td style="width:30%" class="cell-muted">${t.round}</td>
+                <td style="width:20%" class="cell-muted">${t.relevant} 篇相关 · ${t.terms} 个词</td>
+                <td class="r"><button class="ghost xs">${t.relevant > 0 ? "阅读路线" : "开始调研"}</button></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    ` : ""}
+
+    <div class="wb-main${st.showInsp ? "" : " no-insp"}">
+      <div class="wb-list-pane">
+        <table class="dense-tbl" aria-label="今日论文流">
+          <colgroup>
+            <col style="width:54px">
+            <col>
+            <col style="width:128px">
+            <col style="width:136px">
+            <col style="width:104px">
+          </colgroup>
+          <thead>
+            <tr>
+              <th class="r">价值</th>
+              <th>论文标题 · 一句话概括</th>
+              <th>所属课题</th>
+              <th>出处 · 年份</th>
+              <th class="r">核验原话</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${st.todayFilter === "inbox"
+              ? renderGroup("继续读", shown.filter(p => p.status === "reading"))
+                + renderGroup("新推荐", shown.filter(p => p.status === "new"))
+                + renderGroup("待读", shown.filter(p => p.status === "queued"))
+              : renderGroup(STATUS_ZH[st.todayFilter], shown)}
+          </tbody>
+        </table>
+      </div>
+      ${renderPaperInspector(sel)}
+    </div>
+  `;
+}
+
+function renderPaperInspector(sel) {
+  if (!sel) return emptyInspector("选中论文速览与核验依据", "暂无匹配论文");
+  return `
+    <aside class="wb-insp" aria-label="选中论文速览与核验依据">
+      <div class="insp-head">
+        <h2 class="serif">${sel.title}</h2>
+      </div>
+      <div class="insp-meta">
+        <span>${sel.authors}</span>
+        <span>·</span>
+        <span>${sel.venue} ${sel.year}</span>
+        <span>·</span>
+        <span>价值 <b>${sel.score}</b>/100</span>
+      </div>
+      <div class="insp-actions">
+        <button class="primary xs">${sel.status === "reading" ? "继续读全文" : "打开阅读页"}</button>
+        ${sel.status === "new" ? `<button class="ghost xs">加入待读</button>` : ""}
+        <span class="badge b-state">${STATUS_ZH[sel.status]} · ${sel.topic}</span>
+      </div>
+      <div class="insp-sec">
+        <div class="insp-sec-title">
+          <span>要点概括</span>
+          <span class="src-mark m">${ICO.spark}模型概括</span>
+        </div>
+        <div class="insp-model">${sel.summary}</div>
+      </div>
+      ${sel.goalLinks.length > 0 ? `
+        <div class="insp-sec">
+          <div class="insp-sec-title">
+            <span>与课题目标的对应关系</span>
+            <span class="src-mark m">${ICO.spark}模型概括</span>
+          </div>
+          <ul class="insp-goals">
+            ${sel.goalLinks.map(l => `<li><span class="goal">${l.g}</span><span>${l.text}</span></li>`).join("")}
+          </ul>
+        </div>
+      ` : ""}
+      <div class="insp-sec">
+        <div class="insp-sec-title">
+          <span>已核验原文依据（${sel.quotes.length}）</span>
+          <span class="src-mark a">${ICO.quote}100% verify_quote</span>
+        </div>
+        ${sel.quotes.length === 0
+          ? `<div class="cell-muted" style="font-size:12px">当前仅完成摘要初筛，取全文提取后展示核验原话。</div>`
+          : sel.quotes.map(q => `
+            <blockquote class="insp-quote">
+              <span class="goal">${q.g}</span> “${q.text}”
+              <a class="pg-link" href="javascript:void(0)">第 ${q.page} 页 ↗</a>
+            </blockquote>
+          `).join("")}
+      </div>
+      ${sel.userNotes.length > 0 ? `
+        <div class="insp-sec">
+          <div class="insp-sec-title">
+            <span>你的笔记</span>
+            <span class="src-mark u">${ICO.pen}你写的</span>
+          </div>
+          ${sel.userNotes.map(n => `<div class="insp-user">${n}</div>`).join("")}
+        </div>
+      ` : ""}
+    </aside>
+  `;
+}
+
+function renderTodayLegacy() {
+  const activeTopics = TOPICS.filter(t => t.status === "active" || t.status === "running");
+  const inboxPapers = PAPERS.filter(p => p.status === "reading" || p.status === "new");
+  return `
+    <div class="legacy-in">
+      <div class="legacy-head"><h1>今天</h1><span style="color:var(--muted);font-size:13px">11月18日 · 星期三</span></div>
+      <div class="legacy-block">课题调研</div>
+      ${activeTopics.map(t => `
+        <div class="legacy-pcard" style="display:flex;align-items:center;gap:14px;padding:14px 18px">
+          <div style="flex:1"><b>${t.name}</b><div style="font-size:12px;color:var(--muted)">${t.relevant > 0 ? `找到 ${t.relevant} 篇相关论文 · ${t.round}` : "还没有调研过，开始前会先显示找到多少篇和预计费用"}</div></div>
+          <button class="${t.relevant > 0 ? "ghost" : "primary"}">${t.relevant > 0 ? "阅读路线 →" : "开始调研"}</button>
+        </div>
+      `).join("")}
+      <div class="legacy-block">今日复习</div>
+      <div class="legacy-pcard">
+        <b>3 个概念到了复习时间</b>
+        <div style="margin-top:10px;display:flex;gap:8px;align-items:center"><button class="primary">开始复习</button><span style="font-size:12px;color:var(--muted)">一次一个，先回忆再看参照，自评不花模型费用</span></div>
+      </div>
+      <div class="legacy-block">继续读与新推荐</div>
+      ${inboxPapers.map(p => `
+        <div class="legacy-pcard">
+          <div style="display:flex;gap:12px;align-items:flex-start">
+            <h3 style="flex:1;margin:0;font:600 16px/1.4 var(--serif)">${p.title}</h3>
+            <span><span class="badge b-state">${p.tier || "推荐"}</span> <b style="font-size:18px">${p.score}</b>/100</span>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px">${p.authors} · ${p.venue} · ${p.year}</div>
+          <div class="insp-model" style="margin-top:8px"><span class="badge b-model">${ICO.spark}模型概括</span> ${p.summary}</div>
+          <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+            <button class="primary">${p.status === "reading" ? "继续读" : "去读"}</button>
+            ${p.status === "new" ? `<button class="ghost">稍后读</button>` : ""}
+            <span class="badge b-state" style="margin-left:auto">${p.topic}</span>
+          </div>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+/* ==================== 3. 课题内页 ==================== */
+function renderTopicDetailDense() {
+  const topic = selectedTopic();
+  const papers = topicPapers(topic);
+  const sel = visibleSelection(papers, st.selPaperId);
+  const hasSurveyFixture = topic === TOPICS[0];
+  const groups = ["先读综述", "奠基工作", "代表作", "近两年进展"];
+
+  return `
+    <header class="wb-top">
+      <button class="ghost xs" onclick="setSt({page:'topics'})">‹ 课题</button>
+      <h1 class="wb-title">${topic.name}</h1>
+      <span class="st-dot on"><i></i>${topic.round}</span>
+      <div class="wb-end">
+        <span class="cell-muted" style="font-size:12px">${topic.terms} 个检索词 · ${topic.relevant} 篇相关</span>
+      </div>
+    </header>
+    <div class="wb-strip">
+      ${topic.goals.map(g => `<span class="cell-line" style="max-width:280px" title="${g.text}"><span class="goal">${g.id}</span><span class="trunc cell-muted">${g.text}</span></span>`).join("")}
+    </div>
+    <div class="wb-subtabs" role="tablist">
+      <button role="tab" aria-selected="${st.detailTab === "route"}" onclick="setSt({detailTab:'route'})">阅读路线 ${papers.length}</button>
+      <button role="tab" aria-selected="${st.detailTab === "query"}" onclick="setSt({detailTab:'query'})">检索词与术语表 ${hasSurveyFixture ? QUERY_TERMS.length + GLOSSARY.length : 0}</button>
+      <button role="tab" aria-selected="${st.detailTab === "survey"}" onclick="setSt({detailTab:'survey'})">调研轮次 ${hasSurveyFixture ? 2 : 0}</button>
+    </div>
+
+    ${st.detailTab === "route" ? `
+      <div class="wb-main${st.showInsp ? "" : " no-insp"}">
+        <div class="wb-list-pane">
+          <table class="dense-tbl" aria-label="阅读路线">
+            <colgroup>
+              <col style="width:42px">
+              <col>
+              <col style="width:66px">
+              <col style="width:78px">
+              <col style="width:62px">
+              <col style="width:78px">
+            </colgroup>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>论文标题 · 目标复用点 <span class="src-mark m">${ICO.spark}模型概括</span></th>
+                <th class="r">年份</th>
+                <th class="r">课题被引</th>
+                <th class="r">价值</th>
+                <th class="r">核验原话</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${groups.map(grp => {
+                const list = papers.filter(p => p.routeGroup === grp);
+                if (!list.length) return "";
+                return `
+                  <tr class="group-row"><td colspan="6">${grp} · ${list.length} 篇</td></tr>
+                  ${list.map((p, idx) => `
+                    <tr aria-selected="${p.id === sel?.id}" onclick="setSt({selPaperId:'${p.id}'})">
+                      <td class="cell-faint">${idx + 1}</td>
+                      <td>
+                        <div class="cell-two">
+                          <span class="cell-serif trunc">${p.title}</span>
+                          ${p.goalLinks[0] ? `<div class="cell-line cell-muted" style="font-size:12px"><span class="goal">${p.goalLinks[0].g}</span><span class="trunc">${p.goalLinks[0].text}</span></div>` : ""}
+                        </div>
+                      </td>
+                      <td class="r cell-muted">${p.year}</td>
+                      <td class="r cell-muted">${p.cited}</td>
+                      <td class="r"><b>${p.score}</b></td>
+                      <td class="r">${p.quotes.length > 0 ? `<span class="src-mark a">${ICO.quote}${p.quotes.length}</span>` : `<span class="cell-faint">—</span>`}</td>
+                    </tr>
+                  `).join("")}
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+        ${renderPaperInspector(sel)}
+      </div>
+    ` : !hasSurveyFixture ? `
+      <div class="wb-list-pane cell-muted" style="flex:1;padding:18px">${st.detailTab === "query" ? "暂无检索词和术语样例" : "暂无调研轮次样例"}</div>
+    ` : st.detailTab === "query" ? `
+      <div class="wb-list-pane" style="flex:1">
+        <div class="wb-strip" style="background:var(--surface)">
+          <span class="cell-muted">检索词 <b>${QUERY_TERMS.length}</b> 条 · 术语表 <b>${GLOSSARY.length}</b> 条</span>
+          <div style="margin-left:auto;display:flex;gap:6px">
+            <button class="ghost xs">查命中篇数</button>
+            <button class="ghost xs">重新起草</button>
+            <button class="primary xs">保存修改</button>
+          </div>
+        </div>
+        <table class="grid-edit" aria-label="检索词编辑表">
+          <colgroup>
+            <col style="width:22%">
+            <col style="width:30%">
+            <col style="width:58px">
+            <col style="width:68px">
+            <col>
+            <col style="width:38px">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>英文检索词</th>
+              <th>同义词 / 缩写（逗号分隔）</th>
+              <th class="c" title="论文必须包含标星的词才会被取回">必含</th>
+              <th class="r">命中</th>
+              <th>选词理由 <span class="src-mark m">${ICO.spark}模型说明</span></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${QUERY_TERMS.map(r => `
+              <tr>
+                <td><input class="cell-inp" value="${r.term}" style="font-weight:500"></td>
+                <td><input class="cell-inp cell-muted" value="${r.syn}"></td>
+                <td class="c" style="text-align:center"><input type="checkbox" ${r.must ? "checked" : ""} aria-label="必须出现"></td>
+                <td class="r cell-muted" style="text-align:right;padding-right:10px;font-variant-numeric:tabular-nums">${r.hits}</td>
+                <td class="cell-muted" style="font-size:12px">${r.why}</td>
+                <td><button class="icon-del" title="删除">${ICO.del}</button></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+        <div style="padding:8px 18px 14px;border-bottom:1px solid var(--line)"><button class="ghost xs">+ 添加检索词</button></div>
+
+        <table class="grid-edit" aria-label="术语表">
+          <colgroup><col style="width:26%"><col style="width:18%"><col><col style="width:38px"></colgroup>
+          <thead>
+            <tr><th>术语原文写法</th><th>统一译名</th><th>一句话释义</th><th></th></tr>
+          </thead>
+          <tbody>
+            ${GLOSSARY.map(g => `
+              <tr>
+                <td><input class="cell-inp" value="${g.term}" style="font-weight:500"></td>
+                <td><input class="cell-inp" value="${g.zh}"></td>
+                <td><input class="cell-inp cell-muted" value="${g.def}"></td>
+                <td><button class="icon-del" title="删除">${ICO.del}</button></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+        <div style="padding:8px 18px 36px"><button class="ghost xs">+ 添加术语</button></div>
+      </div>
+    ` : `
+      <div class="wb-list-pane" style="flex:1;padding:18px">
+        <table class="dense-tbl">
+          <thead><tr><th>轮次</th><th class="r">检索候选</th><th class="r">新论文</th><th class="r">通过相关</th><th class="r">新增占比（覆盖度）</th><th class="r">花费</th></tr></thead>
+          <tbody>
+            <tr><td>第 1 轮（综述 + 高被引 + 近两年）</td><td class="r">186</td><td class="r">186</td><td class="r">34</td><td class="r">18.3%</td><td class="r">$0.14</td></tr>
+            <tr><td>第 2 轮（高分论文参考文献与被引扩展）</td><td class="r">120</td><td class="r">64</td><td class="r">8</td><td class="r">6.7%</td><td class="r">$0.08</td></tr>
+          </tbody>
+        </table>
+      </div>
+    `}
+  `;
+}
+
+function renderTopicDetailLegacy() {
+  const topic = selectedTopic();
+  const papers = topicPapers(topic);
+  const isQuery = st.detailTab === "query";
+  return `
+    <div class="legacy-in">
+      <div style="font-size:13px;color:var(--muted);margin-bottom:6px"><a href="javascript:void(0)" onclick="setSt({page:'topics'})">‹ 课题</a></div>
+      <div class="legacy-head" style="margin-bottom:4px"><h1>${topic.name}</h1></div>
+      <ul class="legacy-goals">${topic.goals.map(g => `<li><span class="goal">${g.id}</span> ${g.text}</li>`).join("")}</ul>
+      <div class="wb-subtabs" style="padding:0;margin:20px 0 18px">
+        <button aria-selected="${!isQuery}" onclick="setSt({detailTab:'route'})">阅读路线</button>
+        <button aria-selected="${isQuery}" onclick="setSt({detailTab:'query'})">检索词</button>
+      </div>
+      ${isQuery ? (topic === TOPICS[0] ? QUERY_TERMS : []).map(r => `
+        <div class="legacy-qrow">
+          <div class="legacy-qfields">
+            <input class="legacy-inp" value="${r.term}">
+            <input class="legacy-inp" value="${r.syn}">
+            <label style="font-size:13px;white-space:nowrap"><input type="checkbox" ${r.must ? "checked" : ""}> 必须出现</label>
+            <button class="ghost xs">删除</button>
+          </div>
+          <div style="margin-top:4px;font-size:13px;color:var(--muted)"><span class="badge b-model">模型说明</span> ${r.why}</div>
+        </div>
+      `).join("") || '<p class="cell-muted">暂无检索词样例</p>' : papers.map((p, i) => `
+        <div style="display:grid;grid-template-columns:24px 1fr auto;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)">
+          <span style="color:var(--faint);font-weight:600">${i + 1}</span>
+          <div>
+            <h3 style="margin:0;font:600 15px/1.4 var(--serif)">${p.title}</h3>
+            <div style="font-size:12px;color:var(--muted)">${p.year} · 阅读价值 ${p.score}/100</div>
+            ${p.goalLinks[0] ? `<div style="margin-top:5px;font-size:13px"><span class="badge b-model">模型概括</span> <span class="goal">${p.goalLinks[0].g}</span> ${p.goalLinks[0].text}</div>` : ""}
+            ${p.quotes.length > 0 ? `<div style="margin-top:5px;font-size:12px;color:var(--muted)"><span class="badge b-author">作者原话</span> ${p.quotes.length} 段，展开看依据</div>` : ""}
+          </div>
+          <span style="font-size:12px;color:var(--muted);white-space:nowrap">课题内被引 ${p.cited} 次</span>
+        </div>
+      `).join("") || '<p class="cell-muted">暂无路线论文</p>'}
+    </div>
+  `;
+}
+
+/* ==================== 4. 文库页（全宽对齐表格） ==================== */
+function renderLibraryDense() {
+  const list = st.libFilter === "all" ? PAPERS : PAPERS.filter(p => p.status === st.libFilter);
+  const sel = visibleSelection(list, st.selPaperId);
+
+  return `
+    <header class="wb-top">
+      <h1 class="wb-title">文库</h1>
+      <div class="pills">
+        ${[
+          ["all", "全部", PAPERS.length],
+          ["reading", "在读", PAPERS.filter(p => p.status === "reading").length],
+          ["queued", "待读", PAPERS.filter(p => p.status === "queued").length],
+          ["new", "新推荐", PAPERS.filter(p => p.status === "new").length],
+          ["read", "已读", PAPERS.filter(p => p.status === "read").length],
+          ["abandoned", "放弃", PAPERS.filter(p => p.status === "abandoned").length],
+        ].map(([k, lbl, n]) => `
+          <button class="pill-btn" aria-pressed="${st.libFilter === k}" onclick="setSt({libFilter:'${k}'})">${lbl}<span class="n">${n}</span></button>
+        `).join("")}
+      </div>
+      <div class="wb-end">
+        <input class="wb-search" type="search" placeholder="筛选标题、作者、出处、DOI…">
+      </div>
+    </header>
+    <div class="wb-main${st.showInsp ? "" : " no-insp"}">
+      <div class="wb-list-pane">
+        <table class="dense-tbl" aria-label="文库论文列表">
+          <colgroup>
+            <col style="width:52px">
+            <col>
+            <col style="width:162px">
+            <col style="width:124px">
+            <col style="width:66px">
+            <col style="width:116px">
+            <col style="width:76px">
+          </colgroup>
+          <thead>
+            <tr>
+              <th class="r">价值</th>
+              <th>标题</th>
+              <th>作者</th>
+              <th>出处</th>
+              <th class="r">年份</th>
+              <th>课题</th>
+              <th>状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map(p => `
+              <tr aria-selected="${p.id === sel?.id}" onclick="setSt({selPaperId:'${p.id}'})">
+                <td class="r"><b>${p.score}</b></td>
+                <td>
+                  <div class="cell-line">
+                    <span class="cell-serif trunc">${p.title}</span>
+                    ${p.userNotes.length > 0 ? `<span class="src-mark u" title="含你的笔记">${ICO.pen}${p.userNotes.length}</span>` : ""}
+                  </div>
+                </td>
+                <td class="cell-muted">${p.authors}</td>
+                <td class="cell-muted">${p.venue}</td>
+                <td class="r cell-muted">${p.year}</td>
+                <td class="cell-muted">${p.topic}</td>
+                <td><span class="cell-muted" style="font-size:12px">${STATUS_ZH[p.status]}</span></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+      ${renderPaperInspector(sel)}
+    </div>
+  `;
+}
+
+function renderLibraryLegacy() {
+  return `
+    <div class="legacy-in">
+      <div class="legacy-head"><h1>文库</h1><span style="color:var(--muted);font-size:13px">读过、在读和待读的论文</span></div>
+      ${PAPERS.map(p => `
+        <div class="legacy-prow">
+          <div>
+            <div style="font:600 15px/1.4 var(--serif)">${p.title}</div>
+            <div style="font-size:12px;color:var(--muted)">${p.authors} · ${p.venue} · ${p.year} · <span class="badge b-state">${p.topic}</span></div>
+          </div>
+          <select class="ghost"><option>${STATUS_ZH[p.status]}</option></select>
+          <b style="font-size:16px">${p.score}</b>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+/* ==================== 5. 知识库页（紧凑概念表 + 按论文聚合笔记） ==================== */
+function renderKnowledgeDense() {
+  const mine = CONCEPTS.filter(c => c.status !== "pending");
+  const pending = CONCEPTS.filter(c => c.status === "pending");
+  const list = st.kbFilter === "all" ? CONCEPTS : st.kbFilter === "pending" ? pending : mine.filter(c => c.status === st.kbFilter);
+  const sel = visibleSelection(list, st.selConceptId);
+  const lvlText = ["没见过", "见过", "能解释", "能应用"];
+
+  // 笔记按论文聚合，不再每条笔记重复一遍长论文标题
+  const notedPapers = PAPERS.filter(p => p.quotes.length > 0 || p.userNotes.length > 0);
+
+  return `
+    <header class="wb-top">
+      <h1 class="wb-title">知识库</h1>
+      <div class="pills">
+        <button class="pill-btn" aria-pressed="${st.kbTab === "concepts"}" onclick="setSt({kbTab:'concepts'})">概念<span class="n">${CONCEPTS.length}</span></button>
+        <button class="pill-btn" aria-pressed="${st.kbTab === "notes"}" onclick="setSt({kbTab:'notes'})">笔记与高亮（按论文聚合）<span class="n">${NOTE_COUNT}</span></button>
+      </div>
+      ${st.kbTab === "concepts" ? `
+        <span class="wb-strip-sep"></span>
+        <div class="pills">
+          <button class="pill-btn" aria-pressed="${st.kbFilter === "all"}" onclick="setSt({kbFilter:'all'})">全部<span class="n">${CONCEPTS.length}</span></button>
+          <button class="pill-btn" aria-pressed="${st.kbFilter === "learning"}" onclick="setSt({kbFilter:'learning'})">在学<span class="n">${CONCEPTS.filter(c => c.status === "learning").length}</span></button>
+          <button class="pill-btn" aria-pressed="${st.kbFilter === "mastered"}" onclick="setSt({kbFilter:'mastered'})">已掌握<span class="n">${CONCEPTS.filter(c => c.status === "mastered").length}</span></button>
+          <button class="pill-btn" aria-pressed="${st.kbFilter === "pending"}" onclick="setSt({kbFilter:'pending'})">待整理<span class="n">${pending.length}</span></button>
+        </div>
+      ` : ""}
+      <div class="wb-end">
+        <span class="cell-muted" style="font-size:12px"><b>3</b> 个到期</span>
+        <button class="primary xs">开始复习</button>
+        <button class="ghost xs">导出 Markdown</button>
+      </div>
+    </header>
+
+    ${st.kbTab === "concepts" ? `
+      <div class="wb-main${st.showInsp ? "" : " no-insp"}">
+        <div class="wb-list-pane">
+          <table class="dense-tbl" aria-label="概念列表">
+            <colgroup>
+              <col style="width:27%">
+              <col style="width:60px">
+              <col>
+              <col style="width:52px">
+              <col style="width:74px">
+              <col style="width:114px">
+            </colgroup>
+            <thead>
+              <tr>
+                <th>概念 · 译名</th>
+                <th>类型</th>
+                <th>记忆锚点（<span class="src-mark u">${ICO.pen}你写的</span> / <span class="src-mark a">${ICO.quote}作者原话</span>）</th>
+                <th class="r">论文</th>
+                <th>掌握</th>
+                <th class="r">复习 / 处理</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.map(c => `
+                <tr aria-selected="${c.id === sel?.id}" onclick="setSt({selConceptId:'${c.id}'})">
+                  <td>
+                    <div class="cell-line">
+                      <b class="trunc">${c.name}</b>
+                      <span class="cell-muted" style="font-size:12px;flex:none">${c.zh}</span>
+                    </div>
+                  </td>
+                  <td class="cell-muted">${c.kind}</td>
+                  <td>
+                    <div class="cell-line">
+                      <span class="src-mark ${c.src}">${c.src === "u" ? ICO.pen : ICO.quote}</span>
+                      <span class="trunc cell-muted">${c.line}</span>
+                    </div>
+                  </td>
+                  <td class="r cell-muted">${c.papers}</td>
+                  <td>
+                    ${c.status === "mastered" ? `<span style="color:var(--ok);font-size:12px;font-weight:500">${lvlText[c.level]}</span>`
+                      : c.status === "learning" ? `<span style="font-size:12px">${lvlText[c.level]}</span>`
+                      : `<span class="cell-faint" style="font-size:12px">待挑</span>`}
+                  </td>
+                  <td class="r">
+                    ${c.status === "pending"
+                      ? `<span class="row-acts" style="opacity:1"><button class="ghost xs">要学</button><button class="ghost xs">略</button></span>`
+                      : `<span class="${c.due.includes("今天") ? "" : "cell-muted"}" style="font-size:12px;${c.due.includes("今天") ? "color:var(--accent);font-weight:600" : ""}">${c.due}</span>`}
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+        ${sel ? `<aside class="wb-insp" aria-label="概念详情">
+          <div class="insp-head"><h2>${sel.name}</h2></div>
+          <div class="insp-meta"><span>${sel.zh}</span><span>·</span><span>${sel.kind}</span><span>·</span><span>出现在 ${sel.papers} 篇论文</span></div>
+          <div class="insp-sec">
+            <div class="insp-sec-title"><span>掌握程度</span></div>
+            <div class="pills" style="background:var(--fill);padding:2px;border-radius:7px">
+              ${lvlText.map((t, idx) => `<button class="pill-btn" aria-pressed="${sel.level === idx}">${t}</button>`).join("")}
+            </div>
+          </div>
+          <div class="insp-sec">
+            <div class="insp-sec-title">
+              <span>${sel.src === "u" ? "你写过的理解" : "原话锚点"}</span>
+              <span class="src-mark ${sel.src}">${sel.src === "u" ? `${ICO.pen}你写的` : `${ICO.quote}作者原话`}</span>
+            </div>
+            <div class="${sel.src === "u" ? "insp-user" : "insp-quote"}">${sel.line}</div>
+          </div>
+          <div class="insp-sec">
+            <div class="insp-sec-title"><span>各篇论文核验定义</span><span class="src-mark a">${ICO.quote}verify_quote</span></div>
+            ${sel.defs.length === 0
+              ? `<div class="cell-muted" style="font-size:12px">已关联论文中暂无逐字定义句。</div>`
+              : sel.defs.map(d => `<blockquote class="insp-quote">“${d.quote}” <a class="pg-link" href="javascript:void(0)">《${d.paper}》P.${d.page} ↗</a></blockquote>`).join("")}
+          </div>
+        </aside>` : emptyInspector("概念详情", "暂无匹配概念")}
+      </div>
+    ` : `
+      <!-- 笔记按论文聚合：同一篇论文标题只写一次 -->
+      <div class="wb-list-pane" style="flex:1;padding:12px 18px 48px">
+        ${notedPapers.map(p => `
+          <section style="margin-bottom:16px;border:1px solid var(--line);border-radius:10px;overflow:hidden">
+            <div style="padding:8px 14px;background:var(--bg);display:flex;align-items:center;justify-content:space-between;gap:12px">
+              <span class="cell-serif">${p.title}</span>
+              <span class="cell-muted" style="font-size:12px;white-space:nowrap">${p.venue} ${p.year} · ${p.quotes.length + p.userNotes.length} 条记录 ↗</span>
+            </div>
+            <div style="padding:6px 14px">
+              ${p.quotes.map(q => `<blockquote class="insp-quote"><span class="src-mark a">${ICO.quote}原话</span> “${q.text}” <a class="pg-link">P.${q.page}</a></blockquote>`).join("")}
+              ${p.userNotes.map(n => `<div class="insp-user"><span class="src-mark u">${ICO.pen}你</span> ${n}</div>`).join("")}
+            </div>
+          </section>
+        `).join("")}
+      </div>
+    `}
+  `;
+}
+
+function renderKnowledgeLegacy() {
+  return `
+    <div class="legacy-in wide">
+      <div class="legacy-head"><h1>知识库</h1><span style="color:var(--muted);font-size:13px">你在学的概念、写过的话和笔记</span></div>
+      <div class="legacy-pcard" style="display:flex;align-items:center;justify-content:space-between"><b>3 个概念到了复习时间</b><button class="primary">开始复习</button></div>
+      <div class="legacy-block">待整理 · 3 个概念</div>
+      <div class="legacy-pcard">
+        ${CONCEPTS.filter(c => c.status === "pending").map(c => `
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)">
+            <div><b>${c.name}</b> <span style="color:var(--muted)">${c.zh}</span> <span class="badge b-state">${c.kind}</span><div style="font-size:12px;color:var(--muted)"><span class="badge b-author">作者原话</span> ${c.line}</div></div>
+            <div style="display:flex;gap:4px"><button class="ghost xs">要学</button><button class="ghost xs">已懂</button><button class="ghost xs">不用记</button></div>
+          </div>
+        `).join("")}
+      </div>
+      <div class="legacy-block">我的概念 · 9</div>
+      <div class="legacy-kcards">
+        ${CONCEPTS.filter(c => c.status !== "pending").map(c => `
+          <div class="legacy-pcard" style="margin:0;padding:12px">
+            <div><b>${c.name}</b> <span style="color:var(--muted);font-size:12px">${c.zh}</span></div>
+            <div style="font-size:12px;color:var(--muted);margin:4px 0"><span class="badge ${c.src === "u" ? "b-user" : "b-author"}">${c.src === "u" ? "你写的" : "作者原话"}</span> ${c.line}</div>
+            <div style="font-size:11.5px;color:var(--muted)">${c.kind} · ${c.due} · ${c.papers} 篇论文</div>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+  `;
+}
+
+/* ==================== 渲染调度 ==================== */
+const FIXTURE_TOTALS = {
+  topics: () => `${TOPICS.length} 个课题`,
+  today: () => `${TOPICS.filter(t => t.status === "active" || t.status === "running").length} 个跟踪课题 · ${inboxPapers().length} 篇待看论文`,
+  topicDetail: () => {
+    const topic = selectedTopic();
+    const route = `${topicPapers(topic).length} 篇路线论文`;
+    return topic === TOPICS[0] ? `${route} · ${QUERY_TERMS.length} 条检索词 · ${GLOSSARY.length} 条术语` : route;
+  },
+  library: () => `${PAPERS.length} 篇论文`,
+  knowledge: () => `${CONCEPTS.length} 个概念 · ${NOTE_COUNT} 条笔记与高亮`,
+};
+
+function render() {
+  document.body.dataset.mode = st.mode;
+  document.querySelectorAll("#mode-seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === st.mode)));
+  document.querySelectorAll("#page-seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.page === st.page)));
+  document.querySelectorAll("#side-nav .nav-item").forEach(b => {
+    const match = b.dataset.nav === st.page || (st.page === "topicDetail" && b.dataset.nav === "topics");
+    if (match && b.querySelector(".nav-lbl")?.textContent !== "设置") b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
+  document.getElementById("demo-stat").textContent = `样例数据 · ${FIXTURE_TOTALS[st.page]()}`;
+
+  const screen = document.getElementById("screen");
+  const dense = st.mode === "dense";
+  if (st.page === "topics") screen.innerHTML = dense ? renderTopicsDense() : renderTopicsLegacy();
+  else if (st.page === "today") screen.innerHTML = dense ? renderTodayDense() : renderTodayLegacy();
+  else if (st.page === "topicDetail") screen.innerHTML = dense ? renderTopicDetailDense() : renderTopicDetailLegacy();
+  else if (st.page === "library") screen.innerHTML = dense ? renderLibraryDense() : renderLibraryLegacy();
+  else screen.innerHTML = dense ? renderKnowledgeDense() : renderKnowledgeLegacy();
+
+  const search = document.getElementById("topic-search");
+  if (search) search.value = st.topicSearch;
+}
+
+document.getElementById("screen").addEventListener("input", e => {
+  if (e.target.id !== "topic-search") return;
+  st.topicSearch = e.target.value;
+  document.getElementById("topic-results").innerHTML = renderTopicResults();
+});
+
+window.setSt = function(patch) { Object.assign(st, patch); render(); };
+window.openTopicDetail = function(id, tab) {
+  st.selTopicId = id;
+  st.page = "topicDetail";
+  if (tab) st.detailTab = tab;
+  render();
+};
+
+document.getElementById("mode-seg").addEventListener("click", e => {
+  const b = e.target.closest("button[data-mode]");
+  if (b) setSt({ mode: b.dataset.mode });
+});
+document.getElementById("page-seg").addEventListener("click", e => {
+  const b = e.target.closest("button[data-page]");
+  if (b) setSt({ page: b.dataset.page });
+});
+document.getElementById("side-nav").addEventListener("click", e => {
+  const b = e.target.closest("button[data-nav]");
+  if (b) setSt({ page: b.dataset.nav });
+});
+document.getElementById("toggle-insp").addEventListener("click", e => {
+  st.showInsp = !st.showInsp;
+  e.currentTarget.setAttribute("aria-pressed", String(st.showInsp));
+  render();
+});
+document.getElementById("toggle-nav").addEventListener("click", e => {
+  const hidden = document.getElementById("shell").classList.toggle("hide-nav");
+  e.currentTarget.setAttribute("aria-pressed", String(hidden));
+});
+document.getElementById("toggle-theme").addEventListener("click", e => {
+  const root = document.documentElement;
+  const next = root.dataset.theme === "dark" ? "light" : "dark";
+  root.dataset.theme = next;
+  e.currentTarget.setAttribute("aria-pressed", String(next === "dark"));
+});
+
+const params = new URLSearchParams(window.location.search);
+const mode = params.get("mode");
+const page = params.get("page");
+const tab = params.get("tab");
+if (["dense", "legacy"].includes(mode)) st.mode = mode;
+if (Object.hasOwn(FIXTURE_TOTALS, page)) st.page = page;
+if (["route", "query", "survey"].includes(tab)) st.detailTab = tab;
+if (params.get("insp") === "0") { st.showInsp = false; document.getElementById("toggle-insp").setAttribute("aria-pressed", "false"); }
+
+render();
+</script>
+</body>
+</html>

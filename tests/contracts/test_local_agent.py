@@ -13,7 +13,14 @@ from litgleaner.adapters.llm import local_agent as module
 from litgleaner.adapters.llm import local_agent_args as args_module
 from litgleaner.adapters.llm.local_agent import LocalAgentLLM
 from litgleaner.domain.errors import PermanentError, TransientError
-from litgleaner.ports.llm import LLMRequest, StreamDone, TextDelta, TextRequest, Thinking
+from litgleaner.ports.llm import (
+    LLMImage,
+    LLMRequest,
+    StreamDone,
+    TextDelta,
+    TextRequest,
+    Thinking,
+)
 
 SCHEMA = {
     "type": "object",
@@ -294,3 +301,43 @@ def test_windows_npm_wrapper_is_launched_without_cmd(
     assert module._launch_prefix(str(executable), "codex") == ["/fake/node.exe", str(script)]
     with pytest.raises(PermanentError, match="包装器"):
         module._launch_prefix(str(tmp_path / "untrusted.cmd"), "unknown")
+
+
+def test_codex_and_claude_pass_model_reasoning_effort_and_image_attachments(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text('model = "gpt-5.4"\nmodel_reasoning_effort = "high"\n')
+    models, default_model, default_effort = args_module.agent_defaults("codex")
+    assert default_model == "gpt-5.4" and default_effort == "high"
+    assert models[0] == "gpt-5.4"
+    png_b64 = (
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+        "AAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    )
+    req = LLMRequest(
+        "ask",
+        "o3",
+        "system",
+        "user",
+        SCHEMA,
+        images=(LLMImage("image/png", png_b64),),
+    )
+    codex_dir = tmp_path / "codex_run"
+    codex_dir.mkdir()
+    codex_args = args_module.build_args(
+        "/fake/codex", "codex", codex_dir, req, reasoning_effort="xhigh"
+    )
+    assert "--model" in codex_args and codex_args[codex_args.index("--model") + 1] == "o3"
+    assert 'model_reasoning_effort="xhigh"' in codex_args
+    assert "-i" in codex_args
+    image_file = Path(codex_args[codex_args.index("-i") + 1])
+    assert image_file.is_file() and image_file.suffix == ".png"
+
+    claude_dir = tmp_path / "claude_run"
+    claude_dir.mkdir()
+    claude_args = args_module.build_args(
+        "/fake/claude", "claude", claude_dir, req, reasoning_effort="xhigh"
+    )
+    assert "--model" in claude_args and claude_args[claude_args.index("--model") + 1] == "o3"
+    assert "--effort" in claude_args and claude_args[claude_args.index("--effort") + 1] == "max"

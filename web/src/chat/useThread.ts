@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, missingModel } from "../api";
-import { mergeQa, qaWaiting, submission, type QaSelection, type QaSubmission, type QaView } from "../qa";
+import { mergeQa, qaWaiting, submission, type QaAttachment, type QaSelection, type QaSubmission, type QaView } from "../qa";
 import { applyLive, idleLive, parseLive, type LiveState } from "./live";
 
 const POLL_MS = 2000;
@@ -80,7 +80,7 @@ export function useThread(threadId: string | null, ensureThread: () => Promise<s
     return () => window.clearTimeout(timer);
   }, [pollMs, views, reload]);
 
-  const send = async (text: string, selected: QaSelection | null): Promise<boolean> => {
+  const send = async (text: string, selected: QaSelection | null, attachments: QaAttachment[] = []): Promise<boolean> => {
     if (busy.current) return false;
     busy.current = true;
     setSending(true);
@@ -89,7 +89,7 @@ export function useThread(threadId: string | null, ensureThread: () => Promise<s
     try {
       const target = threadId ?? await ensureThread();
       const previous = pending.current?.thread === target ? pending.current.request : null;
-      const request = submission(text, selected, previous);
+      const request = submission(text, selected, previous, attachments);
       pending.current = { thread: target, request };
       const view = await api.ask(target, request);
       if (!mounted.current) return false;

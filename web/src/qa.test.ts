@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mergeQa, qaStatementText, qaStatus, qaWaiting, selectForQa, submission, type QaView } from "./qa.ts";
+import { mergeQa, qaStatementText, qaStatus, qaWaiting, readQaAttachment, selectForQa, submission, type QaAttachment, type QaView } from "./qa.ts";
 
 const view = (id: string, state: QaView["state"] = "queued"): QaView => ({
   question: { id, paper_id: "p", text: "为什么？", selection: null, page: null, request_id: id, created_at: "2026-11-12T00:00:00Z" },
@@ -65,4 +65,19 @@ test("预算与配置等待继续只读刷新，终态停止轮询", () => {
     assert.ok(qaStatus(view("a", state)).length > 5);
   }
   for (const state of ["failed", "done"] as const) assert.equal(qaWaiting(view("a", state)), false);
+});
+
+test("附件参与幂等请求指纹，支持读取文本与图片附件", async () => {
+  const attach: QaAttachment = { name: "code.py", media_type: "text/x-python", kind: "text", content: "print(1)" };
+  const first = submission("分析代码", null, null, [attach]);
+  assert.equal(submission("分析代码", null, first, [attach]), first);
+  assert.notEqual(submission("分析代码", null, first, []).request_id, first.request_id);
+  const textFile = new File(["def run(): pass"], "run.py", { type: "text/x-python" });
+  const parsedText = await readQaAttachment(textFile);
+  assert.deepEqual(parsedText, { name: "run.py", media_type: "text/x-python", kind: "text", content: "def run(): pass" });
+  const imgFile = new File([new Uint8Array([137, 80, 78, 71])], "fig.png", { type: "image/png" });
+  const parsedImg = await readQaAttachment(imgFile);
+  assert.equal(parsedImg.kind, "image");
+  assert.equal(parsedImg.media_type, "image/png");
+  assert.ok(parsedImg.content.length > 0);
 });

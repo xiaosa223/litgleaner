@@ -251,10 +251,10 @@ def build_llm(
         previous = config.llm.tasks.get("ask")
         prompt = prompts[previous.prompt if previous else "ask"]
         routes["ask"] = TaskRoute(
-            LocalAgentLLM(f"local_{selected}", {"agent": selected}),
-            "default",
+            LocalAgentLLM(f"local_{selected}", bootstrap_args.local_agent_options(config)),
+            config.llm.local_agents.model or "default",
             prompt,
-            provider_version=stable_hash({"adapter": "local_agent", "agent": selected}),
+            provider_version=bootstrap_args.local_agent_version(config),
         )
     budget = config.llm.budget
     return LLMGateway(

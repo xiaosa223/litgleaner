@@ -25,6 +25,7 @@ from litgleaner.domain.hashing import stable_hash
 from litgleaner.ports.llm import (
     LLM,
     LLMCall,
+    LLMImage,
     LLMRequest,
     LLMResponse,
     StreamDone,
@@ -151,8 +152,11 @@ class LLMGateway:
         schema: Mapping[str, Any],
         *,
         paper_id: str | None = None,
+        images: tuple[LLMImage, ...] = (),
     ) -> StructuredCompletion:
-        return self._completion(task, variables, untrusted, schema, paper_id, streaming=True)
+        return self._completion(
+            task, variables, untrusted, schema, paper_id, streaming=True, images=images
+        )
 
     def _completion(
         self,
@@ -163,12 +167,18 @@ class LLMGateway:
         paper_id: str | None,
         *,
         streaming: bool,
+        images: tuple[LLMImage, ...] = (),
     ) -> StructuredCompletion:
         route = self.require_route(task)
         if streaming:
             self.check_budget(task)
         request = LLMRequest(
-            task, route.model, route.prompt.render(variables), wrap_untrusted(untrusted), schema
+            task,
+            route.model,
+            route.prompt.render(variables),
+            wrap_untrusted(untrusted),
+            schema,
+            images=images,
         )
         return StructuredCompletion(self, request, paper_id, streaming=streaming)
 

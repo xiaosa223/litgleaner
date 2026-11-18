@@ -14,12 +14,17 @@ class AgentView:
     selected: bool
     version: str | None = None
     detail: str | None = None
+    models: tuple[str, ...] = ()
+    default_model: str | None = None
+    default_effort: str | None = None
 
 
 @dataclass(frozen=True)
 class AgentSettingsView:
     agents: tuple[AgentView, ...]
     selected: str | None
+    model: str | None = None
+    reasoning_effort: str | None = None
 
 
 @dataclass(frozen=True)
@@ -29,6 +34,12 @@ class AgentProbe:
 
 
 class AgentSettings(Protocol):
-    def agents_view(self) -> AgentSettingsView: ...
-    def save_agents(self, selected: str | None, disabled: tuple[str, ...]) -> AgentSettingsView: ...
+    def agents_view(self, *, refresh: bool = False) -> AgentSettingsView: ...
+    def save_agents(
+        self,
+        selected: str | None,
+        disabled: tuple[str, ...],
+        model: str | None = None,
+        reasoning_effort: str | None = None,
+    ) -> AgentSettingsView: ...
     def test_agent(self, agent: str) -> AgentProbe: ...

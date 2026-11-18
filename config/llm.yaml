@@ -1,4 +1,5 @@
 budget:
+  daily_tokens_unpriced: 2000000
   daily_usd: 2.0
 providers:
   anthropic:

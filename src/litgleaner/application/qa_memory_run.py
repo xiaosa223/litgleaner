@@ -17,7 +17,7 @@ from litgleaner.domain.errors import PermanentError
 from litgleaner.domain.hashing import stable_hash
 from litgleaner.domain.language import language_name
 from litgleaner.domain.qa import Answer, Question
-from litgleaner.ports.llm import TextDelta
+from litgleaner.ports.llm import LLMImage, TextDelta
 
 
 def _checked(ctx: AppContext, question: Question, manifest: Mapping[str, Any]) -> StaleInputs:
@@ -55,12 +55,19 @@ def process(ctx: AppContext, question: Question, manifest: Mapping[str, Any]) ->
 
 def _generate(ctx: AppContext, question: Question, manifest: Mapping[str, Any]) -> LLMResult:
     ctx.qa_live.publish(question.id, "phase", "sending")
+    raw_images = manifest.get("images") or ()
+    images = tuple(
+        LLMImage(str(item["media_type"]), str(item["data_base64"]))
+        for item in raw_images
+        if isinstance(item, Mapping) and item.get("media_type") and item.get("data_base64")
+    )
     stream = ctx.llm.complete_stream(
         "ask",
         {"output_language": language_name(question.reading_language)},
         manifest["inputs"],
         ANSWER_SCHEMA,
         paper_id=question.paper_id,
+        images=images,
     )
     draft = DraftBuffer()
     attempt = 1

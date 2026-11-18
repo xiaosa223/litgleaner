@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  agentProbeMessage, agentSettingsBody, agentStatus, canSelectAgent, chooseAnswerer, toggleAgent,
-  type AgentSettingsView, type LocalAgent,
+  agentProbeMessage, agentSettingsBody, agentStatus, canSelectAgent, chooseAnswerer, switchAnswerer, toggleAgent,
+  type AgentSettingsBody, type AgentSettingsView, type LocalAgent,
 } from "./localAgents.ts";
 
 const claude: LocalAgent = {
@@ -74,4 +74,31 @@ test("选回答者：本机 Agent 先验证再保存，验证失败不保存；�
   const back = await chooseAnswerer({ ...view, selected: "codex" }, null, client);
   assert.equal(back.view?.selected, null);
   assert.equal(saved.length, 2);
+});
+
+test("问答栏快速切换：直接保存 Agent、模型与思考强度，不每次触发慢连接探测", async () => {
+  const initial: AgentSettingsView = {
+    agents: [{ ...claude, selected: false }, { ...codex, enabled: true }],
+    selected: null,
+  };
+  const saved: AgentSettingsBody[] = [];
+  const save = async (body: AgentSettingsBody): Promise<AgentSettingsView> => {
+    saved.push(body);
+    return {
+      ...initial,
+      selected: body.selected,
+      model: body.model ?? null,
+      reasoning_effort: body.reasoning_effort ?? null,
+    };
+  };
+  const first = await switchAnswerer(initial, { selected: "codex" }, save);
+  assert.equal(first.view?.selected, "codex");
+  assert.equal(first.message, "已切换为 Codex");
+  const withModel = await switchAnswerer(first.view!, { model: "gpt-5.4" }, save);
+  assert.equal(withModel.view?.model, "gpt-5.4");
+  assert.equal(withModel.message, "已切换为 Codex · gpt-5.4");
+  const withEffort = await switchAnswerer(withModel.view!, { reasoning_effort: "high" }, save);
+  assert.equal(withEffort.view?.model, "gpt-5.4");
+  assert.equal(withEffort.view?.reasoning_effort, "high");
+  assert.equal(withEffort.message, "已切换为 Codex · gpt-5.4 · 思考高");
 });

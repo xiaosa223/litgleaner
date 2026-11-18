@@ -6,7 +6,11 @@ from dataclasses import asdict
 from typing import Any
 
 from litgleaner.application.qa_context import TOKEN_BUDGET, qa_token_count
-from litgleaner.application.qa_memory_input import producer_version, research_profile
+from litgleaner.application.qa_memory_input import (
+    attachment_dict,
+    producer_version,
+    research_profile,
+)
 from litgleaner.application.qa_memory_validation import check_sources
 from litgleaner.application.relate_input import configuration
 from litgleaner.application.stages.extract import extraction_producer_version
@@ -67,12 +71,14 @@ def _document(
 
 
 def _actual_inputs(basis: StaleInputs, question: Question, manifest: Mapping[str, Any]) -> bool:
-    expected = {
+    expected: dict[str, Any] = {
         "paper_id": question.paper_id,
         "question": question.text,
         "selection": question.selection,
         "research_profile": research_profile(basis),
     }
+    if question.attachments:
+        expected["attachments"] = [attachment_dict(item) for item in question.attachments]
     try:
         actual = json.loads(manifest.get("inputs", ""))
         clean = json.loads(clean_untrusted(json.dumps(expected, ensure_ascii=False)))

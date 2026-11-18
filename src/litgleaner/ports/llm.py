@@ -12,12 +12,19 @@ from typing import Any, Protocol, runtime_checkable
 
 
 @dataclass(frozen=True)
+class LLMImage:
+    media_type: str
+    data_base64: str
+
+
+@dataclass(frozen=True)
 class LLMRequest:
     task: str
     model: str
     system: str
     user: str
     schema: Mapping[str, Any]
+    images: tuple[LLMImage, ...] = ()
 
 
 @dataclass(frozen=True)

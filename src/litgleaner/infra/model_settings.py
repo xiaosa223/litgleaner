@@ -113,7 +113,9 @@ def settings_view(
             ModelTaskView(
                 name,
                 f"local_{selected}" if selected else (task.provider if task else None),
-                "default" if selected else (task.model if task else None),
+                (config.llm.local_agents.model or "default")
+                if selected
+                else (task.model if task else None),
                 name in ready and (bool(selected) or not demonstration),
                 demonstration and not selected,
                 task.daily_budget_usd if task else None,

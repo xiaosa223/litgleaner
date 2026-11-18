@@ -8,7 +8,7 @@ from sqlalchemy import Row, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 
 from litgleaner.domain.language import LanguageCode
-from litgleaner.domain.qa import Answer, Citation, NoteCitation, Question, Statement
+from litgleaner.domain.qa import Answer, Citation, NoteCitation, QAAttachment, Question, Statement
 from litgleaner.infra.db.database import Database
 from litgleaner.infra.db.qa_threads_repo import SqlQAThreads
 from litgleaner.infra.db.schema import qa_message, qa_thread
@@ -16,6 +16,16 @@ from litgleaner.infra.db.schema import qa_message, qa_thread
 
 def _question(row: Row[Any]) -> Question:
     data = json.loads(row.data)
+    attachments = tuple(
+        QAAttachment(
+            str(item["name"]),
+            str(item["media_type"]),
+            "image" if item.get("kind") == "image" else "text",
+            str(item.get("content", "")),
+        )
+        for item in data.get("attachments", ())
+        if isinstance(item, dict) and item.get("name") and item.get("media_type")
+    )
     return Question(
         row.id,
         row.paper_id,
@@ -26,6 +36,7 @@ def _question(row: Row[Any]) -> Question:
         data["reading_language"],
         row.created_at,
         row.thread_id,
+        attachments,
     )
 
 
@@ -83,7 +94,20 @@ class SqlQARepo(SqlQAThreads):
         super().__init__(db)
 
     def add_question(self, question: Question) -> bool:
-        data = {"selection": question.selection, "reading_language": question.reading_language}
+        data: dict[str, Any] = {
+            "selection": question.selection,
+            "reading_language": question.reading_language,
+        }
+        if question.attachments:
+            data["attachments"] = [
+                {
+                    "name": item.name,
+                    "media_type": item.media_type,
+                    "kind": item.kind,
+                    **({"content": item.content} if item.content else {}),
+                }
+                for item in question.attachments
+            ]
         with self._db.atomic():
             inserted = bool(
                 self._db.write(

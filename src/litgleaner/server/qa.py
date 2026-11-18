@@ -6,11 +6,18 @@ from pydantic import Field
 
 from litgleaner.application import qa, qa_threads, qa_views
 from litgleaner.application.qa_views import QAView
-from litgleaner.domain.qa import QAThread
+from litgleaner.domain.qa import QAAttachment, QAThread
 from litgleaner.domain.reading import Annotation
 from litgleaner.server.qa_streaming import qa_sse_response
 from litgleaner.server.runtime import Context
 from litgleaner.server.schemas import _Body
+
+
+class AttachmentBody(_Body):
+    name: str = Field(min_length=1, max_length=120)
+    media_type: str = Field(min_length=1, max_length=80)
+    kind: Literal["text", "image"] = "text"
+    content: str = Field(min_length=1, max_length=6_000_000)
 
 
 class AskBody(_Body):
@@ -18,6 +25,7 @@ class AskBody(_Body):
     selection: str | None = Field(default=None, min_length=1, max_length=6000)
     page: int | None = Field(default=None, ge=0, le=100_000)
     request_id: str = Field(min_length=1, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$")
+    attachments: list[AttachmentBody] = Field(default_factory=list, max_length=5)
 
 
 class ThreadBody(_Body):
@@ -52,10 +60,20 @@ def install_qa_routes(app: FastAPI) -> None:
 
     @app.post("/api/qa/threads/{thread_id}/messages", status_code=202)
     def ask(ctx: Context, thread_id: str, body: AskBody) -> QAView:
+        attachments = tuple(
+            QAAttachment(item.name, item.media_type, item.kind, item.content)
+            for item in body.attachments
+        )
         return qa_views.view(
             ctx,
             qa.queue(
-                ctx, thread_id, body.text, body.selection, body.page, request_id=body.request_id
+                ctx,
+                thread_id,
+                body.text,
+                body.selection,
+                body.page,
+                request_id=body.request_id,
+                attachments=attachments,
             ),
         )
 

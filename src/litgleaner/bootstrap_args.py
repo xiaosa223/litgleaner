@@ -165,6 +165,22 @@ def zotero_status(config: LoadedConfig) -> list[str]:
         writer.close()
 
 
+def local_agent_options(config: LoadedConfig) -> dict[str, Any]:
+    prefs = config.llm.local_agents
+    options: dict[str, Any] = {"agent": prefs.selected}
+    if prefs.reasoning_effort is not None:
+        options["reasoning_effort"] = prefs.reasoning_effort
+    return options
+
+
+def local_agent_version(config: LoadedConfig) -> str:
+    prefs = config.llm.local_agents
+    meta: dict[str, Any] = {"adapter": "local_agent", "agent": prefs.selected}
+    if prefs.reasoning_effort is not None:
+        meta["reasoning_effort"] = prefs.reasoning_effort
+    return stable_hash(meta)
+
+
 def runtime_settings(config: LoadedConfig) -> RuntimeSettings:
     chunker = config.app.chunker
     return RuntimeSettings(

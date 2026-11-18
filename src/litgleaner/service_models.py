@@ -1,6 +1,7 @@
 import threading
 from collections.abc import Mapping
 from dataclasses import replace
+from typing import Any, cast
 
 from jsonschema import Draft202012Validator
 
@@ -20,7 +21,7 @@ from litgleaner.domain.errors import (
 )
 from litgleaner.domain.glossary import Glossary, GlossaryTerm
 from litgleaner.domain.topic import Topic, TopicQuery
-from litgleaner.infra.config import LoadedConfig, LocalAgentPreferences
+from litgleaner.infra.config import LoadedConfig, LocalAgentPreferences, ReasoningEffort
 from litgleaner.infra.model_settings import ModelConfigFile, SecretOverlay, prepare, settings_view
 from litgleaner.infra.run_lock import try_run_lock
 from litgleaner.infra.source_settings import SourceConfigFile, sources_view
@@ -55,6 +56,13 @@ class ModelRuntime:
         self._topics = TopicFiles(config.settings_dir / "topics")
         self._ctx = ctx
         self._protocols = tuple(name for name in LLMS if not name.startswith("fake_"))
+        self._discovered_agents: tuple[Any, ...] | None = None
+
+    def _agents(self, *, refresh: bool = False) -> tuple[Any, ...]:
+        with self._lock:
+            if self._discovered_agents is None or refresh:
+                self._discovered_agents = discover_agents()
+            return self._discovered_agents
 
     def snapshot(self) -> AppContext:
         with self._lock:
@@ -101,8 +109,8 @@ class ModelRuntime:
             self._ctx = replace(self._ctx, llm=gateway)
             return view
 
-    def agents_view(self) -> AgentSettingsView:
-        discovered = discover_agents()
+    def agents_view(self, *, refresh: bool = False) -> AgentSettingsView:
+        discovered = self._agents(refresh=refresh)
         with self._lock:
             preferences = self._file.config.llm.local_agents
             return AgentSettingsView(
@@ -116,14 +124,25 @@ class ModelRuntime:
                         item.id == preferences.selected,
                         item.version,
                         item.detail,
+                        getattr(item, "models", ()),
+                        getattr(item, "default_model", None),
+                        getattr(item, "default_effort", None),
                     )
                     for item in discovered
                 ),
                 preferences.selected,
+                preferences.model,
+                preferences.reasoning_effort,
             )
 
-    def save_agents(self, selected: str | None, disabled: tuple[str, ...]) -> AgentSettingsView:
-        discovered = {item.id: item for item in discover_agents()}
+    def save_agents(
+        self,
+        selected: str | None,
+        disabled: tuple[str, ...],
+        model: str | None = None,
+        reasoning_effort: str | None = None,
+    ) -> AgentSettingsView:
+        discovered = {item.id: item for item in self._agents()}
         if set(disabled) - discovered.keys() or (
             selected is not None and selected not in discovered
         ):
@@ -134,8 +153,17 @@ class ModelRuntime:
                 raise InvalidRequest("请先启用这个 Agent，再用于论文问答")
             if not item.installed or not item.supported:
                 raise InvalidRequest("这个 Agent 暂时无法连接，请先安装或选择其他 Agent")
+        clean_model = None if not selected or not model or model == "default" else model.strip()
+        clean_effort = (
+            cast(ReasoningEffort, reasoning_effort)
+            if selected and reasoning_effort in {"low", "medium", "high", "xhigh"}
+            else None
+        )
         preferences = LocalAgentPreferences(
-            selected=selected, disabled=tuple(sorted(set(disabled)))
+            selected=selected,
+            disabled=tuple(sorted(set(disabled))),
+            model=clean_model,
+            reasoning_effort=clean_effort,
         )
         with self._lock:
             config = self._file.config
@@ -155,7 +183,7 @@ class ModelRuntime:
         return self.agents_view()
 
     def test_agent(self, agent: str) -> AgentProbe:
-        info = next((item for item in discover_agents() if item.id == agent), None)
+        info = next((item for item in self._agents() if item.id == agent), None)
         if info is None or not info.installed or not info.supported:
             return AgentProbe(False, "agent_unavailable")
         with self._lock:
@@ -285,7 +313,10 @@ def _test_agent(ctx: AppContext, agent: str) -> AgentProbe:
         "required": ["ok"],
         "properties": {"ok": {"type": "boolean", "const": True}},
     }
-    client = LocalAgentLLM(f"local_{agent}", {"agent": agent, "timeout_seconds": 60})
+    client = LocalAgentLLM(
+        f"local_{agent}",
+        {"agent": agent, "timeout_seconds": 60, "reasoning_effort": "low"},
+    )
     try:
         return _probe_response(ctx, client, schema)
     except BudgetExceeded:

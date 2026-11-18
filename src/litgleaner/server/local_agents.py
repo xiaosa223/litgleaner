@@ -1,6 +1,6 @@
 """本机问答助手设置；沿用本机会话鉴权和 CSRF。"""
 
-from typing import cast
+from typing import Literal, cast
 
 from fastapi import FastAPI, Request
 from pydantic import Field
@@ -13,6 +13,10 @@ from litgleaner.server.schemas import _Body
 class AgentBody(_Body):
     selected: str | None = Field(default=None, min_length=1, max_length=48)
     disabled: list[str] = Field(default_factory=list, max_length=32)
+    model: str | None = Field(
+        default=None, min_length=1, max_length=120, pattern=r"^[a-zA-Z0-9._:/-]+$"
+    )
+    reasoning_effort: Literal["low", "medium", "high", "xhigh"] | None = None
 
 
 class ProbeBody(_Body):
@@ -28,12 +32,17 @@ def _settings(request: Request) -> AgentSettings:
 
 def install_agent_routes(app: FastAPI) -> None:
     @app.get("/api/settings/agents")
-    def agents(request: Request) -> AgentSettingsView:
-        return _settings(request).agents_view()
+    def agents(request: Request, refresh: bool = False) -> AgentSettingsView:
+        return _settings(request).agents_view(refresh=refresh)
 
     @app.put("/api/settings/agents")
     def save(request: Request, body: AgentBody) -> AgentSettingsView:
-        return _settings(request).save_agents(body.selected, tuple(body.disabled))
+        return _settings(request).save_agents(
+            body.selected,
+            tuple(body.disabled),
+            body.model,
+            body.reasoning_effort,
+        )
 
     @app.post("/api/settings/agents/test")
     def test(request: Request, body: ProbeBody) -> AgentProbe:

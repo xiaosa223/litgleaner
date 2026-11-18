@@ -22,11 +22,11 @@ export function LocalAgents({ onChanged }: { onChanged: () => void }) {
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (refresh = false) => {
     setLoading(true);
     setMessage(null);
     try {
-      const result = await api.agents();
+      const result = await api.agents(refresh);
       if (alive.current) { setView(result); setFailed(false); }
     } catch {
       if (alive.current) { setFailed(true); setMessage("暂时无法读取本机 Agent，请稍后刷新。原有问答设置已保留。"); }
@@ -34,7 +34,7 @@ export function LocalAgents({ onChanged }: { onChanged: () => void }) {
       if (alive.current) setLoading(false);
     }
   }, []);
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { void reload(false); }, [reload]);
 
   const save = async (body: AgentSettingsBody, text: string) => {
     const result = await api.saveAgents(body);
@@ -87,7 +87,7 @@ export function LocalAgents({ onChanged }: { onChanged: () => void }) {
             <b>用熟悉的 Agent 读论文</b>
             <span className="d">自动发现运行领读器的这台电脑上的 Agent。问答时会提供当前论文、相关论文与记忆库中的笔记，沿用 Agent 的登录和模型额度。</span>
           </div>
-          <button className="ghost" onClick={() => void reload()} disabled={loading || !!busy}>{loading ? <Wait inButton timer={false}>发现中</Wait> : "刷新列表"}</button>
+          <button className="ghost" onClick={() => void reload(true)} disabled={loading || !!busy}>{loading ? <Wait inButton timer={false}>发现中</Wait> : "刷新列表"}</button>
         </div>
         {view && <>
           <div className="local-agent-api">

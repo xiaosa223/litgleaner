@@ -1,8 +1,8 @@
-import { Check, List, MessageSquarePlus, MessagesSquare, PenLine, X } from "lucide-react";
+import { Check, FileText, Image as ImageIcon, List, MessageSquarePlus, MessagesSquare, PenLine, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useModelSetup } from "../ModelSetup";
-import { qaStatus, type QaCitation, type QaScope, type QaSelection, type QaView } from "../qa";
+import { qaStatus, type QaAttachment, type QaCitation, type QaScope, type QaSelection, type QaView } from "../qa";
 import { useToast } from "../ui";
 import { Wait } from "../Wait";
 import { Answer } from "./Answer";
@@ -19,15 +19,27 @@ const SUGGESTIONS: Record<QaScope["scope"], string[]> = {
   library: ["我读过的论文里，哪些用了对比学习？", "比较我文库里几种方法的优缺点", "我的笔记里提到过哪些没解决的问题？"],
 };
 
-function Turn({ view, live, answerer, paperId, onJump, saved, onSave }: {
+function Turn({ view, live, answerer, paperId, onJump, saved, onSave, onRetry, sending }: {
   view: QaView; live: LiveState; answerer: string | null; paperId: string | null;
   onJump: ((citation: QaCitation) => void) | null; saved: boolean; onSave: (() => void) | null;
+  onRetry: () => void; sending: boolean;
 }) {
   const { question, answer, state } = view;
+  const attachments = question.attachments ?? [];
   return (
     <section className="chat-turn" aria-label="一问一答">
       <div className="chat-user">
         {question.selection && <div className="chat-user-quote">“{question.selection}”{question.page !== null && ` · 第 ${question.page + 1} 页`}</div>}
+        {attachments.length > 0 && (
+          <div className="chat-user-attachments">
+            {attachments.map((item, idx) => (
+              <span className="chat-user-attachment" key={`${item.name}-${idx}`}>
+                {item.kind === "image" ? <ImageIcon size={12} aria-hidden /> : <FileText size={12} aria-hidden />}
+                <span>{item.name}</span>
+              </span>
+            ))}
+          </div>
+        )}
         {question.text}
       </div>
       {answer ? (
@@ -39,7 +51,14 @@ function Turn({ view, live, answerer, paperId, onJump, saved, onSave }: {
           </div>
         </div>
       ) : state === "failed" || state === "configuration_required" || state === "budget_exceeded" ? (
-        <div className="chat-system" role="status">{live.ended === "error" && live.error ? live.error : qaStatus(view)}</div>
+        <div className="chat-system" role="status">
+          <span>{live.ended === "error" && live.error ? live.error : qaStatus(view)}</span>
+          {state === "failed" && (
+            <button type="button" className="chat-retry-btn" disabled={sending} onClick={onRetry}>
+              <RotateCcw size={12} aria-hidden />重新提问
+            </button>
+          )}
+        </div>
       ) : (
         <LiveAnswer live={live} answerer={answerer} fallback={qaStatus(view)} />
       )}
@@ -56,6 +75,7 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
   const { views, live, loading, sending, modelMissing, error, reload, send } = useThread(threads.current, threads.ensure);
   const answerer = useAnswerer();
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<QaAttachment[]>([]);
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [renaming, setRenaming] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
@@ -79,9 +99,20 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
     if (!draft.trim() || sending) return;
     const sentQuote = quote;
     const sent = draft;
-    if (await send(sent, sentQuote)) {
+    const sentAttachments = attachments;
+    if (await send(sent, sentQuote, sentAttachments)) {
       setDraft((current) => (current === sent ? "" : current));
+      setAttachments([]);
       if (onClearQuote && sentQuote) onClearQuote();
+      threads.reload();
+    }
+  };
+  const retry = async (view: QaView) => {
+    if (sending) return;
+    const { text, selection, page, attachments: prevAttachments } = view.question;
+    const sel = selection ? { text: selection, page } : null;
+    const reusable = (prevAttachments ?? []).filter((a): a is QaAttachment => a.kind === "text" && typeof a.content === "string" && a.content.length > 0);
+    if (await send(text, sel, reusable)) {
       threads.reload();
     }
   };
@@ -153,13 +184,15 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
           {views.map((view) => (
             <Turn key={view.question.id} view={view} live={live.get(view.question.id) ?? idleLive} answerer={answerer.name} paperId={paperId}
               onJump={onJump} saved={saved.has(view.question.id) || savedQuestions.includes(view.question.id)}
-              onSave={scope.scope === "paper" ? () => void save(view.question.id) : null} />
+              onSave={scope.scope === "paper" ? () => void save(view.question.id) : null}
+              onRetry={() => void retry(view)} sending={sending} />
           ))}
           {error && <div className="chat-system" role="alert">{error}</div>}
           <div ref={end} />
         </div>
       </div>
       <Composer draft={draft} onDraft={setDraft} onSend={() => void ask()} sending={sending} quote={quote} onClearQuote={onClearQuote}
+        attachments={attachments} onAttachments={setAttachments}
         placeholder={quote ? "针对这段提问" : scope.scope === "paper" ? "针对整篇提问" : "问你读过的论文"} inputRef={input}
         note="提问会使用模型额度；草稿未经核验，以核验后的回答为准。" />
     </div>

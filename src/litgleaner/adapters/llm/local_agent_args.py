@@ -1,13 +1,66 @@
+import base64
 import json
 import os
 import re
 import shutil
 import tomllib
+from contextlib import suppress
 from pathlib import Path
 
 from litgleaner.adapters.llm.base import relax_schema
 from litgleaner.domain.errors import PermanentError
-from litgleaner.ports.llm import LLMRequest, TextRequest
+from litgleaner.ports.llm import LLMImage, LLMRequest, TextRequest
+
+_CODEX_MODELS = (
+    "gpt-5.4",
+    "gpt-5.3-codex",
+    "gpt-5.2-codex",
+    "gpt-5.1-codex-max",
+    "gpt-5.1-codex-mini",
+    "o3",
+    "o4-mini",
+)
+_CLAUDE_MODELS = (
+    "claude-sonnet-4-6",
+    "claude-opus-4-6",
+    "claude-haiku-4-5",
+    "sonnet",
+    "opus",
+    "haiku",
+)
+_EFFORTS = frozenset({"low", "medium", "high", "xhigh"})
+_IMAGE_EXT = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+}
+
+
+def agent_defaults(agent: str) -> tuple[tuple[str, ...], str | None, str | None]:
+    if agent == "codex":
+        path = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "config.toml"
+        config: dict[str, object] = {}
+        with suppress(OSError, ValueError):
+            if path.is_file():
+                config = tomllib.loads(path.read_text(encoding="utf-8"))
+        raw_model = config.get("model")
+        default_model = (
+            raw_model.strip()
+            if isinstance(raw_model, str) and 0 < len(raw_model.strip()) <= 120
+            else None
+        )
+        raw_effort = config.get("model_reasoning_effort")
+        default_effort = (
+            raw_effort if isinstance(raw_effort, str) and raw_effort in _EFFORTS else None
+        )
+        models = tuple(
+            dict.fromkeys(([default_model] if default_model else []) + list(_CODEX_MODELS))
+        )
+        return models, default_model, default_effort
+    if agent == "claude":
+        return _CLAUDE_MODELS, None, None
+    return (), None, None
 
 
 def _launch_prefix(executable: str, agent: str) -> list[str]:
@@ -80,6 +133,19 @@ def _codex_config_overrides() -> list[str]:
     return [value for override in overrides for value in ("-c", override)]
 
 
+def _write_images(directory: Path, images: tuple[LLMImage, ...]) -> list[Path]:
+    paths: list[Path] = []
+    for index, image in enumerate(images):
+        ext = _IMAGE_EXT.get(image.media_type, ".png")
+        target = directory / f"attachment-{index}{ext}"
+        try:
+            target.write_bytes(base64.b64decode(image.data_base64, validate=True))
+        except (ValueError, OSError):
+            raise PermanentError("附件图片格式无效，请重新选择图片后重试") from None
+        paths.append(target)
+    return paths
+
+
 def build_args(
     executable: str,
     agent: str,
@@ -87,12 +153,15 @@ def build_args(
     request: LLMRequest | TextRequest,
     *,
     streaming: bool = False,
+    reasoning_effort: str | None = None,
 ) -> list[str]:
     prefix = _launch_prefix(executable, agent)
     args = (
-        _codex_args(prefix, directory, request)
+        _codex_args(prefix, directory, request, reasoning_effort=reasoning_effort)
         if agent == "codex"
-        else _claude_args(prefix, request, streaming=streaming)
+        else _claude_args(
+            prefix, directory, request, streaming=streaming, reasoning_effort=reasoning_effort
+        )
     )
     if request.model and request.model != "default":
         args.extend(["--model", request.model])
@@ -101,7 +170,13 @@ def build_args(
     return args
 
 
-def _codex_args(prefix: list[str], directory: Path, request: LLMRequest | TextRequest) -> list[str]:
+def _codex_args(
+    prefix: list[str],
+    directory: Path,
+    request: LLMRequest | TextRequest,
+    *,
+    reasoning_effort: str | None = None,
+) -> list[str]:
     system_path = directory / "instructions.txt"
     system_path.write_text(request.system, encoding="utf-8")
     args = [
@@ -119,7 +194,11 @@ def _codex_args(prefix: list[str], directory: Path, request: LLMRequest | TextRe
         "-c",
         f"model_instructions_file={json.dumps(str(system_path))}",
     ]
+    if reasoning_effort in _EFFORTS:
+        args.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
     if isinstance(request, LLMRequest):
+        for image_path in _write_images(directory, request.images):
+            args.extend(["-i", str(image_path)])
         schema_path = directory / "schema.json"
         schema_path.write_text(json.dumps(relax_schema(request.schema)), encoding="utf-8")
         args.extend(["--output-schema", str(schema_path)])
@@ -128,9 +207,11 @@ def _codex_args(prefix: list[str], directory: Path, request: LLMRequest | TextRe
 
 def _claude_args(
     prefix: list[str],
+    directory: Path,
     request: LLMRequest | TextRequest,
     *,
     streaming: bool,
+    reasoning_effort: str | None = None,
 ) -> list[str]:
     args = [
         *prefix,
@@ -151,8 +232,11 @@ def _claude_args(
         "--system-prompt",
         request.system,
     ]
+    if reasoning_effort in _EFFORTS:
+        args.extend(["--effort", "max" if reasoning_effort == "xhigh" else reasoning_effort])
     if streaming:
         args.extend(["--verbose", "--include-partial-messages"])
     if isinstance(request, LLMRequest):
+        _write_images(directory, request.images)
         args.extend(["--json-schema", json.dumps(relax_schema(request.schema))])
     return args

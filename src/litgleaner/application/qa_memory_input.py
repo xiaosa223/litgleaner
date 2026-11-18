@@ -14,8 +14,9 @@ from litgleaner.domain.errors import InvalidRequest, NotFound
 from litgleaner.domain.evidence import clean_untrusted, wrap_untrusted
 from litgleaner.domain.hashing import stable_hash
 from litgleaner.domain.language import language_name
-from litgleaner.domain.qa import Question
+from litgleaner.domain.qa import QAAttachment, Question
 from litgleaner.domain.qa_memory import CONTRACT, QASource
+from litgleaner.ports.llm import LLMImage
 
 _HISTORY_TOKEN_BUDGET = 600
 _HISTORY_LIMIT = 4
@@ -41,6 +42,13 @@ def producer_version(ctx: AppContext) -> str | None:
 
 def research_profile(basis: StaleInputs) -> str:
     return "\n\n".join(topic.profile_text() for topic in basis.active_topics().values())[:500]
+
+
+def attachment_dict(item: QAAttachment) -> dict[str, str]:
+    result = {"name": item.name, "media_type": item.media_type, "kind": item.kind}
+    if item.content:
+        result["content"] = item.content
+    return result
 
 
 @dataclass
@@ -79,6 +87,8 @@ class _Builder:
                 id_: dict(data.get("fields", {})) for id_, data in backgrounds.items()
             },
         }
+        if self.question.attachments:
+            data["attachments"] = [attachment_dict(item) for item in self.question.attachments]
         if self.history:
             data["conversation_history"] = {"purpose": _HISTORY_PURPOSE, "turns": self.history}
         return data
@@ -226,17 +236,13 @@ def _history(builder: _Builder, turns: list[dict[str, Any]]) -> None:
             break
 
 
-def prepare(ctx: AppContext, question: Question) -> dict[str, Any]:
+def prepare(
+    ctx: AppContext, question: Question, images: tuple[LLMImage, ...] = ()
+) -> dict[str, Any]:
     basis = StaleInputs(ctx, ctx.store.stale_snapshot())
     if question.paper_id is not None and question.paper_id not in basis.papers:
         raise NotFound(f"论文不存在：{question.paper_id}")
-    document = None
-    if question.paper_id is not None:
-        try:
-            document = basis.document(question.paper_id)
-        except ValueError as error:
-            raise InvalidRequest("这篇论文还没有可读取的解析正文，无法问答") from error
-        validate_selection(document, question.selection, question.page)
+    document = _question_document(basis, question)
     route = ctx.llm.require_route("ask")
     system = route.prompt.render({"output_language": language_name(question.reading_language)})
     turns = _history_turns(ctx, question)
@@ -256,7 +262,7 @@ def prepare(ctx: AppContext, question: Question) -> dict[str, Any]:
     _history(builder, turns)
     data = builder.data(builder.sources, builder.relations, builder.backgrounds)
     text = clean_untrusted(json.dumps(data, ensure_ascii=False, sort_keys=True))
-    return {
+    manifest: dict[str, Any] = {
         "contract": CONTRACT,
         "inputs": text,
         "system": system,
@@ -276,3 +282,17 @@ def prepare(ctx: AppContext, question: Question) -> dict[str, Any]:
         "papers": data["papers"],
         "warnings": list(found.warnings),
     }
+    if images:
+        manifest["images"] = [asdict(image) for image in images]
+    return manifest
+
+
+def _question_document(basis: StaleInputs, question: Question) -> Any:
+    if question.paper_id is None:
+        return None
+    try:
+        document = basis.document(question.paper_id)
+    except ValueError as error:
+        raise InvalidRequest("这篇论文还没有可读取的解析正文，无法问答") from error
+    validate_selection(document, question.selection, question.page)
+    return document

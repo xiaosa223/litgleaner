@@ -193,3 +193,75 @@ def test_api_model_updates_preserve_agent_selection(agent_ui):
     status = next(row for row in response.json()["tasks"] if row["task"] == "ask")
     assert status["provider"] == "local_codex" and status["ready"]
     assert not ui.peer.requests
+
+
+def test_agent_model_effort_and_qa_attachments_roundtrip(agent_ui):
+    ui = agent_ui
+    a = _paper(ui.harness, "main")
+    saved = ui.client.put(
+        PATH,
+        json={
+            "selected": "codex",
+            "disabled": [],
+            "model": "gpt-5.4",
+            "reasoning_effort": "high",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["selected"] == "codex"
+    assert body["model"] == "gpt-5.4"
+    assert body["reasoning_effort"] == "high"
+    config = load_config(ui.harness.root / "config")
+    assert config.llm.local_agents.model == "gpt-5.4"
+    assert config.llm.local_agents.reasoning_effort == "high"
+    assert ui.runtime.snapshot().llm.require_route("ask").model == "gpt-5.4"
+
+    ui.peer.response = {
+        "statements": [
+            {
+                "text": "The attached snippet and figure match the paper.",
+                "citations": [{"paper_id": a, "page": 1, "quote": MAIN}],
+            }
+        ]
+    }
+    png_b64 = (
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+        "AAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    )
+    thread_id = paper_thread(ui.runtime.snapshot(), a).id
+    response = ui.client.post(
+        f"/api/qa/threads/{thread_id}/messages",
+        json={
+            "text": "Compare attachment with paper",
+            "request_id": "attach-question",
+            "attachments": [
+                {
+                    "name": "preprocess.py",
+                    "media_type": "text/x-python",
+                    "kind": "text",
+                    "content": "def extract_features(x): return x",
+                },
+                {
+                    "name": "fig1.png",
+                    "media_type": "image/png",
+                    "kind": "image",
+                    "content": png_b64,
+                },
+            ],
+        },
+    )
+    assert response.status_code == 202, response.text
+    view = response.json()
+    assert len(view["question"]["attachments"]) == 2
+    assert view["question"]["attachments"][0]["name"] == "preprocess.py"
+    assert view["question"]["attachments"][1]["kind"] == "image"
+    question_id = view["question"]["id"]
+    ctx = ui.runtime.snapshot()
+    job = ctx.store.jobs.get(qa.question_job_key(question_id))
+    qa.AskStage().process(ctx, job.payload)
+    assert len(ui.peer.requests) == 1
+    req = ui.peer.requests[0]
+    assert req.model == "gpt-5.4"
+    assert "preprocess.py" in req.user and "def extract_features" in req.user
+    assert len(req.images) == 1 and req.images[0].media_type == "image/png"

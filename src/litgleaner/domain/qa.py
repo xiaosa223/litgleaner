@@ -19,6 +19,14 @@ class QAThread:
 
 
 @dataclass(frozen=True)
+class QAAttachment:
+    name: str
+    media_type: str
+    kind: Literal["text", "image"] = "text"
+    content: str = ""
+
+
+@dataclass(frozen=True)
 class Question:
     id: str
     paper_id: str | None
@@ -29,6 +37,7 @@ class Question:
     reading_language: LanguageCode
     created_at: str
     thread_id: str = ""
+    attachments: tuple[QAAttachment, ...] = ()
 
 
 @dataclass(frozen=True)
