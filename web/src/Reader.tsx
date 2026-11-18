@@ -16,6 +16,7 @@ import { ReaderHeader, type View } from "./ReaderHeader";
 import { SelectionBar, NoteDialog, type NoteTarget } from "./SelectionBar";
 import { readSelection, type TextSelection } from "./selection";
 import { SelectionPopup } from "./SelectionPopup";
+import { verifiedHighlights } from "./topicExport";
 import { useTranslations } from "./translations";
 import { useWholeTranslation, WholeTranslationDialog } from "./WholeTranslation";
 import { Toc } from "./Toc";
@@ -85,6 +86,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const { pdf, error: pdfError } = usePdf(paper?.has_pdf ? api.pdfUrl(paperId) : null);
   const [costState, reloadCosts] = useAsync(() => api.costs(paperId), [paperId]);
   const [preferred, setPreferred] = usePref<View>("view", "pdf");
+  const [facets, setFacets] = usePref<boolean>("facets", false);
   const [tab, setTab] = useState<Tab>("guide");
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const [focus, setFocus] = useState<(Focus & { quote: string | null }) | null>(null);
@@ -275,8 +277,10 @@ export function Reader({ paperId }: { paperId: string }) {
   if (paperState.state === "loading") return <div className="view-msg"><Wait>正在加载…</Wait></div>;
   if (paperState.state === "error") return <div className="view-msg">{paperState.message}</div>;
   const data = paperState.data;
+  const facetItems = verifiedHighlights(data.extraction);
   function pure() {
     chooseMode("off");
+    setFacets(false);
     setOpen(new Set());
     toast("已回到纯原文，可以随时重新打开各项增强");
   }
@@ -292,6 +296,7 @@ export function Reader({ paperId }: { paperId: string }) {
         costs={costState.state === "ready" ? costState.data : null}
         mode={shownMode} canTranslate={canTranslate} canParallel={hasLayout} narrow={!wide} onMode={chooseMode}
         toc={{ available: hasToc, open: toc.open, toggle: toc.toggle }} panel={panel}
+        facets={{ available: facetItems.length > 0, on: facets, toggle: () => setFacets(!facets) }}
         onView={setPreferred} onStatus={changeStatus} onPure={pure} onHelp={() => setHelp(true)}
         onTranslateAll={() => { setWholeOpen(true); void whole.refresh(); }}
         progress={whole.running && whole.plan ? `全文翻译中 · 剩 ${whole.plan.pending} 段` : null}
@@ -313,10 +318,10 @@ export function Reader({ paperId }: { paperId: string }) {
           {parsing && <div className="degraded parse-note" role="status">{parsing.text}</div>}
           {view === "pdf" && pdfError && <div className="view-msg">{pdfError}</div>}
           {view === "pdf" && canPdf && !pdf && <div className="view-msg"><Wait>正在打开 PDF…</Wait></div>}
-          {view === "pdf" && pdf && <PdfView pdf={pdf} blocks={blocks} annotations={data.annotations} focus={focus} onAction={onBlockAction}
-            translation={translation} onPage={onPdfPage} onSelect={onSelected} canAsk={canAsk} onZoom={setZoom} />}
-          {view === "flow" && doc && <FlowView paper={data} document={doc} pdf={pdf} annotations={data.annotations} focus={focus} scroller={scroller}
-            onAction={onBlockAction} onToPdf={(b) => { setPreferred("pdf"); window.setTimeout(() => jumpTo(b, b.page), 60); }}
+          {view === "pdf" && pdf && <PdfView pdf={pdf} blocks={blocks} annotations={data.annotations} facets={facets ? facetItems : []}
+            focus={focus} onAction={onBlockAction} translation={translation} onPage={onPdfPage} onSelect={onSelected} canAsk={canAsk} onZoom={setZoom} />}
+          {view === "flow" && doc && <FlowView paper={data} document={doc} pdf={pdf} annotations={data.annotations} facets={facets ? facetItems : []}
+            focus={focus} scroller={scroller} onAction={onBlockAction} onToPdf={(b) => { setPreferred("pdf"); window.setTimeout(() => jumpTo(b, b.page), 60); }}
             translation={translation} canAsk={canAsk} />}
         </main>
         <Panel open={panel.open} tab={tab} onTab={setTab} paper={data} canAsk={canAsk} askQuote={askQuote} onAskQuote={setAskQuote}

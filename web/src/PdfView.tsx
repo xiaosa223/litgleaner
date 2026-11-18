@@ -16,6 +16,7 @@ import type { PdfState } from "./pdf";
 import { COLUMN_GAP, DOC_ID, PdfPage, hitBlock, type BlockAction, type Focus, type PagePairing } from "./PdfPage";
 import { nextBlock } from "./blockNav";
 import { pdfSelection, type TextSelection } from "./selection";
+import type { FacetHighlight } from "./topicExport";
 import type { Annotation, Block } from "./types";
 import { Wait } from "./Wait";
 
@@ -34,7 +35,7 @@ export interface PdfZoom {
 }
 
 interface ViewProps {
-  pdf: PdfState; blocks: Block[]; annotations: Annotation[]; focus: Focus | null;
+  pdf: PdfState; blocks: Block[]; annotations: Annotation[]; facets?: FacetHighlight[]; focus: Focus | null;
   onAction: (action: BlockAction, block: Block) => void; translation: FlowTranslation;
   onPage: (page: number) => void; onSelect: (selection: TextSelection | null) => void; canAsk: boolean;
   onZoom?: (zoom: PdfZoom | null) => void;
@@ -76,7 +77,7 @@ function useBlockSelection(blocks: Block[], go: (block: Block) => void, enabled:
   return [selected, setSelected] as const;
 }
 
-function Pages({ blocks, annotations, focus, onAction, translation, onPage, onSelect, page, gutter, hovered, onHover, canAsk, onZoom }: PagesProps) {
+function Pages({ blocks, annotations, facets, focus, onAction, translation, onPage, onSelect, page, gutter, hovered, onHover, canAsk, onZoom }: PagesProps) {
   // useScroll 每次渲染都返回新的 scope 对象，不能放进 effect 依赖（否则每次重渲染都会重新跳页，
   // 拖选会被打断）。和 Agentero 一样用 ref 持有，effect 只依赖“是否就绪”。
   const { provides: scroll } = useScroll(DOC_ID);
@@ -168,7 +169,7 @@ function Pages({ blocks, annotations, focus, onAction, translation, onPage, onSe
       <GlobalPointerProvider documentId={DOC_ID} style={{ position: "relative", left: -gutter / 2 }}>
         <Scroller documentId={DOC_ID} renderPage={(layout) => (
           <PdfPage index={layout.pageIndex} width={layout.width} height={layout.height} blocks={blocks} annotations={annotations}
-            hovered={hovered} focused={focused} onAction={onAction} tr={translation} pairing={pairing} canAsk={canAsk} />
+            facets={facets} hovered={hovered} focused={focused} onAction={onAction} tr={translation} pairing={pairing} canAsk={canAsk} />
         )} />
       </GlobalPointerProvider>
     </Viewport>

@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { PdfState } from "./pdf";
 import type { BlockAction, Focus } from "./PdfView";
 import { headingLevel, isReferencesHeading, rich, safeTable, tex } from "./text";
+import { facetMarkClass, type FacetHighlight } from "./topicExport";
 import type { Translations } from "./translations";
 import { EnText, ZhText, type Pairing } from "./TranslationView";
 import type { Annotation, Block, DocumentView, PaperView } from "./types";
@@ -126,11 +127,11 @@ function BlockView(props: {
 }
 
 export function FlowView(props: {
-  paper: PaperView; document: DocumentView; pdf: PdfState | null; annotations: Annotation[];
+  paper: PaperView; document: DocumentView; pdf: PdfState | null; annotations: Annotation[]; facets?: FacetHighlight[];
   focus: (Focus & { quote: string | null }) | null; scroller: HTMLElement | null;
   onAction: (action: BlockAction, block: Block) => void; onToPdf: (block: Block) => void; translation: FlowTranslation; canAsk: boolean;
 }) {
-  const { paper, document: doc, pdf, annotations, focus, scroller, onAction, onToPdf, translation, canAsk } = props;
+  const { paper, document: doc, pdf, annotations, facets = [], focus, scroller, onAction, onToPdf, translation, canAsk } = props;
   const [flash, setFlash] = useState<{ block: number; quote: string | null } | null>(null);
 
   useEffect(() => {
@@ -162,7 +163,10 @@ export function FlowView(props: {
         </div>
       )}
       {blocks.map((b) => {
-        const marks = highlights.filter((a) => a.page === b.page).map((a) => ({ quote: a.quote!, cls: "hl hl-user" }));
+        const marks = [
+          ...facets.filter((f) => f.page === b.page).map((f) => ({ quote: f.quote, cls: facetMarkClass(f.kind) })),
+          ...highlights.filter((a) => a.page === b.page).map((a) => ({ quote: a.quote!, cls: "hl hl-user" })),
+        ];
         if (flash?.block === b.index && flash.quote) marks.unshift({ quote: flash.quote, cls: "flash" });
         return <BlockView key={b.index} block={b} pdf={pdf} marks={marks} focused={flash?.block === b.index}
           onAction={onAction} onToPdf={onToPdf} tr={translation} canAsk={canAsk} />;

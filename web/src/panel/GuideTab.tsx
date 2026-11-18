@@ -1,6 +1,6 @@
 import { api } from "../api";
 import { paths } from "../router";
-import { relationPhrase, type ReadingMemory } from "../topicExport";
+import { relationPhrase, type ReadingMemory, type ReadingRelation } from "../topicExport";
 import type { AssessmentEntry, PaperView } from "../types";
 import { AuthorQuote, ModelText, SpaLink, UserText } from "../ui";
 import { useAsync } from "../useAsync";
@@ -14,6 +14,10 @@ const READING_BADGE: Record<string, string> = {
   read: "已读",
   abandoned: "放弃",
 };
+
+function encodeDoiPath(doi: string): string {
+  return doi.split("/").map(encodeURIComponent).join("/");
+}
 
 function ScoreLine({ entry }: { entry: AssessmentEntry }) {
   const notes = [
@@ -30,6 +34,31 @@ function ScoreLine({ entry }: { entry: AssessmentEntry }) {
   );
 }
 
+function RelationCard({ paperId, item, onJump }: { paperId: string; item: ReadingRelation; onJump: JumpQuote }) {
+  const ownEvidence = item.relation.paper_a === paperId ? item.relation.evidence_a : item.relation.evidence_b;
+  const otherEvidence = item.relation.paper_a === paperId ? item.relation.evidence_b : item.relation.evidence_a;
+  const statusText = READING_BADGE[item.paper.reading_status] ?? "";
+  return (
+    <div className="step done" style={{ marginTop: 8 }}>
+      <div className="row" style={{ marginTop: 0, gap: 6, flexWrap: "wrap" }}>
+        <span className="badge b-state">{relationPhrase(item.relation.kind, item.direction)}</span>
+        {statusText && <span className="tag">{statusText}</span>}
+        <SpaLink className="link" href={paths.paper(item.paper.paper_id)}>{item.paper.title}</SpaLink>
+      </div>
+      <ModelText text={item.relation.explanation} />
+      <AuthorQuote quote={ownEvidence.quote} page={ownEvidence.page} label="本文原话 · 已核验"
+        onJump={() => onJump({ page: ownEvidence.page, quote: ownEvidence.quote })} />
+      <AuthorQuote quote={otherEvidence.quote} page={otherEvidence.page} label="对方论文原话" />
+      {item.note && (
+        <>
+          <div className="lbl"><span className="badge b-user">你</span>你在那篇写过</div>
+          <UserText text={item.note.text + (item.note.truncated ? "…" : "")} />
+        </>
+      )}
+    </div>
+  );
+}
+
 function ReadingMemoryBox({ paperId, onJump }: { paperId: string; onJump: JumpQuote }) {
   const [state] = useAsync((signal?: AbortSignal) => api.readingMemory(paperId, signal), [paperId]);
   if (state.state !== "ready") return null;
@@ -41,30 +70,7 @@ function ReadingMemoryBox({ paperId, onJump }: { paperId: string; onJump: JumpQu
   return (
     <div className="sec">
       <h4>和你读过的论文</h4>
-      {memory.relations.map((item) => {
-        const ownEvidence = item.relation.paper_a === paperId ? item.relation.evidence_a : item.relation.evidence_b;
-        const otherEvidence = item.relation.paper_a === paperId ? item.relation.evidence_b : item.relation.evidence_a;
-        const statusText = READING_BADGE[item.paper.reading_status] ?? "";
-        return (
-          <div key={item.relation.id} className="step done" style={{ marginTop: 8 }}>
-            <div className="row" style={{ marginTop: 0, gap: 6, flexWrap: "wrap" }}>
-              <span className="badge b-state">{relationPhrase(item.relation.kind, item.direction)}</span>
-              {statusText && <span className="tag">{statusText}</span>}
-              <SpaLink className="link" href={paths.paper(item.paper.paper_id)}>{item.paper.title}</SpaLink>
-            </div>
-            <ModelText text={item.relation.explanation} />
-            <AuthorQuote quote={ownEvidence.quote} page={ownEvidence.page} label="本文原话 · 已核验"
-              onJump={() => onJump({ page: ownEvidence.page, quote: ownEvidence.quote })} />
-            <AuthorQuote quote={otherEvidence.quote} page={otherEvidence.page} label="对方论文原话" />
-            {item.note && (
-              <>
-                <div className="lbl"><span className="badge b-user">你</span>你在那篇写过</div>
-                <UserText text={item.note.text + (item.note.truncated ? "…" : "")} />
-              </>
-            )}
-          </div>
-        );
-      })}
+      {memory.relations.map((item) => <RelationCard key={item.relation.id} paperId={paperId} item={item} onJump={onJump} />)}
       {cites.length > 0 && (
         <div style={{ marginTop: 8 }}>
           <div className="tag">本文引用了你文库里的 {cites.length} 篇：</div>
@@ -112,7 +118,7 @@ export function GuideTab({ paper, guide, onJump, onJumpSection, onOpenCard, onCh
         </div>
         <div className="meta-links">
           {paper.doi && (
-            <a className="link" href={`https://doi.org/${encodeURI(paper.doi)}`} target="_blank" rel="noopener noreferrer">doi:{paper.doi}</a>
+            <a className="link" href={`https://doi.org/${encodeDoiPath(paper.doi)}`} target="_blank" rel="noopener noreferrer">doi:{paper.doi}</a>
           )}
           <MetadataPrompt paper={paper} onSaved={onChange} />
         </div>

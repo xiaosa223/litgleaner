@@ -282,11 +282,11 @@ export const api = {
   /** 按连接信息列出可用模型：只读列表接口，不计费、不保存（ADR 0013）。 */
   listModels: (body: CatalogBody) => send<CatalogResult>("POST", "/api/settings/models/list", body),
   sources: () => get<{
-    sources: { name: string; adapter: string; enabled: boolean; active: boolean; missing_credentials: string[]; reason: string | null }[];
+    sources: { name: string; adapter: string; enabled: boolean; active: boolean; missing_credentials: string[]; can_enable: boolean; reason: string | null }[];
     contact_email_set: boolean;
   }>("/api/settings/sources"),
   saveSources: (enabled: Record<string, boolean>) => send<{
-    sources: { name: string; adapter: string; enabled: boolean; active: boolean; missing_credentials: string[]; reason: string | null }[];
+    sources: { name: string; adapter: string; enabled: boolean; active: boolean; missing_credentials: string[]; can_enable: boolean; reason: string | null }[];
     contact_email_set: boolean;
   }>("PUT", "/api/settings/sources", { enabled }),
   embeddings: () => get<{

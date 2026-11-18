@@ -79,6 +79,49 @@ export interface CodeDataItem {
   verified?: boolean;
 }
 
+export type FacetKind = "goal" | "innovation" | "method" | "result";
+
+export interface FacetHighlight {
+  kind: FacetKind;
+  quote: string;
+  page: number;
+  bbox?: [number, number, number, number] | null;
+  verified?: boolean;
+}
+
+export interface SeminarQuestion {
+  question: string;
+  answer: ExtractionEvidence | null;
+}
+
+export const FACET_LABELS: Record<FacetKind, string> = {
+  goal: "研究目标",
+  innovation: "核心创新",
+  method: "关键方法",
+  result: "实验结果",
+};
+
+export function facetMarkClass(kind: FacetKind): string {
+  return kind === "innovation" ? "hl hl-novelty" : `hl hl-${kind}`;
+}
+
+export function verifiedHighlights(extraction: Record<string, unknown> | null): FacetHighlight[] {
+  const raw = extraction?.highlights;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is FacetHighlight => {
+    if (typeof item !== "object" || item === null) return false;
+    const candidate = item as Partial<FacetHighlight>;
+    return (
+      candidate.verified === true
+      && typeof candidate.quote === "string"
+      && candidate.quote.length > 0
+      && typeof candidate.page === "number"
+      && candidate.page >= 0
+      && (candidate.kind === "goal" || candidate.kind === "innovation" || candidate.kind === "method" || candidate.kind === "result")
+    );
+  });
+}
+
 export interface ComparisonRow {
   paper_id: string;
   title: string;

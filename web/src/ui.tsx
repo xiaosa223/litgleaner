@@ -1,6 +1,6 @@
 // 通用小部件：作者原话、模型内容、提示、弹窗。
 import { ArrowUpRight, CircleQuestionMark, PenLine, Quote, Sparkles, X } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { navigate } from "./router";
 
 export function AuthorQuote({ quote, page, onJump, label = "作者原话" }: {
@@ -60,13 +60,15 @@ export function Modal({ children, onClose, width, title, top = false, bare = fal
   top?: boolean;
   bare?: boolean;
 }) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     const id = Symbol("modal");
     modalStack.push(id);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && modalStack[modalStack.length - 1] === id) {
         event.stopImmediatePropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -75,7 +77,7 @@ export function Modal({ children, onClose, width, title, top = false, bare = fal
       if (idx >= 0) modalStack.splice(idx, 1);
       window.removeEventListener("keydown", onKey);
     };
-  }, [onClose]);
+  }, []);
   return (
     <div className={`modal${top ? " top" : ""}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`box${bare ? " palette" : ""}`} style={width ? { maxWidth: width } : undefined} role="dialog" aria-modal="true" aria-label={title}>

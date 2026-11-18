@@ -6,6 +6,7 @@ import { SelectionLayer } from "@embedpdf/plugin-selection/react";
 import { TilingLayer } from "@embedpdf/plugin-tiling/react";
 import { X } from "lucide-react";
 import type { FlowTranslation } from "./FlowView";
+import type { FacetHighlight } from "./topicExport";
 import { TranslatedLayer, type BlockAction } from "./TranslatedLayer";
 import { ZhText } from "./TranslationView";
 import type { Annotation, BBox, Block } from "./types";
@@ -54,13 +55,14 @@ function ParallelPage({ index, width, height, blocks, tr, pairing, onAction }: {
 export type { Pairing as PagePairing };
 
 export function PdfPage(props: {
-  index: number; width: number; height: number; blocks: Block[]; annotations: Annotation[];
+  index: number; width: number; height: number; blocks: Block[]; annotations: Annotation[]; facets?: FacetHighlight[];
   hovered: number | null; focused: number | null; onAction: (action: BlockAction, block: Block) => void;
   tr: FlowTranslation; pairing: Pairing; canAsk: boolean;
 }) {
-  const { index, width, height, blocks, annotations, hovered, focused, onAction, tr, pairing, canAsk } = props;
+  const { index, width, height, blocks, annotations, facets = [], hovered, focused, onAction, tr, pairing, canAsk } = props;
   const enhanced = tr.overlay || tr.parallel;
   const rects = annotations.filter((a) => a.page === index).flatMap((a) => a.rects.map((r, k) => ({ r, key: `${a.id}-${k}` })));
+  const pageFacets = facets.filter((f) => f.page === index);
   return (
     <div className="page" data-p={index} style={{ width, height }}>
       {/* 指针事件交给 PDF 引擎：按字形选字 */}
@@ -75,7 +77,11 @@ export function PdfPage(props: {
       {blocks.filter((b) => b.page === index && b.bbox && b.kind !== "reference").map((b) => {
         const [x0, y0, x1, y1] = b.bbox!;
         const pop = tr.open.has(b.index) && !enhanced;
-        const cls = ["ov", hovered === b.index || pairing.selected === b.index ? "hov" : "", focused === b.index ? "focus" : "", pop ? "has-pop" : ""].join(" ");
+        const facet = pageFacets.find((f) =>
+          (f.bbox && f.bbox.every((v, i) => v === b.bbox![i])) || b.text.replace(/\s+/g, " ").includes(f.quote.replace(/\s+/g, " ")),
+        );
+        const facetCls = facet ? `f-${facet.kind === "innovation" ? "novelty" : facet.kind}` : "";
+        const cls = ["ov", facetCls, hovered === b.index || pairing.selected === b.index ? "hov" : "", focused === b.index ? "focus" : "", pop ? "has-pop" : ""].join(" ");
         return (
           <div key={b.index} id={`o-${b.index}`} className={cls} style={{ left: pct(x0), top: pct(y0), width: pct(x1 - x0), height: pct(y1 - y0) }}>
             {isBody(b) && (

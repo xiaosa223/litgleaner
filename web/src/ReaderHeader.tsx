@@ -13,11 +13,58 @@ export interface Costs { month_usd: number; paper_usd: number | null }
 
 const STATUS_OPTIONS: [ReadingStatus, string][] = [["queued", "待读"], ["reading", "在读"], ["read", "已读"], ["abandoned", "放弃"]];
 
-function DisplayMenu({ view, canPdf, canFlow, costs, note, status, zoom, onStatus, onView, onPure, onTranslateAll }: {
+function DisplayMenuContent(props: {
   view: View; canPdf: boolean; canFlow: boolean; costs: Costs | null; note: string | null;
-  status: ReadingStatus | null; zoom: PdfZoom | null; onStatus: (status: ReadingStatus) => void;
-  onView: (view: View) => void; onPure: () => void; onTranslateAll: (() => void) | null;
+  status: ReadingStatus | null; zoom: PdfZoom | null; facets: { available: boolean; on: boolean; toggle: () => void };
+  onStatus: (status: ReadingStatus) => void; onView: (view: View) => void;
+  onPure: () => void; onTranslateAll: (() => void) | null; onClose: () => void;
 }) {
+  const { view, canPdf, canFlow, costs, note, status, zoom, facets, onStatus, onView, onPure, onTranslateAll, onClose } = props;
+  const viewRef = useIndicator<HTMLDivElement>();
+  return (
+    <div className="menu" role="group" aria-label="显示设置">
+      <div className="menu-row">
+        <span>视图</span>
+        <div className="seg" ref={viewRef}>
+          <button aria-pressed={view === "pdf"} disabled={!canPdf} title="保留 PDF 版式（1）" onClick={() => onView("pdf")}>原版</button>
+          <button aria-pressed={view === "flow"} disabled={!canFlow} title="重排文字，适合小屏（2）" onClick={() => onView("flow")}>段落</button>
+        </div>
+      </div>
+      <div className="menu-row">
+        <span>阅读状态</span>
+        <select className="pick" aria-label="阅读状态" value={status ?? "reading"} onChange={(e) => onStatus(e.target.value as ReadingStatus)}>
+          {STATUS_OPTIONS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </div>
+      {facets.available && (
+        <div className="menu-row">
+          <span>分面高亮</span>
+          <button className="ghost sm" aria-pressed={facets.on} onClick={facets.toggle}>{facets.on ? "已开启" : "开启"}</button>
+        </div>
+      )}
+      {view === "pdf" && zoom && (
+        <div className="menu-row">
+          <span>缩放</span>
+          <div className="seg" role="group" aria-label="PDF 缩放">
+            <button title="缩小（-）" onClick={zoom.zoomOut}>−</button>
+            <button title="适合页宽（0）" onClick={zoom.fitWidth}>{zoom.percent}%</button>
+            <button title="放大（+）" onClick={zoom.zoomIn}>+</button>
+          </div>
+        </div>
+      )}
+      {note && <div className="menu-note">{note}</div>}
+      {onTranslateAll && <button className="menu-item" onClick={() => { onTranslateAll(); onClose(); }}>翻译全文…</button>}
+      <button className="menu-item" onClick={() => { onPure(); onClose(); }}>回到纯原文<kbd>Esc</kbd></button>
+      {costs && (
+        <div className="menu-foot" title="模型花费（美元）">
+          模型花费：{costs.paper_usd !== null && `本篇 $${costs.paper_usd.toFixed(3)} · `}本月 ${costs.month_usd.toFixed(2)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DisplayMenu(props: Omit<Parameters<typeof DisplayMenuContent>[0], "onClose">) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -31,51 +78,12 @@ function DisplayMenu({ view, canPdf, canFlow, costs, note, status, zoom, onStatu
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);
-  const viewRef = useIndicator<HTMLDivElement>();
   return (
     <div className="menu-root" ref={root}>
       <button className="ghost iconbtn" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)} title="显示设置">
         <SlidersHorizontal size={15} aria-hidden /><span className="btn-lbl">显示</span>
       </button>
-      {open && (
-        <div className="menu" role="group" aria-label="显示设置">
-          <div className="menu-row">
-            <span>视图</span>
-            <div className="seg" ref={viewRef}>
-              <button aria-pressed={view === "pdf"} disabled={!canPdf} title="保留 PDF 版式（1）" onClick={() => onView("pdf")}>原版</button>
-              <button aria-pressed={view === "flow"} disabled={!canFlow} title="重排文字，适合小屏（2）" onClick={() => onView("flow")}>段落</button>
-            </div>
-          </div>
-          <div className="menu-row">
-            <span>阅读状态</span>
-            <select className="pick" aria-label="阅读状态" value={status ?? "reading"} onChange={(e) => onStatus(e.target.value as ReadingStatus)}>
-              {STATUS_OPTIONS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select>
-          </div>
-          {view === "pdf" && zoom && (
-            <div className="menu-row">
-              <span>缩放</span>
-              <div className="seg" role="group" aria-label="PDF 缩放">
-                <button title="缩小（-）" onClick={zoom.zoomOut}>−</button>
-                <button title="适合页宽（0）" onClick={zoom.fitWidth}>{zoom.percent}%</button>
-                <button title="放大（+）" onClick={zoom.zoomIn}>+</button>
-              </div>
-            </div>
-          )}
-          {note && <div className="menu-note">{note}</div>}
-          {onTranslateAll && (
-            <button className="menu-item" onClick={() => { onTranslateAll(); setOpen(false); }}>翻译全文…</button>
-          )}
-          <button className="menu-item" onClick={() => { onPure(); setOpen(false); }}>
-            回到纯原文<kbd>Esc</kbd>
-          </button>
-          {costs && (
-            <div className="menu-foot" title="模型花费（美元）">
-              模型花费：{costs.paper_usd !== null && `本篇 $${costs.paper_usd.toFixed(3)} · `}本月 ${costs.month_usd.toFixed(2)}
-            </div>
-          )}
-        </div>
-      )}
+      {open && <DisplayMenuContent {...props} onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -84,10 +92,11 @@ export function ReaderHeader(props: {
   paper: PaperView; view: View; canPdf: boolean; canFlow: boolean; costs: Costs | null;
   mode: TranslateMode; canTranslate: boolean; canParallel: boolean; narrow: boolean; onMode: (mode: TranslateMode) => void;
   toc: { available: boolean; open: boolean; toggle: () => void }; panel: { open: boolean; toggle: () => void };
+  facets: { available: boolean; on: boolean; toggle: () => void };
   onView: (view: View) => void; onStatus: (status: ReadingStatus) => void; onPure: () => void; onHelp: () => void;
   onTranslateAll: () => void; progress: string | null; zoom: PdfZoom | null;
 }) {
-  const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, onView, onStatus, onPure, onHelp, onTranslateAll, progress, zoom } = props;
+  const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, facets, onView, onStatus, onPure, onHelp, onTranslateAll, progress, zoom } = props;
   const layout = view === "pdf" && canParallel;
   const modeRef = useIndicator<HTMLDivElement>();
   const small = [paper.venue, paper.published_at?.slice(0, 4), paper.has_pdf ? null : "只有摘要"].filter(Boolean).join(" · ");
@@ -113,7 +122,8 @@ export function ReaderHeader(props: {
         </div>
       )}
       {progress && <span className="tag" title="后台整篇翻译"><Wait timer={false}>{progress}</Wait></span>}
-      <DisplayMenu view={view} canPdf={canPdf} canFlow={canFlow} costs={costs} status={paper.reading?.status ?? null} zoom={zoom} onStatus={onStatus} onView={onView} onPure={onPure}
+      <DisplayMenu view={view} canPdf={canPdf} canFlow={canFlow} costs={costs} status={paper.reading?.status ?? null} zoom={zoom} facets={facets}
+        onStatus={onStatus} onView={onView} onPure={onPure}
         note={layout && narrow ? "窗口宽度不足 1100 像素，并排暂不可用，译文用覆盖显示" : null}
         onTranslateAll={canTranslate ? onTranslateAll : null} />
       <button className="ghost iconbtn" aria-pressed={panel.open} onClick={panel.toggle} title="侧栏（]）" aria-label="侧栏"><PanelRight size={16} aria-hidden /></button>

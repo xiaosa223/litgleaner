@@ -63,7 +63,7 @@ function SourcesSettings() {
         {state.state === "loading" && <div className="setting"><span><Wait>正在读取数据源…</Wait></span></div>}
         {state.state === "ready" && state.data.sources.map((item) => {
           const [title, desc] = SOURCE_LABELS[item.name] ?? [item.name, item.adapter];
-          const blocked = !item.enabled && item.missing_credentials.length > 0;
+          const blocked = !item.enabled && !item.can_enable;
           return (
             <div className="setting" key={item.name}>
               <div>
