@@ -1,6 +1,6 @@
 // 阅读路线（零模型费用，docs/READING-ROUTE.md）和课题地图（先预览费用再生成，docs/TOPIC-MAP.md）。
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiError, missingModel, topicApi } from "../api";
+import { ApiError, api, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
 import { navigate, paths } from "../router";
 import { Modal, useToast } from "../ui";
@@ -27,15 +27,28 @@ function Quotes({ links }: { links: RoutePaper["goal_links"] }) {
   );
 }
 
-function RouteItem({ paper, no }: { paper: RoutePaper; no: number }) {
+const ROUTE_STATUS: Record<string, string> = { queued: "待读", reading: "在读", read: "已读", abandoned: "放弃" };
+
+function RouteItem({ paper, no, onReload }: { paper: RoutePaper; no: number; onReload: () => void }) {
+  const toast = useToast();
   const year = paper.published_at?.slice(0, 4);
+  const statusLabel = paper.reading_status ? ROUTE_STATUS[paper.reading_status] : null;
+  const queueLater = async () => {
+    try {
+      await api.setReading(paper.paper_id, "queued");
+      toast("已加入待读");
+      onReload();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "操作失败");
+    }
+  };
   return (
     <div className="route-item">
       <span className="no">{no}</span>
       <div>
         <a className="t" href={paths.paper(paper.paper_id)} onClick={(e) => { e.preventDefault(); navigate(paths.paper(paper.paper_id)); }}>{paper.title}</a>
         <div className="pcard-by">
-          {[year, paper.reading_value !== null ? `阅读价值 ${paper.reading_value}/100${paper.provisional ? "（只读了摘要，暂定）" : ""}` : null].filter(Boolean).join(" · ")}
+          {[year, paper.reading_value !== null ? `阅读价值 ${paper.reading_value}/100${paper.provisional ? "（只读了摘要，暂定）" : ""}` : null, statusLabel].filter(Boolean).join(" · ")}
         </div>
         {paper.goal_links.length > 0 && (
           <div className="route-why">
@@ -49,13 +62,16 @@ function RouteItem({ paper, no }: { paper: RoutePaper; no: number }) {
         )}
         <Quotes links={paper.goal_links} />
       </div>
-      {paper.topic_citations > 0 && <span className="cited">课题内被引 {paper.topic_citations} 次</span>}
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+        {paper.topic_citations > 0 && <span className="cited">课题内被引 {paper.topic_citations} 次</span>}
+        {!paper.reading_status && <button className="ghost sm" onClick={() => void queueLater()}>稍后读</button>}
+      </div>
     </div>
   );
 }
 
 export function RouteTab({ topicId }: { topicId: string }) {
-  const [state] = useAsync(() => topicApi.route(topicId), [topicId]);
+  const [state, reload] = useAsync(() => topicApi.route(topicId), [topicId]);
   if (state.state === "loading") return <div className="view-msg"><Wait>正在排阅读路线…</Wait></div>;
   if (state.state === "error") return <div className="view-msg">{state.message}</div>;
   const route = state.data;
@@ -67,13 +83,13 @@ export function RouteTab({ topicId }: { topicId: string }) {
       {groups.map((group) => (
         <section key={group.kind}>
           <div className="route-head"><b>{group.label}</b><span className="route-count">{group.papers.length} 篇</span><span>{group.note}</span></div>
-          {group.papers.map((paper, i) => <RouteItem key={paper.paper_id} paper={paper} no={i + 1} />)}
+          {group.papers.map((paper, i) => <RouteItem key={paper.paper_id} paper={paper} no={i + 1} onReload={reload} />)}
         </section>
       ))}
       {route.ungrouped.length > 0 && (
         <details className="route-rest">
           <summary>其余 {route.ungrouped.length} 篇（不在上面几组里，或超出每组 20 篇的上限）</summary>
-          {route.ungrouped.map((paper, i) => <RouteItem key={paper.paper_id} paper={paper} no={i + 1} />)}
+          {route.ungrouped.map((paper, i) => <RouteItem key={paper.paper_id} paper={paper} no={i + 1} onReload={reload} />)}
         </details>
       )}
     </>

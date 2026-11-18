@@ -13,7 +13,7 @@ _DEFAULT_QUERY = CatalogQuery()
 
 @dataclass(frozen=True)
 class LibraryItem(InboxItem):
-    topic_ids: tuple[str, ...]
+    topic_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

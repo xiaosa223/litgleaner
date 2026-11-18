@@ -138,4 +138,17 @@ def test_paper_being_read_stays_on_home_page(harness: Harness):
     inbox = reader.inbox(harness.ctx)
     assert inbox.queued == ()
     (item,) = inbox.reading
-    assert (item.title, item.reading_status) == ("Weak Paper", "reading")
+    assert (item.title, item.reading_status, item.reading_page) == ("Weak Paper", "reading", 2)
+
+
+def test_inbox_recommends_scored_papers_without_external_channels(harness: Harness):
+    harness.edit_yaml("channels.yaml", lambda data: data.update(channels={}, routes=[]))
+    harness.rebuild()
+    harness.write_papers([paper("Top Paper", 5), paper("Weak Paper", 1)])
+    assert harness.run().ok
+    assert harness.ctx.store.outputs.recent_pushes(10) == ()
+
+    items = reader.inbox(harness.ctx).recommended
+    assert [item.title for item in items] == ["Top Paper"]
+    assert items[0].topic_id == "alpha-topic"
+    assert items[0].tier_label == "必读"

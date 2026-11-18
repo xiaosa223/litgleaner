@@ -29,26 +29,51 @@ function Score({ item }: { item: InboxItem }) {
 export function PaperCard({ item, onChange, showTopic = true }: { item: InboxItem; onChange: () => void; showTopic?: boolean }) {
   const toast = useToast();
   const status = statusOf(item);
-  const later = async () => {
+  const setStatus = async (next: ReadingStatus, message: string) => {
     try {
-      await api.setReading(item.paper_id, "queued");
-      toast("已加入待读");
+      await api.setReading(item.paper_id, next);
+      toast(message);
       onChange();
     } catch (error) {
       toast(error instanceof Error ? error.message : "操作失败");
     }
   };
+  const links = item.goal_links ?? [];
+  const verifiedQuotes = links.filter((link) => link.verified && link.quote);
+  const progress = status === "reading" && typeof item.reading_page === "number" && item.reading_page > 0
+    ? `读到第 ${item.reading_page + 1} 页` : null;
   return (
     <article className="pcard">
       <div className="pcard-top">
         <h3 className="pcard-title"><button className="title-link" onClick={() => open(item)}>{item.title}</button></h3>
         <Score item={item} />
       </div>
-      <div className="pcard-by">{byline(item)}</div>
+      <div className="pcard-by">{[byline(item), progress].filter(Boolean).join(" · ")}</div>
       {item.summary && <div style={{ marginTop: 8 }}><ModelText text={item.summary} /></div>}
+      {links.length > 0 && (
+        <div className="route-why">
+          <span className="badge b-model">目标对照</span>
+          <ul>
+            {links.map((link) => (
+              <li key={`${link.goal_id}-${link.reuse}`} title={link.reuse}><span className="goal">{link.goal_id}</span> <span className="why-text">{link.reuse}</span></li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {verifiedQuotes.length > 0 && (
+        <details className="route-quotes">
+          <summary><span className="badge b-author">作者原话</span> {verifiedQuotes.length} 段依据</summary>
+          {verifiedQuotes.map((link) => (
+            <blockquote className="author" key={`${link.goal_id}-${link.page}-${link.quote}`}>
+              <span className="goal">{link.goal_id}</span> “{link.quote}”{link.page !== null && <span className="tag"> · 第 {link.page + 1} 页</span>}
+            </blockquote>
+          ))}
+        </details>
+      )}
       <div className="pcard-actions">
         <button className="primary sm" onClick={() => open(item)}>{status === "reading" ? "继续读" : "去读"}</button>
-        {status === "new" && <button className="ghost" onClick={() => void later()}>稍后读</button>}
+        {status === "new" && <button className="ghost" onClick={() => void setStatus("queued", "已加入待读")}>稍后读</button>}
+        {(status === "new" || status === "queued") && <button className="ghost" onClick={() => void setStatus("abandoned", "已标为不感兴趣")}>不感兴趣</button>}
         {status !== "new" && status !== "reading" && <span className="state">{STATUS_LABEL[status]}</span>}
         {showTopic && item.topic_name && <span className="topic-chip" style={{ marginLeft: "auto" }}>{item.topic_name}</span>}
       </div>

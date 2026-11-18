@@ -6,7 +6,7 @@ from datetime import UTC
 from typing import Any
 
 from litgleaner.application import corrections
-from litgleaner.application.cards import card_from_dict, tier_label
+from litgleaner.application.cards import build_card, card_from_dict, tier_label
 from litgleaner.application.context import AppContext
 from litgleaner.application.documents import load_document, pdf_key
 from litgleaner.application.memory_admission import register
@@ -16,6 +16,7 @@ from litgleaner.application.topics import active_topics
 from litgleaner.application.translation import translatable_indices
 from litgleaner.domain.document import body_start
 from litgleaner.domain.errors import NotFound
+from litgleaner.domain.goal_links import GoalLink
 from litgleaner.domain.paper import Paper
 from litgleaner.domain.reading import (
     Annotation,
@@ -25,6 +26,7 @@ from litgleaner.domain.reading import (
     ReadingStatus,
 )
 from litgleaner.domain.topic import TopicGoal
+from litgleaner.ports.store import RankQuery, ScoredAssessment
 
 _RECENT_LIMIT = 200
 
@@ -45,6 +47,9 @@ class InboxItem:
     topic_name: str | None
     pushed_at: str | None
     reading_status: ReadingStatus | None
+    reading_page: int | None = None
+    goal_links: tuple[GoalLink, ...] = ()
+    quotes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -108,14 +113,37 @@ def _paper(ctx: AppContext, paper_id: str) -> Paper:
     return paper
 
 
+def _reading_page(state: ReadingState | None) -> int | None:
+    page = state.position.get("page") if state and isinstance(state.position, Mapping) else None
+    return page if isinstance(page, int) and not isinstance(page, bool) and page >= 0 else None
+
+
+def _topic_goal_links(ctx: AppContext, paper_id: str, topic_id: str) -> tuple[GoalLink, ...]:
+    topic = ctx.topics.get(topic_id)
+    if topic is None:
+        return ()
+    scored = [
+        row
+        for row in ctx.store.judgments.scored_for_paper(paper_id)
+        if row.assessment.topic_id == topic_id and row.assessment.topic_hash == topic.topic_hash
+    ]
+    return scored[-1].assessment.goal_links if scored else ()
+
+
 def _inbox_item(
-    ctx: AppContext, topic_id: str, pushed_at: str, data: Mapping[str, Any]
+    ctx: AppContext,
+    topic_id: str,
+    pushed_at: str | None,
+    data: Mapping[str, Any],
+    *,
+    goal_links: tuple[GoalLink, ...] | None = None,
 ) -> InboxItem:
     card = card_from_dict(data)
     state = ctx.store.reader.get_state(card.paper_id)
     topic = ctx.topics.get(topic_id)
     fixed = ctx.store.corrections.latest((card.paper_id,)).get(card.paper_id, {})
     authors = corrections.display_authors(fixed.get("authors"))
+    links = _topic_goal_links(ctx, card.paper_id, topic_id) if goal_links is None else goal_links
     return InboxItem(
         paper_id=card.paper_id,
         title=fixed.get("title") or card.title,
@@ -131,15 +159,23 @@ def _inbox_item(
         topic_name=topic.name if topic else topic_id,
         pushed_at=pushed_at,
         reading_status=state.status if state else None,
+        reading_page=_reading_page(state),
+        goal_links=links,
+        quotes=card.quotes,
     )
 
 
-def _unpushed_item(ctx: AppContext, paper_id: str, status: ReadingStatus | None) -> InboxItem:
-    """没推送过、但在待读或在读里的论文：只有元数据和提取结果。"""
+def _unpushed_item(
+    ctx: AppContext,
+    paper_id: str,
+    status: ReadingStatus | None,
+    state: ReadingState | None = None,
+) -> InboxItem:
     paper = corrections.display(ctx, _paper(ctx, paper_id))
     aliases = {alias.scheme: alias.value for alias in ctx.store.papers.aliases_of(paper_id)}
     extraction = ctx.store.papers.get_extraction(paper_id)
     summary = extraction.data.get("summary") if extraction else None
+    current_state = state if state is not None else ctx.store.reader.get_state(paper_id)
     return InboxItem(
         paper_id=paper.id,
         title=paper.title,
@@ -155,6 +191,7 @@ def _unpushed_item(ctx: AppContext, paper_id: str, status: ReadingStatus | None)
         topic_name=None,
         pushed_at=None,
         reading_status=status,
+        reading_page=_reading_page(current_state),
     )
 
 
@@ -164,9 +201,8 @@ def library_item(
     card_data: Mapping[str, Any] | None,
     pushed_at: str | None,
 ) -> InboxItem:
-    """文库显示当前元数据，并保留最近推荐的判断；不受首页推荐窗口限制。"""
     state = ctx.store.reader.get_state(paper_id)
-    item = _unpushed_item(ctx, paper_id, state.status if state else None)
+    item = _unpushed_item(ctx, paper_id, state.status if state else None, state)
     if card_data is None:
         return item
     card = card_from_dict(card_data)
@@ -177,15 +213,56 @@ def library_item(
         provisional=card.provisional,
         summary=item.summary or card.summary,
         pushed_at=pushed_at,
+        quotes=card.quotes,
     )
 
 
+def _local_recommendations(ctx: AppContext, seen: set[str]) -> list[InboxItem]:
+    ranked: list[tuple[int, str, ScoredAssessment]] = []
+    for topic in active_topics(ctx).values():
+        rubric = ctx.rubrics.get(topic.rubric)
+        if rubric is None:
+            continue
+        tiers = (*[t.key for t in rubric.tiers if t.min_score > 0], rubric.provisional.tier)
+        found = ctx.store.judgments.rank_candidates(
+            RankQuery(
+                topic.id,
+                topic.topic_hash,
+                rubric.semantic_hash,
+                rubric.policy_hash,
+                tiers,
+                "",
+                _RECENT_LIMIT,
+            )
+        )
+        ranked.extend((item.score, topic.id, item) for item in found)
+    ranked.sort(key=lambda entry: (-entry[0], entry[2].assessment.paper_id, entry[1]))
+    items: list[InboxItem] = []
+    for _, topic_id, scored in ranked:
+        paper_id = scored.assessment.paper_id
+        if paper_id in seen or len(seen) >= _RECENT_LIMIT:
+            continue
+        seen.add(paper_id)
+        rubric = ctx.rubrics[ctx.topics[topic_id].rubric]
+        items.append(
+            _inbox_item(
+                ctx,
+                topic_id,
+                None,
+                build_card(ctx, scored, rubric),
+                goal_links=scored.assessment.goal_links,
+            )
+        )
+    return items
+
+
 def inbox(ctx: AppContext) -> Inbox:
-    """首页：最近推荐和待读队列。推荐内容取推送时的卡片，和渠道里看到的一致。"""
     latest: dict[str, InboxItem] = {}
     for push in ctx.store.outputs.recent_pushes(_RECENT_LIMIT):
         if push.paper_id not in latest:
             latest[push.paper_id] = _inbox_item(ctx, push.topic_id, push.created_at, push.card)
+    for item in _local_recommendations(ctx, set(latest)):
+        latest[item.paper_id] = item
 
     def listed(status: ReadingStatus) -> tuple[InboxItem, ...]:
         return tuple(

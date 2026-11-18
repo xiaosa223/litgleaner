@@ -1,5 +1,5 @@
 // 侧栏：按阅读顺序排的标签页：导读、问答、笔记、读后（第 12.2 节）。
-import type { Annotation, PaperView } from "../types";
+import type { Annotation, PaperView, ReadingStatus } from "../types";
 import { CardTab } from "./CardTab";
 import { GuideTab } from "./GuideTab";
 import { NotesTab } from "./NotesTab";
@@ -17,9 +17,9 @@ export function Panel(props: {
   askQuote: QaSelection | null; onAskQuote: (quote: QaSelection | null) => void;
   onJumpCitation: (citation: QaCitation) => void;
   onAnswered: () => void;
-  onChange: () => void; onJumpNote: (note: Annotation) => void; onMarkRead: () => void;
+  onChange: () => void; onJumpNote: (note: Annotation) => void; onStatus: (status: ReadingStatus) => void;
 }) {
-  const { open, tab, onTab, paper, canAsk, askQuote, onAskQuote, onChange, onJumpNote, onMarkRead, onJumpCitation, onAnswered } = props;
+  const { open, tab, onTab, paper, canAsk, askQuote, onAskQuote, onChange, onJumpNote, onStatus, onJumpCitation, onAnswered } = props;
   const tabs: [Tab, string][] = [
     ["guide", "导读"],
     ...(canAsk ? [["qa", "问答"] as [Tab, string]] : []),
@@ -46,7 +46,7 @@ export function Panel(props: {
           <div className="tabbody">
             {current === "guide" && <GuideTab paper={paper} guide={guide} onJump={jump} onChange={onChange} />}
             {current === "notes" && <NotesTab paperId={paper.paper_id} annotations={paper.annotations} onChange={onChange} onJump={onJumpNote} />}
-            {current === "card" && <CardTab paper={paper} onMarkRead={onMarkRead} guide={guide} onJump={jump} onOpenGuide={() => onTab("guide")} />}
+            {current === "card" && <CardTab paper={paper} onStatus={onStatus} guide={guide} onJump={jump} onOpenGuide={() => onTab("guide")} />}
           </div>
         )}
     </aside>

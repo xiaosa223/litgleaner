@@ -3,16 +3,19 @@ import { ArrowLeft, Keyboard, PanelLeft, PanelRight, SlidersHorizontal } from "l
 import { useEffect, useRef, useState } from "react";
 import type { TranslateMode } from "./prefs";
 import { goBack, paths } from "./router";
-import type { PaperView } from "./types";
+import type { PaperView, ReadingStatus } from "./types";
 import { useIndicator } from "./useMotion";
 import { Wait } from "./Wait";
 
 export type View = "pdf" | "flow";
 export interface Costs { month_usd: number; paper_usd: number | null }
 
-function DisplayMenu({ view, canPdf, canFlow, costs, note, onView, onPure, onTranslateAll }: {
-  view: View; canPdf: boolean; canFlow: boolean; costs: Costs | null; note: string | null; onView: (view: View) => void; onPure: () => void;
-  onTranslateAll: (() => void) | null;
+const STATUS_OPTIONS: [ReadingStatus, string][] = [["queued", "待读"], ["reading", "在读"], ["read", "已读"], ["abandoned", "放弃"]];
+
+function DisplayMenu({ view, canPdf, canFlow, costs, note, status, onStatus, onView, onPure, onTranslateAll }: {
+  view: View; canPdf: boolean; canFlow: boolean; costs: Costs | null; note: string | null;
+  status: ReadingStatus | null; onStatus: (status: ReadingStatus) => void;
+  onView: (view: View) => void; onPure: () => void; onTranslateAll: (() => void) | null;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -42,6 +45,12 @@ function DisplayMenu({ view, canPdf, canFlow, costs, note, onView, onPure, onTra
               <button aria-pressed={view === "flow"} disabled={!canFlow} title="重排文字，适合小屏（2）" onClick={() => onView("flow")}>段落</button>
             </div>
           </div>
+          <div className="menu-row">
+            <span>阅读状态</span>
+            <select className="pick" aria-label="阅读状态" value={status ?? "reading"} onChange={(e) => onStatus(e.target.value as ReadingStatus)}>
+              {STATUS_OPTIONS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </div>
           {note && <div className="menu-note">{note}</div>}
           {onTranslateAll && (
             <button className="menu-item" onClick={() => { onTranslateAll(); setOpen(false); }}>翻译全文…</button>
@@ -64,10 +73,10 @@ export function ReaderHeader(props: {
   paper: PaperView; view: View; canPdf: boolean; canFlow: boolean; costs: Costs | null;
   mode: TranslateMode; canTranslate: boolean; canParallel: boolean; narrow: boolean; onMode: (mode: TranslateMode) => void;
   toc: { available: boolean; open: boolean; toggle: () => void }; panel: { open: boolean; toggle: () => void };
-  onView: (view: View) => void; onPure: () => void; onHelp: () => void;
-  onTranslateAll: () => void; progress: string | null; // 后台整篇翻译的进度
+  onView: (view: View) => void; onStatus: (status: ReadingStatus) => void; onPure: () => void; onHelp: () => void;
+  onTranslateAll: () => void; progress: string | null;
 }) {
-  const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, onView, onPure, onHelp, onTranslateAll, progress } = props;
+  const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, onView, onStatus, onPure, onHelp, onTranslateAll, progress } = props;
   const layout = view === "pdf" && canParallel;
   const modeRef = useIndicator<HTMLDivElement>();
   const small = [paper.venue, paper.published_at?.slice(0, 4), paper.has_pdf ? null : "只有摘要"].filter(Boolean).join(" · ");
@@ -93,7 +102,7 @@ export function ReaderHeader(props: {
         </div>
       )}
       {progress && <span className="tag" title="后台整篇翻译"><Wait timer={false}>{progress}</Wait></span>}
-      <DisplayMenu view={view} canPdf={canPdf} canFlow={canFlow} costs={costs} onView={onView} onPure={onPure}
+      <DisplayMenu view={view} canPdf={canPdf} canFlow={canFlow} costs={costs} status={paper.reading?.status ?? null} onStatus={onStatus} onView={onView} onPure={onPure}
         note={layout && narrow ? "窗口宽度不足 1100 像素，并排暂不可用，译文用覆盖显示" : null}
         onTranslateAll={canTranslate ? onTranslateAll : null} />
       <button className="ghost iconbtn" aria-pressed={panel.open} onClick={panel.toggle} title="侧栏（]）" aria-label="侧栏"><PanelRight size={16} aria-hidden /></button>

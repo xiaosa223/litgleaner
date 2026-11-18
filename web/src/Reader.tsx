@@ -18,7 +18,7 @@ import { SelectionPopup } from "./SelectionPopup";
 import { useTranslations } from "./translations";
 import { useWholeTranslation, WholeTranslationDialog } from "./WholeTranslation";
 import { Toc } from "./Toc";
-import type { Annotation, Block } from "./types";
+import type { Annotation, Block, ReadingStatus } from "./types";
 import { Modal, useToast } from "./ui";
 import { useColumn } from "./useColumn";
 import { useAsync } from "./useAsync";
@@ -256,7 +256,11 @@ export function Reader({ paperId }: { paperId: string }) {
     setOpen(new Set());
     toast("已回到纯原文，可以随时重新打开各项增强");
   }
-  const markRead = () => void api.setReading(paperId, "read").then(() => { toast("已标记为已读"); reload(); }, (e: Error) => toast(e.message));
+  const STATUS_TEXT: Record<ReadingStatus, string> = { queued: "待读", reading: "在读", read: "已读", abandoned: "放弃" };
+  const changeStatus = (next: ReadingStatus) => void api.setReading(paperId, next, data.reading?.position ?? undefined).then(
+    () => { toast(`已标为${STATUS_TEXT[next]}`); reload(); },
+    (e: Error) => toast(e.message),
+  );
 
   return (
     <div className="app">
@@ -264,7 +268,7 @@ export function Reader({ paperId }: { paperId: string }) {
         costs={costState.state === "ready" ? costState.data : null}
         mode={shownMode} canTranslate={canTranslate} canParallel={hasLayout} narrow={!wide} onMode={chooseMode}
         toc={{ available: hasToc, open: toc.open, toggle: toc.toggle }} panel={panel}
-        onView={setPreferred} onPure={pure} onHelp={() => setHelp(true)}
+        onView={setPreferred} onStatus={changeStatus} onPure={pure} onHelp={() => setHelp(true)}
         onTranslateAll={() => { setWholeOpen(true); void whole.refresh(); }}
         progress={whole.running && whole.plan ? `全文翻译中 · 剩 ${whole.plan.pending} 段` : null} />
       <div className={`layout${hasToc && toc.open ? " has-toc" : ""}${panel.open ? " has-panel" : ""}`}>
@@ -286,7 +290,7 @@ export function Reader({ paperId }: { paperId: string }) {
             translation={translation} canAsk={canAsk} />}
         </main>
         <Panel open={panel.open} tab={tab} onTab={setTab} paper={data} canAsk={canAsk} askQuote={askQuote} onAskQuote={setAskQuote}
-          onChange={reload} onMarkRead={markRead} onAnswered={reloadCosts}
+          onChange={reload} onStatus={changeStatus} onAnswered={reloadCosts}
           onJumpCitation={(citation) => citation.paper_id === paperId ? jumpTo(null, citation.page, citation.quote) : navigate(paperPageLink(citation.paper_id, citation.page))}
           onJumpNote={(note) => note.page !== null && jumpTo(locate(blocks, note), note.page, note.quote)} />
       </div>

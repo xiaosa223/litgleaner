@@ -39,6 +39,7 @@ export interface GoalLink { goal_id: string; reuse: string; quote: string | null
 export interface RoutePaper {
   paper_id: string; title: string; published_at: string | null; publication_types: string[];
   topic_citations: number; reading_value: number | null; provisional: boolean | null; goal_links: GoalLink[];
+  reading_status?: "queued" | "reading" | "read" | "abandoned" | null;
 }
 
 export interface ReadingRoute { topic_id: string; groups: { kind: RouteKind; papers: RoutePaper[] }[]; ungrouped: RoutePaper[]; total: number }

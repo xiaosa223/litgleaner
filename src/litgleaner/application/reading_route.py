@@ -7,6 +7,7 @@ from litgleaner.application.stages.assess import assessment_input_hash
 from litgleaner.domain.errors import NotFound
 from litgleaner.domain.goal_links import GoalLink
 from litgleaner.domain.paper import Paper
+from litgleaner.domain.reading import ReadingStatus
 from litgleaner.domain.reading_route import RouteCandidate, RouteKind, order_route
 from litgleaner.domain.topic import Topic
 from litgleaner.ports.store import FullTextState, ScoredAssessment
@@ -22,6 +23,7 @@ class RoutePaper:
     reading_value: int | None
     provisional: bool | None
     goal_links: tuple[GoalLink, ...]
+    reading_status: ReadingStatus | None = None
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,14 @@ def _score(
     return latest if latest.assessment.input_hash == expected else None
 
 
+def _reading_statuses(ctx: AppContext) -> dict[str, ReadingStatus]:
+    statuses: dict[str, ReadingStatus] = {}
+    for status in ("queued", "reading", "read", "abandoned"):
+        for paper_id in ctx.store.reader.papers_with_status(status):
+            statuses[paper_id] = status
+    return statuses
+
+
 def reading_route(ctx: AppContext, topic_id: str, *, limit_per_group: int = 10) -> ReadingRoute:
     topic = ctx.topics.get(topic_id)
     if topic is None:
@@ -67,6 +77,7 @@ def reading_route(ctx: AppContext, topic_id: str, *, limit_per_group: int = 10) 
     snapshot = ctx.store.reading_routes.snapshot(
         topic.id, topic.topic_hash, rubric.semantic_hash, rubric.policy_hash
     )
+    statuses = _reading_statuses(ctx)
     candidates: list[RouteCandidate] = []
     views: dict[str, RoutePaper] = {}
     for paper in snapshot.papers:
@@ -86,6 +97,7 @@ def reading_route(ctx: AppContext, topic_id: str, *, limit_per_group: int = 10) 
             value,
             score.provisional if score else None,
             score.assessment.goal_links if score else (),
+            statuses.get(paper_id),
         )
     today = ctx.clock().astimezone(ctx.settings.timezone).date()
     order = order_route(tuple(candidates), today, limit_per_group=limit_per_group)

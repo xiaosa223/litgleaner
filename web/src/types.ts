@@ -17,6 +17,9 @@ export interface InboxItem {
   topic_name: string | null;
   pushed_at: string | null;
   reading_status: ReadingStatus | null;
+  reading_page?: number | null;
+  goal_links?: { goal_id: string; reuse: string; quote: string | null; page: number | null; verified: boolean }[];
+  quotes?: string[];
 }
 
 export interface TopicGoal {
