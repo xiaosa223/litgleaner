@@ -11,6 +11,7 @@ import pytest
 import typer
 
 import litgleaner.cli_shared as shared
+import litgleaner.infra.run_lock as lock_mod
 
 
 class Handle(BytesIO):
@@ -26,9 +27,9 @@ def windows(monkeypatch, error=None):
         if error is not None:
             raise error
 
-    monkeypatch.setattr(shared, "sys", SimpleNamespace(platform="win32"), raising=False)
+    monkeypatch.setattr(lock_mod, "sys", SimpleNamespace(platform="win32"), raising=False)
     monkeypatch.setattr(
-        shared, "msvcrt", SimpleNamespace(LK_NBLCK=2, locking=locking), raising=False
+        lock_mod, "msvcrt", SimpleNamespace(LK_NBLCK=2, locking=locking), raising=False
     )
     return calls
 
@@ -47,9 +48,12 @@ def test_windows_module_import_does_not_require_fcntl():
             return SimpleNamespace(LK_NBLCK=2, locking=lambda *_: None)
         return original(name, *args, **kwargs)
 
-    namespace = {**shared.__dict__, "__builtins__": {**vars(builtins), "__import__": importing}}
-    source = Path(shared.__file__).read_text(encoding="utf-8")
-    exec(compile(source, shared.__file__, "exec"), namespace)
+    namespace = {
+        **lock_mod.__dict__,
+        "__builtins__": {**vars(builtins), "__import__": importing},
+    }
+    source = Path(lock_mod.__file__).read_text(encoding="utf-8")
+    exec(compile(source, lock_mod.__file__, "exec"), namespace)
     assert "fcntl" not in imports and "msvcrt" in imports
 
 
@@ -58,7 +62,7 @@ def test_windows_locks_first_byte_without_truncating_existing_content(monkeypatc
     calls = windows(monkeypatch)
     with Handle(initial) as handle:
         handle.seek(0, 2)
-        assert shared._try_lock(handle)
+        assert lock_mod._try_lock(handle)
         assert handle.tell() == 0
         assert handle.getvalue() == (initial or b"\0")
     assert calls == [(42, 2, 1)] and handle.closed
@@ -68,7 +72,7 @@ def test_windows_locks_first_byte_without_truncating_existing_content(monkeypatc
 def test_windows_known_contention_returns_false(monkeypatch, code):
     calls = windows(monkeypatch, OSError(code, "another owner"))
     with Handle(b"0") as handle:
-        assert shared._try_lock(handle) is False
+        assert lock_mod._try_lock(handle) is False
     assert calls == [(42, 2, 1)]
 
 
@@ -76,7 +80,7 @@ def test_windows_known_contention_returns_false(monkeypatch, code):
 def test_windows_other_lock_errors_propagate(monkeypatch, code):
     windows(monkeypatch, OSError(code, "broken locking"))
     with Handle(b"0") as handle, pytest.raises(OSError) as raised:
-        shared._try_lock(handle)
+        lock_mod._try_lock(handle)
     assert raised.value.errno == code
 
 
@@ -88,7 +92,7 @@ def test_windows_write_failure_is_not_mistaken_for_contention(monkeypatch):
             raise PermissionError(errno.EACCES, "write denied")
 
     with Unwritable() as handle, pytest.raises(PermissionError, match="write denied"):
-        shared._try_lock(handle)
+        lock_mod._try_lock(handle)
     assert calls == []
 
 
@@ -101,27 +105,37 @@ def test_windows_flush_failure_is_not_mistaken_for_contention(monkeypatch):
 
     handle = Unflushable()
     with pytest.raises(OSError, match="flush failed"):
-        shared._try_lock(handle)
+        lock_mod._try_lock(handle)
     assert calls == []
     handle.close()
 
 
-@pytest.mark.parametrize("owner", [shared.run_lock, shared.try_run_lock])
-def test_windows_public_context_closes_handle_after_body_error(tmp_path, monkeypatch, owner):
+@pytest.mark.parametrize(
+    ("owner", "expected_locks"),
+    [(shared.run_lock, 2), (shared.try_run_lock, 1), (lock_mod.try_interactive_lock, 1)],
+)
+def test_windows_public_context_closes_handle_after_body_error(
+    tmp_path, monkeypatch, owner, expected_locks
+):
     calls = windows(monkeypatch)
     settings = SimpleNamespace(
         app=SimpleNamespace(database="data.db"), path=lambda _: tmp_path / "data.db"
     )
     with pytest.raises(RuntimeError, match="body failed"), owner(settings):
         raise RuntimeError("body failed")
-    assert len(calls) == 1
-    with pytest.raises(OSError) as raised:
-        os.fstat(calls[0][0])
-    assert raised.value.errno == errno.EBADF
-    assert (tmp_path / "data.lock").read_bytes() == b"\0"
+    assert len(calls) == expected_locks
+    for fd, _, _ in calls:
+        with pytest.raises(OSError) as raised:
+            os.fstat(fd)
+        assert raised.value.errno == errno.EBADF
+    if owner is shared.run_lock:
+        assert (tmp_path / "data.lock").read_bytes() == b"\0"
+        assert (tmp_path / "data.interactive.lock").read_bytes() == b"\0"
 
 
-@pytest.mark.parametrize("owner", [shared.run_lock, shared.try_run_lock])
+@pytest.mark.parametrize(
+    "owner", [shared.run_lock, shared.try_run_lock, lock_mod.try_interactive_lock]
+)
 def test_windows_public_context_closes_handle_after_lock_error(tmp_path, monkeypatch, owner):
     calls = windows(monkeypatch, OSError(errno.EIO, "locking broken"))
     settings = SimpleNamespace(

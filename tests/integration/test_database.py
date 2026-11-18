@@ -186,6 +186,15 @@ def test_read_snapshot_allows_concurrent_wal_writer_and_rejects_writes(url: str)
                 pass
         thread.join(5)
         assert len(reader_db.fetch(select(source_cursor))) == 2
+        with reader_db.atomic():
+            with reader_db.read_snapshot(), pytest.raises(RuntimeError):
+                reader_db.write(
+                    insert(source_cursor).values(source="s3", query_hash="q3", updated_at="t3")
+                )
+            reader_db.write(
+                insert(source_cursor).values(source="s4", query_hash="q4", updated_at="t4")
+            )
+        assert len(reader_db.fetch(select(source_cursor))) == 3
     finally:
         reader_db.dispose()
         writer_db.dispose()

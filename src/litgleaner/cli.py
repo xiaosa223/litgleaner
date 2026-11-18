@@ -162,8 +162,8 @@ def serve(
     open_browser: Annotated[bool, typer.Option("--open/--no-open", help="启动后打开浏览器")] = True,
 ) -> None:
     """启动常驻服务：领读器（只监听本机）加定时运行流程。Ctrl-C 停止。"""
-    loaded = _config(config)
-    service = Service(loaded, _context(config), port=port)
+    loaded, ctx = cli_shared.serve_context_or_exit(config)
+    service = Service(loaded, ctx, port=port)
     service.start()
     _echo(f"领读器已启动，用这个链接打开（每次启动都会变）：\n{service.launch_url}")
     if open_browser:

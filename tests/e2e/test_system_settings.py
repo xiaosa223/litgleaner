@@ -5,8 +5,8 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
+from litgleaner import cli_shared
 from litgleaner.adapters.parsers.pdf_text import PdfTextParser
-from litgleaner.bootstrap import build_context
 from litgleaner.infra.config import load_config
 from litgleaner.infra.run_lock import try_run_lock
 from litgleaner.server.app import create_app
@@ -35,12 +35,17 @@ def _client(harness: Harness) -> tuple[TestClient, ModelRuntime]:
     return client, runtime
 
 
-def test_source_settings_toggle_hot_reloads_and_persists(harness: Harness):
+def test_source_settings_toggle_validates_credentials_and_rss_and_persists(harness: Harness):
     harness.edit_yaml(
         "sources.yaml",
         lambda d: d["sources"].update(
             arxiv={"adapter": "arxiv", "enabled": False},
             core={"adapter": "core", "enabled": False, "credentials_env": ["CORE_API_KEY"]},
+            academic_rss={
+                "adapter": "rss",
+                "enabled": False,
+                "options": {"feeds": [{"url": "https://example.org/rss.xml"}]},
+            },
         ),
     )
     harness.rebuild()
@@ -49,7 +54,19 @@ def test_source_settings_toggle_hot_reloads_and_persists(harness: Harness):
     initial = client.get("/api/settings/sources").json()
     by_name = {item["name"]: item for item in initial["sources"]}
     assert by_name["arxiv"]["enabled"] is False
+    assert by_name["arxiv"]["can_enable"] is True
     assert by_name["core"]["missing_credentials"] == ["CORE_API_KEY"]
+    assert by_name["core"]["can_enable"] is False
+    assert by_name["academic_rss"]["can_enable"] is False
+
+    missing_key = client.put("/api/settings/sources", json={"enabled": {"core": True}})
+    assert missing_key.status_code == 422
+    assert "CORE_API_KEY" in missing_key.json()["detail"]
+    assert "core" not in runtime.snapshot().sources
+
+    bad_rss = client.put("/api/settings/sources", json={"enabled": {"academic_rss": True}})
+    assert bad_rss.status_code == 422
+    assert "sources.yaml" not in bad_rss.json()["detail"]
 
     updated = client.put("/api/settings/sources", json={"enabled": {"arxiv": True}})
     assert updated.status_code == 200
@@ -75,15 +92,15 @@ def test_embedding_settings_preview_and_lock_contention(harness: Harness):
         assert "正在运行" in locked.json()["detail"]
 
 
-def test_bootstrap_falls_back_to_pdf_text_and_skips_missing_auto_zotero(
+def test_serve_context_boots_clean_repo_config_without_api_keys_or_manual_upgrade(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     shutil.copytree(ROOT / "config", tmp_path / "config")
     shutil.copytree(ROOT / "prompts", tmp_path / "prompts")
-    (tmp_path / "config" / "llm.yaml").unlink(missing_ok=True)
     empty_home = tmp_path / "empty_home"
     empty_home.mkdir()
-    monkeypatch.delenv("MINERU_API_TOKEN", raising=False)
+    for name in ("MINERU_API_TOKEN", "COMPAT_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOME", str(empty_home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.setattr(Path, "home", staticmethod(lambda: empty_home))
@@ -91,10 +108,12 @@ def test_bootstrap_falls_back_to_pdf_text_and_skips_missing_auto_zotero(
         "litgleaner.bootstrap_args.SystemSecretStore.get", lambda _self, _name: None
     )
 
-    ctx = build_context(load_config(tmp_path / "config"))
+    loaded, ctx = cli_shared.serve_context_or_exit(tmp_path / "config")
     try:
+        assert loaded.database_path.is_file()
         assert isinstance(ctx.parser, PdfTextParser)
         assert "zotero" not in ctx.sources
         assert all(provider.name != "zotero" for provider in ctx.fulltext)
+        assert ctx.llm.routes == {}
     finally:
         ctx.store.dispose()

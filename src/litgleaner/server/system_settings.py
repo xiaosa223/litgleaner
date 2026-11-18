@@ -11,14 +11,14 @@ from litgleaner.ports.source_settings import (
     SourceSettingsView,
     SystemSettings,
 )
-from litgleaner.server.schemas import _Body
+from litgleaner.server.schemas import RequestBody
 
 
-class SourcesBody(_Body):
+class SourcesBody(RequestBody):
     enabled: dict[str, bool] = Field(min_length=1, max_length=64)
 
 
-class EmptyBody(_Body):
+class EmptyBody(RequestBody):
     pass
 
 

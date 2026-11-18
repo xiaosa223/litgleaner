@@ -205,21 +205,32 @@ def build_model_client(config: LoadedConfig, name: str, secrets: SecretStore | N
     return _build(LLMS, "大模型", name, config.llm.providers[name], config.root, secrets=secrets)
 
 
+def _build_providers(
+    config: LoadedConfig, secrets: SecretStore | None, *, allow_missing_keys: bool
+) -> dict[str, LLM]:
+    return {
+        name: build_model_client(config, name, secrets)
+        for name, provider in config.llm.providers.items()
+        if provider.enabled
+        and (not allow_missing_keys or bootstrap_args.has_declared_llm_key(name, provider, secrets))
+    }
+
+
 def build_llm(
     config: LoadedConfig,
     store: Store,
     clock: Callable[[], datetime],
     secrets: SecretStore | None = None,
+    *,
+    allow_missing_keys: bool = False,
 ) -> LLMGateway:
     prompts = _load_prompts(config)
-    providers = {
-        name: build_model_client(config, name, secrets)
-        for name, provider in config.llm.providers.items()
-        if provider.enabled
-    }
+    providers = _build_providers(config, secrets, allow_missing_keys=allow_missing_keys)
     routes: dict[str, TaskRoute] = {}
     for task, setting in config.llm.tasks.items():
         if setting.provider not in providers:
+            if allow_missing_keys and setting.provider in config.llm.providers:
+                continue
             raise ConfigError(f"LLM 任务 {task} 引用了未启用的提供方：{setting.provider}")
         routes[task] = TaskRoute(
             providers[setting.provider],
@@ -346,7 +357,12 @@ def _build_fulltext(config: LoadedConfig) -> tuple[FullTextProvider, ...]:
     return tuple(items)
 
 
-def build_context(config: LoadedConfig, clock: Callable[[], datetime] | None = None) -> AppContext:
+def build_context(
+    config: LoadedConfig,
+    clock: Callable[[], datetime] | None = None,
+    *,
+    allow_missing_llm_keys: bool = False,
+) -> AppContext:
     now = clock or (lambda: datetime.now(UTC))
     store = SqlStore(config.database_url)
     blobs = LocalBlobStore(config.path(config.app.blob_root))
@@ -361,7 +377,7 @@ def build_context(config: LoadedConfig, clock: Callable[[], datetime] | None = N
         sources=sources,
         fulltext=_build_fulltext(config),
         parser=parser,
-        llm=build_llm(config, store, now),
+        llm=build_llm(config, store, now, allow_missing_keys=allow_missing_llm_keys),
         channels=_build_channels(config),
         library=build_library(config),
         embedder=build_embedder(config),

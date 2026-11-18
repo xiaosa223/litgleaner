@@ -93,6 +93,18 @@ def _llm_key(args: BuildArgs) -> str | None:
     return key
 
 
+def has_declared_llm_key(
+    name: str, config: AdapterConfig, secrets: SecretStore | None = None
+) -> bool:
+    if not config.credentials_env or len(config.credentials_env) > 1:
+        return True
+    env = config.credentials_env[0]
+    if (secrets or SystemSecretStore()).get(env):
+        return True
+    logger.warning("大模型提供方 %s 未配置密钥 %s，领读器暂不挂载对应任务路由", name, env)
+    return False
+
+
 def _survey_sources_version(config: LoadedConfig) -> str:
     sources = {name: item.model_dump(mode="json") for name, item in config.sources.items()}
     fulltext = [item.model_dump(mode="json") for item in config.app.fulltext]

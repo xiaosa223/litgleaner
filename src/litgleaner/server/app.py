@@ -210,6 +210,7 @@ _CONFIG_ERROR_DETAILS = {
     "secret_store_read_failed": "系统钥匙串读取失败，请检查钥匙串权限",
     "secret_store_unavailable": "当前环境不支持系统钥匙串，请改用环境变量提供密钥",
     "secret_store_write_failed": "系统钥匙串保存失败，请检查钥匙串权限",
+    "source_settings_read_failed": "数据源配置读取失败，请检查配置文件权限",
     "source_settings_save_failed": "数据源配置保存失败，请检查配置目录权限",
 }
 

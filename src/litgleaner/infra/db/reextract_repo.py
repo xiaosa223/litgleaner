@@ -112,12 +112,12 @@ class SqlReextractRepo:
         self._db = db
 
     def snapshot(self, paper_ids: tuple[str, ...] | None = None) -> ReextractSnapshot:
-        with self._db.atomic():
+        with self._db.read_snapshot():
             rows = _Rows(*(self._db.fetch(statement) for statement in _queries(paper_ids)))
             jobs = self._db.fetch(_job_query(paper_ids))
         return _snapshot(rows, jobs)
 
     def revision(self, paper_ids: tuple[str, ...] | None = None) -> str:
-        with self._db.atomic():
+        with self._db.read_snapshot():
             rows = _Rows(*(self._db.fetch(statement) for statement in _queries(paper_ids)))
         return _snapshot(rows).revision

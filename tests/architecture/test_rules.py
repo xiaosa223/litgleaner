@@ -48,8 +48,9 @@ def test_flow_code_never_names_a_vendor(path: Path):
 
 
 DOMAIN_VENDOR = re.compile(
-    r"crossref|openalex|unpaywall|pubmed|europe_?pmc|semantic.?scholar|openreview|core\.ac\.uk"
-    r"|anthropic|claude|openai|gpt|gemini|google|deepseek|qwen|feishu|lark|babeldoc",
+    r"mineru|telegram|zotero|crossref|openalex|unpaywall|pubmed|europe_?pmc"
+    r"|semantic.?scholar|openreview|core\.ac\.uk"
+    r"|anthropic|claude|openai|gpt|gemini|google|deepseek|qwen|feishu|飞书|lark|babeldoc",
     re.IGNORECASE,
 )
 DOMAIN_FILES = sorted((SRC / "domain").rglob("*.py"))

@@ -126,3 +126,20 @@ def test_interactive_work_completes_while_background_run_lock_is_held(
             assert harness.ctx.store.stats()["paper"] == 0
         finally:
             running.stop()
+
+
+def test_scheduled_run_due_does_not_double_execute_interactive_jobs(harness: Harness):
+    harness.edit_yaml(
+        "llm.yaml",
+        lambda data: data["tasks"].update(
+            draft={"provider": "main", "model": "strong", "prompt": "draft"}
+        ),
+    )
+    harness.rebuild()
+    config = load_config(harness.root / "config")
+    plan = topic_draft.preview(harness.ctx, "alpha-topic")
+    queued = topic_draft.queue(harness.ctx, "alpha-topic", plan.plan_hash)
+    report = run_due(config, harness.ctx)
+    assert report is not None and report.ok
+    assert topic_draft.status(harness.ctx, "alpha-topic", queued.job_key).status == "pending"
+    assert harness.llm_calls("draft") == 0

@@ -65,7 +65,12 @@ class Database:
     @contextmanager
     def read_snapshot(self) -> Iterator[None]:
         if self._active is not None:
-            yield
+            previous = getattr(self._local, "readonly", False)
+            self._local.readonly = True
+            try:
+                yield
+            finally:
+                self._local.readonly = previous
             return
         with self._engine.begin() as connection:
             connection.exec_driver_sql("BEGIN")

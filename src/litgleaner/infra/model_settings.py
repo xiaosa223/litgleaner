@@ -1,7 +1,5 @@
 """模型设置的校验、密钥引用和原子持久化；不发模型请求。"""
 
-import os
-import tempfile
 import uuid
 from collections.abc import Mapping
 from contextlib import suppress
@@ -13,6 +11,7 @@ import yaml
 from pydantic import ValidationError
 
 from litgleaner.domain.errors import ConfigError, InvalidRequest
+from litgleaner.infra.atomic_file import atomic_write, read_optional
 from litgleaner.infra.config import AdapterConfig, LLMTask, LoadedConfig
 from litgleaner.ports.model_settings import (
     CatalogDraft,
@@ -227,23 +226,11 @@ def catalog_candidate(
     return replace(config, llm=settings), credential
 
 
-def _atomic_write(path: Path, content: bytes) -> None:
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+_atomic_write = atomic_write
 
 
 def _read_optional(path: Path) -> bytes | None:
-    try:
-        return path.read_bytes() if path.exists() else None
-    except OSError:
-        raise ConfigError("model_settings_read_failed") from None
+    return read_optional(path, "model_settings_read_failed")
 
 
 class ModelConfigFile:

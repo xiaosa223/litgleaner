@@ -31,7 +31,7 @@ from litgleaner.application.pipeline import (
     prepare_inbox_papers,
     run_batch_on_demand,
     run_interactive,
-    run_pipeline,
+    run_scheduled_pipeline,
 )
 from litgleaner.bootstrap import build_feishu_listener
 from litgleaner.domain.errors import (
@@ -61,7 +61,7 @@ def run_due(config: LoadedConfig, ctx: AppContext) -> RunReport | None:
         if not acquired:
             logger.info("另一个流程正在运行，本轮调度跳过")
             return None
-        report = run_pipeline(ctx)
+        report = run_scheduled_pipeline(ctx)
     log = logger.info if report.ok else logger.warning
     log("定时运行完成：%s", report.summary().replace("\n", "；"))
     return report
@@ -287,7 +287,7 @@ class Service:
             if not acquired:
                 return
             run_batch_on_demand(ctx)
-            prepare_inbox_papers(ctx, include_extract=inbox_changed)
+            prepare_inbox_papers(ctx, include_extract=True)
         self._seen_inbox = latest
 
     def stop(self) -> None:

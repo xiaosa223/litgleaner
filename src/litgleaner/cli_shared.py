@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
+from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
 from typing import Annotated
@@ -16,9 +17,10 @@ from litgleaner.adapters.secrets import SystemSecretStore
 from litgleaner.application import topic_draft
 from litgleaner.application.context import AppContext
 from litgleaner.bootstrap import CONTACT_EMAIL, build_context
-from litgleaner.domain.errors import ConfigError
+from litgleaner.domain.errors import ConfigError, LitGleanerError
 from litgleaner.domain.survey import SurveyPreview
 from litgleaner.infra.config import LoadedConfig, load_config
+from litgleaner.infra.db.backup import upgrade_with_backup
 from litgleaner.infra.db.migrate import is_up_to_date
 from litgleaner.infra.run_lock import try_all_run_locks
 from litgleaner.infra.run_lock import try_run_lock as _try_run_lock
@@ -55,16 +57,33 @@ def load_or_exit(path: Path) -> LoadedConfig:
         raise typer.Exit(2) from error
 
 
-def context_or_exit(path: Path) -> AppContext:
+def context_or_exit(path: Path, *, allow_missing_llm_keys: bool = False) -> AppContext:
     config = load_or_exit(path)
     if not is_up_to_date(config.database_url):
         typer.secho("数据库不是最新版本，请先执行：litgleaner db upgrade", fg="red", err=True)
         raise typer.Exit(2)
     try:
-        return build_context(config)
+        return build_context(config, allow_missing_llm_keys=allow_missing_llm_keys)
     except ConfigError as error:
         typer.secho(str(error), fg=typer.colors.RED, err=True)
         raise typer.Exit(2) from error
+
+
+def serve_context_or_exit(path: Path) -> tuple[LoadedConfig, AppContext]:
+    config = load_or_exit(path)
+    if not is_up_to_date(config.database_url):
+        with run_lock(config):
+            try:
+                upgrade_with_backup(
+                    config.database_path,
+                    config.backup_dir,
+                    keep=config.app.backup.keep,
+                    now=datetime.now(UTC),
+                )
+            except LitGleanerError as error:
+                typer.secho(str(error), fg="red", err=True)
+                raise typer.Exit(1) from error
+    return config, context_or_exit(path, allow_missing_llm_keys=True)
 
 
 @contextmanager

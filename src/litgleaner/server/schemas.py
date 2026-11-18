@@ -15,8 +15,11 @@ Box = tuple[Coordinate, Coordinate, Coordinate, Coordinate]
 _MAX_RECTS = 200
 
 
-class _Body(BaseModel):
+class RequestBody(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+_Body = RequestBody
 
 
 class AddPaperBody(_Body):

@@ -14,7 +14,7 @@ from litgleaner.domain.paper import Paper
 
 Action = Literal["save_to_library", "dismiss"]
 ACTIONS: tuple[Action, ...] = ("save_to_library", "dismiss")
-# 按钮回调值要短：飞书和 Telegram 都限制回调数据长度。
+# 按钮回调值要短：外部即时通讯渠道都限制回调数据长度。
 _ACTION_CODES: dict[str, Action] = {"save": "save_to_library", "dismiss": "dismiss"}
 _CODE_OF: dict[Action, str] = {action: code for code, action in _ACTION_CODES.items()}
 _ID = re.compile(r"^[0-9A-Za-z_-]{1,64}$")

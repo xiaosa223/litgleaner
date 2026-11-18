@@ -10,6 +10,7 @@ class SourceItemView:
     enabled: bool
     active: bool
     missing_credentials: tuple[str, ...]
+    can_enable: bool = True
     reason: str | None = None
 
 

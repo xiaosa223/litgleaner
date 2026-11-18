@@ -36,6 +36,7 @@ from litgleaner.domain.errors import ConfigError
 
 __all__ = [
     "BATCH_ON_DEMAND",
+    "BATCH_ON_DEMAND_NAMES",
     "INTERACTIVE_ON_DEMAND",
     "ON_DEMAND",
     "ON_DEMAND_NAMES",
@@ -52,6 +53,7 @@ __all__ = [
     "run_interactive",
     "run_on_demand",
     "run_pipeline",
+    "run_scheduled_pipeline",
     "run_stage",
     "run_stages",
 ]
@@ -85,6 +87,7 @@ BATCH_ON_DEMAND: tuple[Stage, ...] = (
     TranslatePaperStage(),
     SurveyStage(),
 )
+BATCH_ON_DEMAND_NAMES: tuple[str, ...] = tuple(stage.name for stage in BATCH_ON_DEMAND)
 ON_DEMAND: tuple[Stage, ...] = (*INTERACTIVE_ON_DEMAND, *BATCH_ON_DEMAND)
 ON_DEMAND_NAMES: tuple[str, ...] = tuple(stage.name for stage in ON_DEMAND)
 
@@ -141,18 +144,26 @@ def survey_running(ctx: AppContext) -> bool:
     return ctx.store.jobs.count_by_prefix("survey:").get("pending", 0) > 0
 
 
+def _run_named_pipeline(ctx: AppContext, names: tuple[str, ...]) -> RunReport:
+    if not survey_running(ctx):
+        return run_stages(ctx, names)
+    inbox_reports = prepare_inbox_papers(ctx)
+    report = run_stages(ctx, tuple(name for name in names if name not in _YIELD_TO_SURVEY))
+    note = "课题调研进行中，日常的初筛到评分暂缓，调研结束后自动继续"
+    return RunReport((*inbox_reports, *report.stages), (*report.warnings, note))
+
+
 def run_pipeline(ctx: AppContext, only: str | None = None) -> RunReport:
     names = (*ON_DEMAND_NAMES, *STAGE_NAMES)
     if only is not None and only not in names:
         raise ConfigError(f"未知阶段：{only}，可选：{', '.join(names)}")
     if only is not None:
         return run_stages(ctx, (only,))
-    if not survey_running(ctx):
-        return run_stages(ctx, names)
-    prepare_inbox_papers(ctx)
-    report = run_stages(ctx, tuple(name for name in names if name not in _YIELD_TO_SURVEY))
-    note = "课题调研进行中，日常的初筛到评分暂缓，调研结束后自动继续"
-    return RunReport(report.stages, (*report.warnings, note))
+    return _run_named_pipeline(ctx, names)
+
+
+def run_scheduled_pipeline(ctx: AppContext) -> RunReport:
+    return _run_named_pipeline(ctx, (*BATCH_ON_DEMAND_NAMES, *STAGE_NAMES))
 
 
 def _has_due(ctx: AppContext, stages: Sequence[Stage]) -> bool:

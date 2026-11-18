@@ -3,7 +3,7 @@
 import logging
 
 from litgleaner.application.context import AppContext
-from litgleaner.application.job_runner import run_stage
+from litgleaner.application.job_runner import StageReport, run_stage
 from litgleaner.application.stages.base import Stage
 from litgleaner.application.stages.extract import (
     ExtractStage,
@@ -11,14 +11,21 @@ from litgleaner.application.stages.extract import (
     extraction_producer_version,
 )
 from litgleaner.application.stages.fulltext import AcquireStage, ParseStage
-from litgleaner.domain.errors import WaitingForWork
+from litgleaner.domain.errors import BudgetExceeded, WaitingForWork
 from litgleaner.ports.store import JobSpec
 
 logger = logging.getLogger(__name__)
 
 
-def _run(ctx: AppContext, stage: Stage, spec: JobSpec) -> bool:
-    run_stage(ctx, stage, specs=(spec,), allowed_keys=frozenset({spec.key}))
+def _run(
+    ctx: AppContext,
+    stage: Stage,
+    spec: JobSpec,
+    reports: list[StageReport] | None = None,
+) -> bool:
+    report = run_stage(ctx, stage, specs=(spec,), allowed_keys=frozenset({spec.key}))
+    if reports is not None:
+        reports.append(report)
     job = ctx.store.jobs.get(spec.key)
     if job is not None and job.status in {"done", "dead"}:
         if job.status == "dead":
@@ -27,16 +34,19 @@ def _run(ctx: AppContext, stage: Stage, spec: JobSpec) -> bool:
     raise WaitingForWork(f"首次入库等待本篇 {stage.name} 任务：{spec.key}", 3)
 
 
-def _acquire(ctx: AppContext, paper_id: str) -> bool:
+def _acquire(ctx: AppContext, paper_id: str, reports: list[StageReport] | None = None) -> bool:
     state = ctx.store.papers.get_fulltext(paper_id)
     if state is not None:
         return state.status not in {"unavailable", "failed"}
     return _run(
-        ctx, AcquireStage(), JobSpec(f"acquire:{paper_id}", "acquire", {"paper_id": paper_id})
+        ctx,
+        AcquireStage(),
+        JobSpec(f"acquire:{paper_id}", "acquire", {"paper_id": paper_id}),
+        reports,
     )
 
 
-def _parse(ctx: AppContext, paper_id: str) -> bool:
+def _parse(ctx: AppContext, paper_id: str, reports: list[StageReport] | None = None) -> bool:
     state = ctx.store.papers.get_fulltext(paper_id)
     if state is None or state.status in {"failed", "unavailable"}:
         return False
@@ -45,37 +55,48 @@ def _parse(ctx: AppContext, paper_id: str) -> bool:
     if not state.pdf_sha256:
         return False
     key = f"parse:{paper_id}:{state.pdf_sha256}:{ctx.parser.parser_id}"
-    return _run(ctx, ParseStage(), JobSpec(key, "parse", {"paper_id": paper_id}))
+    return _run(ctx, ParseStage(), JobSpec(key, "parse", {"paper_id": paper_id}), reports)
 
 
-def _extract(ctx: AppContext, paper_id: str) -> bool:
+def _extract_key(ctx: AppContext, paper_id: str, doc_key: str, producer: str) -> tuple[str, str]:
+    input_hash = extraction_input_hash(
+        doc_key,
+        ctx.settings.chunker,
+        ctx.settings.reading_language,
+        ctx.settings.assess_token_budget,
+    )
+    return input_hash, f"extract:{paper_id}:{input_hash}:{producer}"
+
+
+def _extract(ctx: AppContext, paper_id: str, reports: list[StageReport] | None = None) -> bool:
     if ctx.store.papers.get_extraction(paper_id) is not None:
         return True
     state = ctx.store.papers.get_fulltext(paper_id)
     producer = extraction_producer_version(ctx)
     if state is None or not state.doc_key or producer is None:
         return False
-    input_hash = extraction_input_hash(
-        state.doc_key,
-        ctx.settings.chunker,
-        ctx.settings.reading_language,
-        ctx.settings.assess_token_budget,
-    )
-    key = f"extract:{paper_id}:{input_hash}:{producer}"
+    input_hash, key = _extract_key(ctx, paper_id, state.doc_key, producer)
     completed = _run(
         ctx,
         ExtractStage(),
         JobSpec(
             key, "extract", {"paper_id": paper_id, "input_hash": input_hash, "producer": producer}
         ),
+        reports,
     )
     return completed and ctx.store.papers.get_extraction(paper_id) is not None
 
 
-def prepare_facts(ctx: AppContext, paper_id: str, *, include_extract: bool = True) -> bool:
+def prepare_facts(
+    ctx: AppContext,
+    paper_id: str,
+    *,
+    include_extract: bool = True,
+    reports: list[StageReport] | None = None,
+) -> bool:
     """有可核验提取则继续；前置终止或无全文时明确返回缺证据。"""
-    ready = _acquire(ctx, paper_id) and _parse(ctx, paper_id)
-    return (ready and _extract(ctx, paper_id)) if include_extract else ready
+    ready = _acquire(ctx, paper_id, reports) and _parse(ctx, paper_id, reports)
+    return (ready and _extract(ctx, paper_id, reports)) if include_extract else ready
 
 
 def _inbox_paper_ids(ctx: AppContext) -> tuple[str, ...]:
@@ -87,10 +108,21 @@ def _inbox_paper_ids(ctx: AppContext) -> tuple[str, ...]:
     return tuple(seen)
 
 
+def _extract_budget_ok(ctx: AppContext) -> bool:
+    try:
+        ctx.llm.check_budget("extract")
+    except BudgetExceeded:
+        return False
+    return True
+
+
 def has_due_inbox_facts(ctx: AppContext) -> bool:
     now = ctx.now_iso()
     due_acquire = {job.key for job in ctx.store.jobs.due("acquire", now)}
     due_parse = {job.key for job in ctx.store.jobs.due("parse", now)}
+    due_extract = {job.key for job in ctx.store.jobs.due("extract", now)}
+    producer = extraction_producer_version(ctx)
+    can_extract = producer is not None and _extract_budget_ok(ctx)
     for paper_id in _inbox_paper_ids(ctx):
         state = ctx.store.papers.get_fulltext(paper_id)
         if state is None:
@@ -101,12 +133,25 @@ def has_due_inbox_facts(ctx: AppContext) -> bool:
             key = f"parse:{paper_id}:{state.pdf_sha256}:{ctx.parser.parser_id}"
             if ctx.store.jobs.get(key) is None or key in due_parse:
                 return True
+        elif (
+            can_extract
+            and producer is not None
+            and state.doc_key
+            and ctx.store.papers.get_extraction(paper_id) is None
+        ):
+            _, key = _extract_key(ctx, paper_id, state.doc_key, producer)
+            if ctx.store.jobs.get(key) is None or key in due_extract:
+                return True
     return False
 
 
-def prepare_inbox_papers(ctx: AppContext, *, include_extract: bool = True) -> None:
+def prepare_inbox_papers(
+    ctx: AppContext, *, include_extract: bool = True
+) -> tuple[StageReport, ...]:
+    reports: list[StageReport] = []
     for paper_id in _inbox_paper_ids(ctx):
         try:
-            prepare_facts(ctx, paper_id, include_extract=include_extract)
+            prepare_facts(ctx, paper_id, include_extract=include_extract, reports=reports)
         except WaitingForWork:
             continue
+    return tuple(reports)

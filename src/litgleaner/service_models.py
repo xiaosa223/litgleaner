@@ -85,16 +85,19 @@ class ModelRuntime:
             candidate, name = prepare(self._file.config, draft, self._protocols)
             secrets = SecretOverlay(self._file.secrets, name, draft.api_key)
             try:
+                build_model_client(candidate, draft.provider, secrets).close()
                 gateway = build_llm(
                     candidate,
                     self._ctx.store,
                     self._ctx.clock,
                     secrets,
+                    allow_missing_keys=True,
                 )
                 view = settings_view(candidate, secrets, self._protocols, set(gateway.routes))
             except ConfigError:
                 raise ConfigError("model_settings_invalid") from None
             self._file.commit(candidate, name, draft.api_key)
+            self._sources.config = candidate
             self._ctx = replace(self._ctx, llm=gateway)
             return view
 
@@ -139,8 +142,15 @@ class ModelRuntime:
             candidate = replace(
                 config, llm=config.llm.model_copy(update={"local_agents": preferences})
             )
-            gateway = build_llm(candidate, self._ctx.store, self._ctx.clock, self._file.secrets)
+            gateway = build_llm(
+                candidate,
+                self._ctx.store,
+                self._ctx.clock,
+                self._file.secrets,
+                allow_missing_keys=True,
+            )
             self._file.commit(candidate, None, None)
+            self._sources.config = candidate
             self._ctx = replace(self._ctx, llm=gateway)
         return self.agents_view()
 
@@ -211,7 +221,7 @@ class ModelRuntime:
 
     def save_sources(self, enabled: Mapping[str, bool]) -> SourceSettingsView:
         with self._lock:
-            candidate = self._sources.prepare(self._file.config, enabled)
+            candidate = self._sources.prepare(self._file.config, enabled, self._file.secrets)
             built_sources, capture, settings = build_sources_bundle(
                 candidate,
                 self._ctx.store,

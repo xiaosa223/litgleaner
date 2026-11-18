@@ -1,6 +1,6 @@
 """把文档块划分成章节。
 
-依据实测的 MinerU 输出：text_level 不表示嵌套，IEEE 的 Abstract 是普通段落，
+依据实测的版面解析器输出：text_level 不表示嵌套，IEEE 的 Abstract 是普通段落，
 所以层级靠编号推断，摘要靠段首模式识别。
 """
 
