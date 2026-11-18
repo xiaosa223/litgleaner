@@ -213,7 +213,7 @@ class SqlStaleRepo:
         self._db = db
 
     def snapshot(self) -> StaleSnapshot:
-        with self._db.atomic():
+        with self._db.read_snapshot():
             rows = _Rows(
                 papers=self._db.fetch(
                     select(paper, library_scope().label("in_library")).order_by(paper.c.id)

@@ -121,6 +121,6 @@ class SqlEmbeddingRepo:
         return tuple(_embedding(row) for row in rows)
 
     def snapshot(self) -> EmbeddingSnapshot:
-        with self._db.atomic():
+        with self._db.read_snapshot():
             rows = snapshot_rows(self._db)
         return _snapshot(rows)

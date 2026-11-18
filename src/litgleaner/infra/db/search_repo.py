@@ -105,7 +105,7 @@ class SqlSearchRepo:
     def snapshot(self, query: str, limit: int = 512) -> SearchSnapshot:
         terms = _terms(query)
         statement = _lexical_statement(terms, max(0, min(limit, 512)))
-        with self._db.atomic():
+        with self._db.read_snapshot():
             lexical_rows = self._db.fetch(statement)
             embedding_rows = embedding_repo.snapshot_rows(self._db)
         candidates = tuple(_candidate(row) for row in lexical_rows)

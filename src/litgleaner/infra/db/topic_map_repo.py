@@ -29,7 +29,7 @@ class SqlTopicMapRepo:
 
     def snapshot(self, topic_id: str, topic_hash: str) -> MapSnapshot:
         relevant = _relevant(topic_id, topic_hash)
-        with self._db.atomic():
+        with self._db.read_snapshot():
             papers = tuple(
                 _to_paper(row)
                 for row in self._db.fetch(

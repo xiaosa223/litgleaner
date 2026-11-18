@@ -1,6 +1,7 @@
 """概念按精确归一化别名复用；别名与论文事实只追加，检索使用 FTS5。"""
 
 import json
+from collections.abc import Iterable
 from typing import Any, cast
 
 from sqlalchemy import Row, Select, func, literal, select, text
@@ -82,8 +83,17 @@ class SqlKnowledgeRepo:
         self._db = db
 
     def get(self, concept_id: str) -> Concept | None:
-        rows = self._db.fetch(select(concept).where(concept.c.id == concept_id))
-        return _concept(rows[0]) if rows else None
+        return self.get_many((concept_id,)).get(concept_id)
+
+    def get_many(self, concept_ids: Iterable[str]) -> dict[str, Concept]:
+        keys = tuple(dict.fromkeys(concept_ids))
+        found: dict[str, Concept] = {}
+        for start in range(0, len(keys), 500):
+            chunk = keys[start : start + 500]
+            for row in self._db.fetch(select(concept).where(concept.c.id.in_(chunk))):
+                item = _concept(row)
+                found[item.id] = item
+        return found
 
     def resolve(self, name: str) -> Concept | None:
         normalized = normalize_concept_name(name)
@@ -132,23 +142,29 @@ class SqlKnowledgeRepo:
             )
 
     def aliases(self, concept_id: str) -> tuple[ConceptAlias, ...]:
-        rows = self._db.fetch(
-            select(concept_alias)
-            .where(
-                concept_alias.c.concept_id == concept_id,
+        return self.aliases_for((concept_id,)).get(concept_id, ())
+
+    def aliases_for(self, concept_ids: Iterable[str]) -> dict[str, tuple[ConceptAlias, ...]]:
+        keys = tuple(dict.fromkeys(concept_ids))
+        grouped: dict[str, list[ConceptAlias]] = {key: [] for key in keys}
+        for start in range(0, len(keys), 500):
+            chunk = keys[start : start + 500]
+            rows = self._db.fetch(
+                select(concept_alias)
+                .where(concept_alias.c.concept_id.in_(chunk))
+                .order_by(concept_alias.c.concept_id, concept_alias.c.normalized_name)
             )
-            .order_by(concept_alias.c.normalized_name)
-        )
-        return tuple(
-            ConceptAlias(
-                row.normalized_name,
-                row.concept_id,
-                row.name,
-                row.language,
-                row.created_at,
-            )
-            for row in rows
-        )
+            for row in rows:
+                grouped[row.concept_id].append(
+                    ConceptAlias(
+                        row.normalized_name,
+                        row.concept_id,
+                        row.name,
+                        row.language,
+                        row.created_at,
+                    )
+                )
+        return {key: tuple(items) for key, items in grouped.items()}
 
     def add_occurrence(self, occurrence: ConceptOccurrence) -> bool:
         return bool(
@@ -177,14 +193,27 @@ class SqlKnowledgeRepo:
         )
 
     def occurrences(self, concept_id: str) -> tuple[ConceptOccurrence, ...]:
-        rows = self._db.fetch(
-            select(concept_occurrence)
-            .where(
-                concept_occurrence.c.concept_id == concept_id,
+        return self.occurrences_for((concept_id,)).get(concept_id, ())
+
+    def occurrences_for(
+        self, concept_ids: Iterable[str]
+    ) -> dict[str, tuple[ConceptOccurrence, ...]]:
+        keys = tuple(dict.fromkeys(concept_ids))
+        grouped: dict[str, list[ConceptOccurrence]] = {key: [] for key in keys}
+        for start in range(0, len(keys), 500):
+            chunk = keys[start : start + 500]
+            rows = self._db.fetch(
+                select(concept_occurrence)
+                .where(concept_occurrence.c.concept_id.in_(chunk))
+                .order_by(
+                    concept_occurrence.c.concept_id,
+                    concept_occurrence.c.created_at,
+                    concept_occurrence.c.paper_id,
+                )
             )
-            .order_by(concept_occurrence.c.created_at, concept_occurrence.c.paper_id)
-        )
-        return tuple(_occurrence(row) for row in rows)
+            for row in rows:
+                grouped[row.concept_id].append(_occurrence(row))
+        return {key: tuple(items) for key, items in grouped.items()}
 
     def for_paper(self, paper_id: str) -> tuple[ConceptOccurrence, ...]:
         rows = self._db.fetch(

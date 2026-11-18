@@ -105,7 +105,7 @@ class SqlCandidateRepo:
 
     def snapshot(self, paper_id: str, terms_limit: int = 32) -> CandidateSnapshot:
         ids = select(paper.c.id).where(library_scope())
-        with self._db.atomic():
+        with self._db.read_snapshot():
             rows = _Rows(*(self._db.fetch(statement) for statement in _queries()))
             vectors = self._db.fetch(
                 select(paper_embedding)

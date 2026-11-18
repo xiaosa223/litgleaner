@@ -86,6 +86,6 @@ class SqlReadingMemoryRepo:
         self._db = db
 
     def snapshot(self, paper_id: str) -> ReadingMemorySnapshot:
-        with self._db.atomic():
+        with self._db.read_snapshot():
             rows = [self._db.fetch(statement) for statement in _queries(paper_id)]
         return _snapshot(_Rows(_FactRows(*rows[:8]), *rows[8:]))

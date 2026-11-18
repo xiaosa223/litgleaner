@@ -162,7 +162,7 @@ class SqlExportRepo:
         self._db = db
 
     def snapshot(self) -> ExportSnapshot:
-        with self._db.atomic():
+        with self._db.read_snapshot():
             rows = _Rows(
                 papers=self._db.fetch(select(paper).order_by(paper.c.id)),
                 aliases=self._db.fetch(

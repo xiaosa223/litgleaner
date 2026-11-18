@@ -150,3 +150,42 @@ def test_transaction_in_one_thread_is_invisible_to_another(url: str):
     assert seen == [0]
     assert db.fetch(select(source_cursor)) == []
     db.dispose()
+
+
+def test_read_snapshot_allows_concurrent_wal_writer_and_rejects_writes(url: str):
+    upgrade_database(url)
+    reader_db = Database(url)
+    writer_db = Database(url)
+    reader_ready = threading.Event()
+    writer_done = threading.Event()
+    try:
+        reader_db.write(insert(source_cursor).values(source="s0", query_hash="q0", updated_at="t0"))
+
+        def writer() -> None:
+            assert reader_ready.wait(5)
+            with writer_db.atomic():
+                writer_db.write(
+                    insert(source_cursor).values(source="s1", query_hash="q1", updated_at="t1")
+                )
+            writer_done.set()
+
+        thread = threading.Thread(target=writer)
+        thread.start()
+        with reader_db.read_snapshot():
+            before = reader_db.fetch(select(source_cursor))
+            assert len(before) == 1
+            reader_ready.set()
+            assert writer_done.wait(5)
+            during = reader_db.fetch(select(source_cursor))
+            assert len(during) == 1
+            with pytest.raises(RuntimeError):
+                reader_db.write(
+                    insert(source_cursor).values(source="s2", query_hash="q2", updated_at="t2")
+                )
+            with pytest.raises(RuntimeError), reader_db.atomic():
+                pass
+        thread.join(5)
+        assert len(reader_db.fetch(select(source_cursor))) == 2
+    finally:
+        reader_db.dispose()
+        writer_db.dispose()

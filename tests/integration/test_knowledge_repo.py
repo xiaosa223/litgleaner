@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Barrier
 
 import pytest
-from sqlalchemy import insert, select, update
+from sqlalchemy import event, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from litgleaner.domain.knowledge import ConceptOccurrence
@@ -344,3 +344,25 @@ def test_registration_and_occurrence_rollback_removes_fts_projection_together(st
     assert store.knowledge.resolve("transient knowledge") is None
     assert store.knowledge.count(None, "transient") == 0
     assert store.search.find("transient", 20) == ()
+
+
+def test_batch_methods_fetch_many_concepts_without_n_plus_one(store):
+    created = [store.knowledge.register(f"Concept {i}", "en", "t") for i in range(15)]
+    for item in created:
+        store.knowledge.add_occurrence(occurrence(item.id))
+    ids = [item.id for item in created]
+    selects: list[str] = []
+
+    def capture(_conn, _cursor, sql, *_rest):
+        if sql.startswith("SELECT"):
+            selects.append(sql)
+
+    event.listen(store._db._engine, "before_cursor_execute", capture)
+    try:
+        concepts = store.knowledge.get_many(ids)
+        aliases = store.knowledge.aliases_for(ids)
+        occurrences = store.knowledge.occurrences_for(ids)
+    finally:
+        event.remove(store._db._engine, "before_cursor_execute", capture)
+    assert len(selects) == 3
+    assert len(concepts) == len(aliases) == len(occurrences) == 15

@@ -108,7 +108,7 @@ class SqlTopicExportRepo:
             .where(extraction.c.paper_id.in_(candidates))
             .group_by(extraction.c.paper_id)
         )
-        with self._db.atomic():
+        with self._db.read_snapshot():
             rows = _Rows(
                 papers=self._db.fetch(
                     select(paper).where(paper.c.id.in_(candidates)).order_by(paper.c.id)

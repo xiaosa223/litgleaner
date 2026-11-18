@@ -96,7 +96,7 @@ def test_fresh_cli_help_imports_both_windows_lock_modules_without_fcntl():
         from types import SimpleNamespace
 
         original = builtins.__import__
-        project_modules = {"litgleaner.cli_shared", "litgleaner.infra.db.backup"}
+        project_modules = {"litgleaner.infra.run_lock", "litgleaner.infra.db.backup"}
         imported_windows = set()
         sys.modules.pop("fcntl", None)
 

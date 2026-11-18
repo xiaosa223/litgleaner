@@ -117,6 +117,6 @@ class SqlMemoryRepo:
         self._db = db
 
     def snapshot(self) -> MemorySnapshot:
-        with self._db.atomic():
+        with self._db.read_snapshot():
             rows = _Rows(*(self._db.fetch(statement) for statement in _queries()))
         return _snapshot(rows)

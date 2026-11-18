@@ -47,6 +47,8 @@ class Database:
 
     @contextmanager
     def atomic(self) -> Iterator[None]:
+        if getattr(self._local, "readonly", False):
+            raise RuntimeError("不能在只读快照 read_snapshot 内开启写事务")
         if self._active is not None:
             yield
             return
@@ -60,6 +62,21 @@ class Database:
             finally:
                 self._local.connection = None
 
+    @contextmanager
+    def read_snapshot(self) -> Iterator[None]:
+        if self._active is not None:
+            yield
+            return
+        with self._engine.begin() as connection:
+            connection.exec_driver_sql("BEGIN")
+            self._local.connection = connection
+            self._local.readonly = True
+            try:
+                yield
+            finally:
+                self._local.readonly = False
+                self._local.connection = None
+
     def fetch(self, statement: Executable) -> Sequence[Row[Any]]:
         if (active := self._active) is not None:
             return active.execute(statement).all()
@@ -68,6 +85,8 @@ class Database:
 
     def write(self, statement: Executable) -> int:
         """返回受影响行数。"""
+        if getattr(self._local, "readonly", False):
+            raise RuntimeError("不能在只读快照 read_snapshot 内执行写入")
         if (active := self._active) is not None:
             return active.execute(statement).rowcount
         with self._engine.begin() as connection:

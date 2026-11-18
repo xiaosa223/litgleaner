@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -130,15 +130,6 @@ def aliases(ctx: AppContext, concept_id: str) -> tuple[AliasView, ...]:
     return tuple(AliasView(a.name, a.language) for a in ctx.store.knowledge.aliases(concept_id))
 
 
-def _matches(ctx: AppContext, members: Iterable[str], query: str) -> bool:
-    wanted = normalize_concept_name(query)
-    return any(
-        wanted in alias.normalized_name
-        for member in members
-        for alias in ctx.store.knowledge.aliases(member)
-    )
-
-
 def _chosen(
     ctx: AppContext, personal: Personal, status: StatusFilter, query: str
 ) -> dict[str, Concept]:
@@ -147,11 +138,24 @@ def _chosen(
         for root, value in personal.statuses.items()
         if (value in PERSONAL_STATUSES if status == "all" else value == status)
     )
-    members = concept_links.groups(ctx, roots) if query.strip() else {}
+    loaded = ctx.store.knowledge.get_many(roots)
+    wanted = normalize_concept_name(query) if query.strip() else ""
+    members = concept_links.groups(ctx, roots) if wanted else {}
+    alias_map = (
+        ctx.store.knowledge.aliases_for({m for group in members.values() for m in group})
+        if wanted
+        else {}
+    )
     chosen: dict[str, Concept] = {}
     for root in roots:
-        concept = ctx.store.knowledge.get(root)
-        if concept is None or (query.strip() and not _matches(ctx, members[root], query)):
+        concept = loaded.get(root)
+        if concept is None:
+            continue
+        if wanted and not any(
+            wanted in alias.normalized_name
+            for member in members[root]
+            for alias in alias_map.get(member, ())
+        ):
             continue
         chosen[root] = concept
     return chosen
@@ -184,8 +188,9 @@ def _paper_rows(ctx: AppContext, personal: Personal, chosen: Mapping[str, Concep
 
 def _kind_rows(ctx: AppContext, personal: Personal, chosen: Mapping[str, Concept]) -> list[Row]:
     order: dict[str, int] = {kind: index for index, kind in enumerate(CONCEPT_KINDS)}
+    occurrences = ctx.store.knowledge.occurrences_for(chosen)
     rows: list[Row] = [
-        (concept_kind(ctx.store.knowledge.occurrences(root)) or "", "", concept)
+        (concept_kind(occurrences.get(root, ())) or "", "", concept)
         for root, concept in chosen.items()
     ]
     rows.sort(key=lambda row: (row[2].name.casefold(), row[2].id))
@@ -215,13 +220,15 @@ def my_concept(
     personal: Personal,
     concept: Concept,
     answers: Mapping[str, tuple[learning.UserAnswer, ...]],
+    *,
+    preloaded: knowledge.ConceptSummary | None = None,
 ) -> MyConcept:
-    summary = knowledge.summary(ctx, concept)
+    summary = preloaded or knowledge.summary(ctx, concept)
     state = personal.states[concept.id]
     return MyConcept(
         concept.id,
         concept.name,
-        aliases(ctx, concept.id),
+        tuple(AliasView(a.name, a.language) for a in summary.aliases),
         status_of(personal, concept.id, state),
         state.level,
         state.due_at,
@@ -248,9 +255,15 @@ def my_concepts(
     personal = snapshot(ctx)
     chosen = _chosen(ctx, personal, STATUS_FILTERS[STATUS_FILTERS.index(status)], query)
     rows = _ROWS[group](ctx, personal, chosen)
+    page = rows[offset : offset + limit]
+    summaries = knowledge.summaries(ctx, [concept for _, _, concept in page])
     answers = learning.answers_by_concept(ctx)
     items = tuple(
-        MyConceptRow(key, title, my_concept(ctx, personal, concept, answers))
-        for key, title, concept in rows[offset : offset + limit]
+        MyConceptRow(
+            key,
+            title,
+            my_concept(ctx, personal, concept, answers, preloaded=summaries[concept.id]),
+        )
+        for key, title, concept in page
     )
     return MyConceptsPage(items, len(rows), len(chosen), counts(personal), limit, offset)
