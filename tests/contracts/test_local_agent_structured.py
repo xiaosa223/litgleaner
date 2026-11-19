@@ -14,7 +14,7 @@ FIXTURES = Path(__file__).parents[1] / "fixtures" / "structured_streaming"
 REQUEST = LLMRequest("ask", "default", "system", "question", {"type": "object"})
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("agent", ["claude", "codex", "qoder"])
 def test_cli_structured_stream_events(monkeypatch, tmp_path, agent):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     monkeypatch.setattr(module, "_executable", lambda _: "/fake/agent")
@@ -36,8 +36,67 @@ def test_cli_structured_stream_events(monkeypatch, tmp_path, agent):
     if agent == "claude":
         assert seen[seen.index("--output-format") + 1] == "stream-json"
         assert "--verbose" in seen and "--include-partial-messages" in seen
-    else:
+    elif agent == "codex":
         assert "--json" in seen and "--output-schema" in seen
+    else:
+        assert seen[seen.index("--output-format") + 1] == "stream-json"
+        assert "--include-partial-messages" in seen
+        assert done.response.model == "local:qoder/auto"
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"type": "system", "subtype": "init", "tools": ["Bash"]},
+        {"type": "system", "subtype": "init", "mcp_servers": [{"name": "personal"}]},
+        {"type": "system", "subtype": "init", "plugins": [{"name": "personal"}]},
+        {"type": "system", "subtype": "hook_started"},
+        {"type": "assistant", "message": {"content": [{"type": "tool_use"}]}},
+        {
+            "type": "stream_event",
+            "event": {
+                "type": "content_block_start",
+                "content_block": {"type": "tool_use", "name": "StructuredOutput"},
+            },
+        },
+        {"type": "result", "subtype": "error_during_execution", "is_error": True},
+        {
+            "type": "result",
+            "subtype": "success",
+            "is_error": False,
+            "result": '{"answer":"do not show"}',
+            "permission_denials": [{"tool_name": "Bash"}],
+        },
+    ],
+)
+def test_qoder_rejects_unsafe_or_failed_events_on_both_paths(monkeypatch, event):
+    fixture = (FIXTURES / "qoder.jsonl").read_text().splitlines()
+    prefix = (
+        [json.dumps({**json.loads(fixture[0]), **event})]
+        if event.get("subtype") == "init"
+        else [fixture[0], json.dumps(event)]
+    )
+    lines = [*prefix, fixture[-1]]
+    monkeypatch.setattr(module, "_executable", lambda _: "/fake/qoderclicn")
+    monkeypatch.setattr(module, "_run_lines", lambda *args, **kwargs: (line for line in lines))
+    monkeypatch.setattr(module, "_run", lambda *args, **kwargs: (0, "\n".join(lines), ""))
+    client = LocalAgentLLM("agent", {"agent": "qoder"})
+    with pytest.raises(module.LitGleanerError):
+        client.complete(REQUEST)
+    streamed = list(client.complete_stream(REQUEST))
+    assert not any(isinstance(event, TextDelta) for event in streamed)
+    assert isinstance(streamed[-1], StructuredDone) and streamed[-1].error is not None
+
+
+@pytest.mark.parametrize("missing", ["init", "result"])
+def test_qoder_requires_init_and_final_result(monkeypatch, missing):
+    lines = (FIXTURES / "qoder.jsonl").read_text().splitlines()
+    truncated = lines[1:] if missing == "init" else lines[:-1]
+    monkeypatch.setattr(module, "_executable", lambda _: "/fake/qoderclicn")
+    monkeypatch.setattr(module, "_run", lambda *args, **kwargs: (0, "\n".join(truncated), ""))
+    client = LocalAgentLLM("agent", {"agent": "qoder"})
+    with pytest.raises(module.TransientError):
+        client.complete(REQUEST)
 
 
 @pytest.mark.parametrize("agent", ["claude", "codex"])

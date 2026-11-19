@@ -1,0 +1,6 @@
+{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"skills":[],"plugins":[],"model":"Auto"}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"not answer text"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"answer\":"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"论文\"}"}}}
+{"type":"assistant","message":{"model":"auto","content":[{"type":"text","text":"{\"answer\":\"论文\"}"}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"{\"answer\":\"论文\"}","usage":{"input_tokens":80,"cache_read_input_tokens":20,"output_tokens":12},"modelUsage":{"auto":{}}}

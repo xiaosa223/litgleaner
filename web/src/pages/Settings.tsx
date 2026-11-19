@@ -171,8 +171,8 @@ export function Settings() {
   const [editing, setEditing] = useState(false);
   const rows = models.state === "ready" ? taskSummary(models.data).map((row) => {
     const provider = models.data.tasks.find((task) => task.task === row.task)?.provider;
-    const agent = provider === "local_codex" ? "Codex" : provider === "local_claude" ? "Claude" : null;
-    return agent ? { ...row, model: `${agent} · 默认模型` } : row;
+    const agent = provider === "local_qoder" ? "Qoder" : provider === "local_codex" ? "Codex" : provider === "local_claude" ? "Claude" : null;
+    return agent ? { ...row, model: `${agent} · ${!row.model || row.model === "default" ? "默认模型" : row.model}` } : row;
   }) : [];
   const configured = rows.some((row) => row.status === "ready");
   useEffect(() => {

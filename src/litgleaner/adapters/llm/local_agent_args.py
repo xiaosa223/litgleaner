@@ -6,10 +6,13 @@ import shutil
 import tomllib
 from contextlib import suppress
 from pathlib import Path
+from typing import Literal
 
-from litgleaner.adapters.llm.base import relax_schema
+from litgleaner.adapters.llm.base import relax_schema, schema_instruction
 from litgleaner.domain.errors import PermanentError
 from litgleaner.ports.llm import LLMImage, LLMRequest, TextRequest
+
+AgentId = Literal["codex", "claude", "qoder"]
 
 _CODEX_MODELS = (
     "gpt-5.4",
@@ -148,7 +151,7 @@ def _write_images(directory: Path, images: tuple[LLMImage, ...]) -> list[Path]:
 
 def build_args(
     executable: str,
-    agent: str,
+    agent: AgentId,
     directory: Path,
     request: LLMRequest | TextRequest,
     *,
@@ -156,13 +159,16 @@ def build_args(
     reasoning_effort: str | None = None,
 ) -> list[str]:
     prefix = _launch_prefix(executable, agent)
-    args = (
-        _codex_args(prefix, directory, request, reasoning_effort=reasoning_effort)
-        if agent == "codex"
-        else _claude_args(
+    if agent == "qoder":
+        return _qoder_args(
             prefix, directory, request, streaming=streaming, reasoning_effort=reasoning_effort
         )
-    )
+    if agent == "codex":
+        args = _codex_args(prefix, directory, request, reasoning_effort=reasoning_effort)
+    else:
+        args = _claude_args(
+            prefix, directory, request, streaming=streaming, reasoning_effort=reasoning_effort
+        )
     if request.model and request.model != "default":
         args.extend(["--model", request.model])
     if agent == "codex":
@@ -255,3 +261,46 @@ def _claude_args(
         _write_images(directory, request.images)
         args.extend(["--json-schema", json.dumps(relax_schema(request.schema))])
     return args
+
+
+def _qoder_args(
+    prefix: list[str],
+    directory: Path,
+    request: LLMRequest | TextRequest,
+    *,
+    streaming: bool,
+    reasoning_effort: str | None,
+) -> list[str]:
+    system = request.system
+    args = [
+        *prefix,
+        "--print",
+        "--output-format",
+        "stream-json",
+        "--tools",
+        "",
+        "--disallowed-tools",
+        "mcp_call,mcp_get,mcp_list",
+        "--strict-mcp-config",
+        "--mcp-config",
+        '{"mcpServers":{}}',
+        "--setting-sources",
+        "",
+        "--settings",
+        '{"disableAllHooks":true}',
+        "--disable-builtin-skills",
+        "--permission-mode",
+        "dont_ask",
+        "--no-session-persistence",
+    ]
+    if streaming:
+        args.append("--include-partial-messages")
+    if request.model and request.model != "default":
+        args.append(f"--model={request.model}")
+    if reasoning_effort in _EFFORTS:
+        args.extend(["--reasoning-effort", reasoning_effort])
+    if isinstance(request, LLMRequest):
+        system += schema_instruction(request.schema)
+        for image_path in _write_images(directory, request.images):
+            args.extend(["--attachment", str(image_path)])
+    return [*args, "--system-prompt", system]

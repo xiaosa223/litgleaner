@@ -17,6 +17,7 @@ from pydantic import Field
 from litgleaner.adapters.common.options import parse_options
 from litgleaner.adapters.llm.base import parse_json_object
 from litgleaner.adapters.llm.local_agent_args import (
+    AgentId,
     _launch_prefix,
     agent_defaults,
     build_args,
@@ -62,13 +63,15 @@ class LocalAgentInfo:
 
 
 _PRESETS = (
-    ("claude", "Claude", "claude"),
-    ("codex", "Codex", "codex"),
-    ("pi", "Pi", "pi"),
-    ("antigravity", "Antigravity", "antigravity"),
-    ("hermes", "Hermes", "hermes"),
+    ("claude", "Claude"),
+    ("codex", "Codex"),
+    ("pi", "Pi"),
+    ("antigravity", "Antigravity"),
+    ("hermes", "Hermes"),
+    ("qoder", "Qoder"),
 )
-_SUPPORTED = frozenset({"claude", "codex"})
+_SUPPORTED = frozenset({"claude", "codex", "qoder"})
+_QODER_COMMANDS = ("qodercli", "qoderclicn", "qoder", "qodercn")
 
 
 def _executable(command: str) -> str | None:
@@ -90,6 +93,11 @@ def _executable(command: str) -> str | None:
                 if path.is_file() and os.access(path, os.X_OK):
                     return str(path)
     return None
+
+
+def _agent_executable(agent: str) -> str | None:
+    commands = _QODER_COMMANDS if agent == "qoder" else (agent,)
+    return next((path for command in commands if (path := _executable(command))), None)
 
 
 def _desktop_install() -> tuple[bool, str | None]:
@@ -121,8 +129,8 @@ def _desktop_install() -> tuple[bool, str | None]:
 def discover_agents() -> tuple[LocalAgentInfo, ...]:
     """仅探测可执行程序和版本；已安装不代表已登录或模型可用。"""
     result = []
-    for id_, name, command in _PRESETS:
-        executable = _executable(command)
+    for id_, name in _PRESETS:
+        executable = _agent_executable(id_)
         version = None
         desktop_installed = False
         if id_ == "antigravity":
@@ -166,7 +174,7 @@ def discover_agents() -> tuple[LocalAgentInfo, ...]:
 
 
 class LocalAgentOptions(FrozenModel):
-    agent: Literal["codex", "claude"]
+    agent: AgentId
     reasoning_effort: Literal["low", "medium", "high", "xhigh"] | None = None
     timeout_seconds: float = Field(default=180, gt=0, le=1800)
     max_output_bytes: int = Field(default=2_000_000, ge=4096, le=10_000_000)
@@ -192,10 +200,15 @@ class LocalAgentLLM:
     def _executable(self, request: LLMRequest | TextRequest) -> str:
         if request.task != "ask":
             raise PermanentError("本机 Agent 只用于论文问答")
-        executable = _executable(self._options.agent)
+        executable = _agent_executable(self._options.agent)
         if executable is None:
             raise PermanentError("没有找到本机 Agent，请安装后重新检测，或切换为 API 模型")
         return executable
+
+    def _input(self, request: LLMRequest | TextRequest) -> str:
+        if self._options.agent == "qoder":
+            return f"论文问答输入：\n{request.user}"
+        return request.user
 
     def _reply(self, request: LLMRequest | TextRequest) -> _Reply:
         executable = self._executable(request)
@@ -212,7 +225,7 @@ class LocalAgentLLM:
                 code, output, _ = _run(
                     args,
                     cwd=directory,
-                    text=request.user,
+                    text=self._input(request),
                     timeout=self._options.timeout_seconds,
                     limit=self._options.max_output_bytes,
                     active=self._active,
@@ -222,11 +235,14 @@ class LocalAgentLLM:
                 raise PermanentError("无法启动本机 Agent，请在终端检查安装后重新检测") from None
             if code != 0:
                 raise PermanentError("Agent 连接失败，请在终端检查登录和模型设置后重试")
-            return (
-                _codex_reply(output, request)
-                if self._options.agent == "codex"
-                else _claude_reply(output, request)
-            )
+            if self._options.agent == "qoder":
+                state = AgentEvents("qoder", request)
+                for line in output.splitlines():
+                    state.accept(line)
+                return state.finish()
+            if self._options.agent == "codex":
+                return _codex_reply(output, request)
+            return _claude_reply(output, request)
 
     def _response(self, reply: _Reply) -> LLMResponse:
         try:
@@ -280,7 +296,7 @@ class LocalAgentLLM:
             lines = _run_lines(
                 args,
                 cwd=directory,
-                text=request.user,
+                text=self._input(request),
                 timeout=self._options.timeout_seconds,
                 limit=self._options.max_output_bytes,
                 active=self._active,

@@ -23,10 +23,16 @@ def _usage(value: object, fallback: int) -> int:
 
 def _claude_reply(output: str, request: LLMRequest | TextRequest) -> _Reply:
     try:
-        data = json.loads(output)
+        return _message_reply(json.loads(output), request, agent="claude")
+    except ValueError:
+        raise TransientError("Claude 没有返回完整回答，请确认登录状态后重试") from None
+
+
+def _message_reply(data: Any, request: LLMRequest | TextRequest, *, agent: str) -> _Reply:
+    try:
         if not isinstance(data, dict) or data.get("is_error"):
             raise ValueError
-        structured = data.get("structured_output")
+        structured = data.get("structured_output") if agent == "claude" else None
         text = (
             json.dumps(structured, ensure_ascii=False) if structured is not None else data["result"]
         )
@@ -35,16 +41,25 @@ def _claude_reply(output: str, request: LLMRequest | TextRequest) -> _Reply:
         usage = data.get("usage") or {}
         models = data.get("modelUsage") or {}
         model = next(iter(models), request.model)
+        input_estimate = estimate_tokens(request.system + request.user)
+        output_estimate = estimate_tokens(text)
+        input_tokens = (
+            _usage(usage.get("input_tokens"), input_estimate)
+            + _usage(usage.get("cache_read_input_tokens"), 0)
+            + _usage(usage.get("cache_creation_input_tokens"), 0)
+        )
+        output_tokens = _usage(usage.get("output_tokens"), output_estimate)
+        if agent == "qoder":
+            input_tokens = input_tokens or input_estimate
+            output_tokens = output_tokens or output_estimate
         return _Reply(
             text,
-            f"local:claude/{model}",
-            _usage(usage.get("input_tokens"), estimate_tokens(request.system + request.user))
-            + _usage(usage.get("cache_read_input_tokens"), 0)
-            + _usage(usage.get("cache_creation_input_tokens"), 0),
-            _usage(usage.get("output_tokens"), estimate_tokens(text)),
+            f"local:{agent}/{model}",
+            input_tokens,
+            output_tokens,
         )
     except (KeyError, ValueError, TypeError, AttributeError):
-        raise TransientError("Claude 没有返回完整回答，请确认登录状态后重试") from None
+        raise TransientError("Agent 没有返回完整回答，请确认登录状态后重试") from None
 
 
 def _codex_reply(output: str, request: LLMRequest | TextRequest) -> _Reply:

@@ -151,11 +151,71 @@ def test_discovery_never_calls_model_and_preserves_known_order(
 
     monkeypatch.setattr(module, "_run", run)
     found = module.discover_agents()
-    assert [item.id for item in found] == ["claude", "codex", "pi", "antigravity", "hermes"]
+    assert [item.id for item in found] == [
+        "claude",
+        "codex",
+        "pi",
+        "antigravity",
+        "hermes",
+        "qoder",
+    ]
     assert all(args[1:] == ["--version"] for args in commands)
     assert found[0].version == "test 1.0"
     assert not found[2].installed
     assert not found[3].supported and not found[4].supported
+
+
+@pytest.mark.parametrize("command", ["qodercli", "qoderclicn", "qoder", "qodercn"])
+def test_qoder_cli_discovery_and_call_use_the_same_executable(monkeypatch, command):
+    executable = f"/fake/{command}"
+    monkeypatch.setattr(module, "_executable", lambda name: executable if name == command else None)
+    fixture = Path(__file__).parents[1] / "fixtures/structured_streaming/qoder.jsonl"
+    args_seen = []
+
+    def run(args, **kwargs):
+        if args[1:] == ["--version"]:
+            return (0, "1.1.91", "")
+        args_seen.extend(args)
+        assert kwargs["text"].endswith(request().user)
+        assert kwargs["cwd"].is_dir()
+        return (0, fixture.read_text(), "")
+
+    monkeypatch.setattr(module, "_run", run)
+    info = next(item for item in module.discover_agents() if item.id == "qoder")
+    assert info.installed and info.supported and info.version == "1.1.91"
+    assert info.executable == executable
+    result = LocalAgentLLM("local_qoder", {"agent": "qoder"}).complete(request())
+    assert result.data == {"answer": "论文"}
+    assert result.cost_usd is None and result.input_tokens == 100
+    assert args_seen[0] == executable
+    assert args_seen[args_seen.index("--tools") + 1] == ""
+    assert set(args_seen[args_seen.index("--disallowed-tools") + 1].split(",")) == {
+        "mcp_call",
+        "mcp_get",
+        "mcp_list",
+    }
+    assert args_seen[args_seen.index("--setting-sources") + 1] == ""
+    assert args_seen[args_seen.index("--settings") + 1] == '{"disableAllHooks":true}'
+    assert args_seen[args_seen.index("--mcp-config") + 1] == '{"mcpServers":{}}'
+    assert args_seen[args_seen.index("--permission-mode") + 1] == "dont_ask"
+    assert "--strict-mcp-config" in args_seen and "--no-session-persistence" in args_seen
+    assert (
+        json.dumps(SCHEMA, ensure_ascii=False) in args_seen[args_seen.index("--system-prompt") + 1]
+    )
+
+
+def test_qoder_binds_optional_model_effort_and_images(tmp_path):
+    image = LLMImage("image/png", "aW1hZ2U=")
+    args = args_module.build_args(
+        "/fake/qodercli",
+        "qoder",
+        tmp_path,
+        LLMRequest("ask", "custom-model", "system", "question", SCHEMA, (image,)),
+        reasoning_effort="xhigh",
+    )
+    assert "--model=custom-model" in args
+    assert args[args.index("--reasoning-effort") + 1] == "xhigh"
+    assert Path(args[args.index("--attachment") + 1]).read_bytes() == b"image"
 
 
 def test_discovery_survives_broken_cli(monkeypatch: pytest.MonkeyPatch) -> None:

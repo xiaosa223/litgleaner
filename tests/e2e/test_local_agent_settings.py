@@ -54,6 +54,9 @@ def agent_ui(harness, monkeypatch):
         SimpleNamespace(
             id="pi", name="Pi", installed=True, supported=False, version="1.0", detail="暂未接入"
         ),
+        SimpleNamespace(
+            id="qoder", name="Qoder", installed=True, supported=True, version="1.1.91", detail=None
+        ),
     )
     monkeypatch.setattr(service_models, "discover_agents", lambda: items)
     monkeypatch.setattr(service_models, "LocalAgentLLM", lambda *args: peer)
@@ -64,26 +67,31 @@ def agent_ui(harness, monkeypatch):
     ui.client.close()
 
 
-def test_discovery_does_not_call_model_and_selection_persists_with_api_fallback(agent_ui):
+@pytest.mark.parametrize("agent", ["codex", "qoder"])
+def test_discovery_does_not_call_model_and_selection_persists_with_api_fallback(agent_ui, agent):
     ui = agent_ui
+    assert ui.client.put("/api/settings/models", json=draft(tasks=["ask"])).is_success
+    previous_route = ui.runtime.snapshot().llm.require_route("ask")
     before = load_config(ui.harness.root / "config").llm
     view = ui.client.get(PATH).json()
-    assert view["selected"] is None and len(view["agents"]) == 3
+    assert view["selected"] is None and len(view["agents"]) == 4
     assert ui.peer.requests == []
-    selected = ui.client.put(PATH, json={"selected": "codex", "disabled": ["pi"]})
+    selected = ui.client.put(PATH, json={"selected": agent, "disabled": ["pi"]})
     assert selected.status_code == 200
-    assert selected.json()["selected"] == "codex"
+    assert selected.json()["selected"] == agent
     config = load_config(ui.harness.root / "config")
-    assert config.llm.local_agents.selected == "codex"
+    assert config.llm.local_agents.selected == agent
     assert config.llm.local_agents.disabled == ("pi",)
     assert config.llm.tasks == before.tasks
     assert config.llm.providers == before.providers
     assert ui.runtime.snapshot().llm.require_route("ask").llm is ui.peer
-    rebuilt = bootstrap.build_llm(config, ui.harness.ctx.store, ui.harness.clock)
+    rebuilt = bootstrap.build_llm(config, ui.harness.ctx.store, ui.harness.clock, ui.secrets)
     assert rebuilt.require_route("ask").llm is ui.peer
-    result = ui.client.put(PATH, json={"selected": None, "disabled": ["codex", "pi"]})
+    result = ui.client.put(PATH, json={"selected": None, "disabled": [agent, "pi"]})
     assert result.status_code == 200
-    assert ui.runtime.snapshot().llm.routes.keys() == ui.harness.ctx.llm.routes.keys()
+    restored_route = ui.runtime.snapshot().llm.require_route("ask")
+    assert restored_route.model == previous_route.model
+    assert restored_route.provider_version == previous_route.provider_version
     assert ui.peer.requests == []
 
 
@@ -109,19 +117,20 @@ def test_unavailable_or_disabled_selection_is_rejected_without_config_write(
     assert path.read_bytes() == before and not ui.peer.requests
 
 
-def test_probe_is_explicit_does_not_activate_and_does_not_expose_cli_errors(agent_ui):
+@pytest.mark.parametrize("agent", ["codex", "qoder"])
+def test_probe_is_explicit_does_not_activate_and_does_not_expose_cli_errors(agent_ui, agent):
     ui = agent_ui
-    response = ui.client.post(PATH + "/test", json={"agent": "codex"})
+    response = ui.client.post(PATH + "/test", json={"agent": agent})
     assert response.json() == {"ok": True, "code": None}
     assert ui.runtime.agents_view().selected is None
     assert len(ui.peer.requests) == 1
     assert ui.runtime.snapshot().store.runs.llm_call_count("configuration_test") == 1
     ui.peer.fail = True
-    response = ui.client.post(PATH + "/test", json={"agent": "codex"})
+    response = ui.client.post(PATH + "/test", json={"agent": agent})
     assert response.json() == {"ok": False, "code": "agent_test_failed"}
     assert "private" not in response.text
-    ui.client.put(PATH, json={"selected": None, "disabled": ["codex"]})
-    response = ui.client.post(PATH + "/test", json={"agent": "codex"})
+    ui.client.put(PATH, json={"selected": None, "disabled": [agent]})
+    response = ui.client.post(PATH + "/test", json={"agent": agent})
     assert response.json()["code"] == "agent_disabled"
     assert len(ui.peer.requests) == 2
 
@@ -143,7 +152,8 @@ def test_settings_mutations_require_csrf(agent_ui):
     assert not ui.peer.requests
 
 
-def test_local_question_receives_real_paper_and_memory_and_verifies_citations(agent_ui):
+@pytest.mark.parametrize("agent", ["codex", "qoder"])
+def test_local_question_receives_real_paper_and_memory_and_verifies_citations(agent_ui, agent):
     ui = agent_ui
     a = _paper(ui.harness, "main")
     b = _paper(ui.harness, "memory", "A survival mechanism explains the treatment.")
@@ -151,7 +161,7 @@ def test_local_question_receives_real_paper_and_memory_and_verifies_citations(ag
         NewAnnotation(b, "note", None, None, None, "My survival treatment observation."),
         ui.harness.ctx.now_iso(),
     )
-    assert ui.client.put(PATH, json={"selected": "codex", "disabled": []}).status_code == 200
+    assert ui.client.put(PATH, json={"selected": agent, "disabled": []}).status_code == 200
     ui.peer.response = {
         "statements": [
             {
