@@ -18,6 +18,7 @@ from litgleaner.application.survey import (
 )
 from litgleaner.application.survey_active import ActiveSurvey, active_surveys
 from litgleaner.application.survey_plan import require_topic
+from litgleaner.application.survey_results import goal_coverage
 from litgleaner.application.topic_profile import ProfileGuess, infer_profile
 from litgleaner.application.topic_setup import MAX_GOALS, MAX_NAME, TopicSummary, topic_summaries
 from litgleaner.domain.errors import ConfigError, InvalidRequest
@@ -89,10 +90,24 @@ def _install_retry_route(app: FastAPI) -> None:
         return {"retried": retry_waiting(ctx, topic_id, run_id)}
 
 
+def _install_survey_results(app: FastAPI) -> None:
+    @app.get("/api/topics/{topic_id}/survey/rounds")
+    def survey_rounds(
+        ctx: Context, topic_id: str, limit: int = Query(default=100, ge=1, le=1000)
+    ) -> tuple[SurveyRound, ...]:
+        require_topic(ctx, topic_id)
+        return ctx.store.surveys.rounds(topic_id, limit=limit)
+
+    @app.get("/api/topics/{topic_id}/survey/goals")
+    def survey_goals(ctx: Context, topic_id: str) -> dict[str, int]:
+        return goal_coverage(ctx, require_topic(ctx, topic_id))
+
+
 def install_topic_routes(app: FastAPI) -> None:
     _install_document_route(app)
     _install_active_route(app)
     _install_retry_route(app)
+    _install_survey_results(app)
     install_topic_map_routes(app)
     install_topic_draft_routes(app)
     install_topic_settings_routes(app)
@@ -131,10 +146,3 @@ def install_topic_routes(app: FastAPI) -> None:
     @app.get("/api/topics/{topic_id}/survey/runs/{run_id}")
     def survey_status(ctx: Context, topic_id: str, run_id: str) -> SurveyStatus:
         return status(ctx, topic_id, run_id)
-
-    @app.get("/api/topics/{topic_id}/survey/rounds")
-    def survey_rounds(
-        ctx: Context, topic_id: str, limit: int = Query(default=100, ge=1, le=1000)
-    ) -> tuple[SurveyRound, ...]:
-        require_topic(ctx, topic_id)
-        return ctx.store.surveys.rounds(topic_id, limit=limit)

@@ -1,3 +1,4 @@
+import { GoalLabel } from "../GoalLabel";
 import {
   FACET_LABELS,
   facetMarkClass,
@@ -81,7 +82,7 @@ function GoalSection({ step, groups, onJump }: {
           <div className="tag" style={{ fontWeight: 600 }}>{entry.topic_name}</div>
           {links.map((link, idx) => (
             <div key={`${link.goal_id}-${idx}`} style={{ marginTop: 6 }}>
-              <div className="tag">{entry.goals?.[link.goal_id] ?? link.goal_id}</div>
+              <GoalLabel id={link.goal_id} topicId={topicId} goalNames={entry.goals} />
               <ModelText text={link.reuse} />
               {link.quote && link.verified && (
                 <AuthorQuote quote={link.quote} page={link.page} label="原文 · 已核验"

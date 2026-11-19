@@ -40,3 +40,9 @@ test("状态有变化才需要刷新阅读页", () => {
   assert.equal(parseChanged(before, paper(true, true, "parsed")), true);
   assert.equal(parseChanged(before, paper(true, false, "failed")), true);
 });
+
+test("结构化全文补上 PDF 后继续检查新页码，已知正文始终可读", () => {
+  assert.equal(parseNote(paper(true, true, "available"))?.waiting, true);
+  assert.equal(parseNote(paper(true, true, "available"), true)?.waiting, false);
+  assert.equal(parseChanged(paper(true, true, "available"), paper(true, true, "parsed")), true);
+});

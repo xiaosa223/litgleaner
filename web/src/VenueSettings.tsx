@@ -4,12 +4,9 @@ import { Modal, useToast } from "./ui";
 import { useAsync } from "./useAsync";
 import { Wait } from "./Wait";
 
-const SAMPLE_CSV = `name,issn,tier,impact_factor,aliases
-IEEE Transactions on Pattern Analysis and Machine Intelligence,0162-8828,CCF-A,20.8,TPAMI
-Advances in Neural Information Processing Systems,,CCF-A,,NeurIPS|NIPS
-International Conference on Learning Representations,,CCF-A,,ICLR
-Nature Communications,2041-1723,中科院一区,14.7,Nat Commun
-Journal of Neural Engineering,1741-2560,中科院二区,3.7,JNE`;
+const SAMPLE_CSV = `name,issn,publisher,indexes,system,year,subject,source,tier,impact_factor,aliases
+示例期刊,,示例出版者,示例索引,示例体系,2025,示例学科,示例来源,Q1,5.0,
+示例期刊,,,,示例体系,2024,示例学科,示例来源,Q2,3.5,`;
 
 export function VenueSettings() {
   const toast = useToast();
@@ -79,7 +76,8 @@ export function VenueSettings() {
       {open && (
         <Modal title="导入期刊分级与影响因子" onClose={() => setOpen(false)} width={600}>
           <p className="tag" style={{ marginTop: 0 }}>
-            支持逗号（CSV）或制表符（TSV），表头可含 <code>name</code>（刊名/会议名）、<code>issn</code>、<code>tier</code>（如 CCF-A、中科院一区、Q1）、<code>impact_factor</code>、<code>aliases</code>（简称用 <code>|</code> 分隔）。
+            支持 CSV 和 TSV。用 <code>name</code> 或 <code>issn</code> 匹配刊物，可填 <code>publisher</code> 和 <code>indexes</code>（多个用 <code>|</code> 分隔）。
+            每个年度、学科和来源单独一行。填写 <code>tier</code> 或 <code>impact_factor</code> 时，可用 <code>system</code>、<code>year</code>、<code>subject</code>、<code>source</code> 记录出处。原有简表仍可导入。
           </p>
           <div className="row" style={{ gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
             <label className="ghost sm" style={{ cursor: "pointer" }}>

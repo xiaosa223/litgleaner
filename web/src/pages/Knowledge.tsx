@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { reviewBar } from "../knowledgeBase";
 import { paperPageLink } from "../pageLink";
-import { navigate, paths } from "../router";
+import { navigate, paths, useQueryField } from "../router";
 import type { Mastery } from "../types";
 import { SpaLink, UserText } from "../ui";
 import { useAsync } from "../useAsync";
@@ -29,7 +29,7 @@ function ReviewBar({ version }: { version: number }) {
 
 function Notes() {
   const [loaded] = useAsync((signal?: AbortSignal) => api.notes(signal), []);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useQueryField<string>("notes", "");
   if (loaded.state === "loading") return <div className="skeleton" aria-busy aria-label="正在加载笔记" />;
   if (loaded.state === "error") return <div className="view-msg">{loaded.message}</div>;
   const q = query.trim().toLowerCase();
@@ -46,7 +46,7 @@ function Notes() {
       </div>
       {shown.length === 0 && <div className="empty"><p>没有符合条件的笔记。</p></div>}
       {shown.map(({ annotation: a, paper_title }) => (
-        <div className="note-item" key={a.id}>
+        <div className="note-item" key={a.id} data-workspace-anchor={a.id}>
           <div className="from">
             <SpaLink className="link" href={paperPageLink(a.paper_id, a.page)}>《{paper_title}》{a.page !== null ? ` · 第 ${a.page + 1} 页` : ""}<ArrowUpRight size={12} aria-hidden /></SpaLink>
           </div>
@@ -59,7 +59,7 @@ function Notes() {
 }
 
 export function Knowledge() {
-  const [tab, setTab] = useState<Tab>("concepts");
+  const [tab, setTab] = useQueryField<Tab>("tab", "concepts", TAB_ORDER);
   const [version, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);
   const tabsRef = useIndicator<HTMLDivElement>();

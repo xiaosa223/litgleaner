@@ -2,7 +2,7 @@ from typing import Annotated, cast
 
 from fastapi import Depends, FastAPI, Request
 
-from litgleaner.application import rubric_settings
+from litgleaner.application import rubric_preview, rubric_settings
 from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.errors import InvalidRequest
 from litgleaner.ports.rubric_settings import (
@@ -40,6 +40,12 @@ def install_rubric_routes(app: FastAPI) -> None:
     @app.get("/api/topics/{topic_id}/rubric")
     def topic_rubric(ctx: Context, topic_id: str) -> TopicRubricView:
         return rubric_settings.view(ctx, topic_id)
+
+    @app.post("/api/topics/{topic_id}/rubric/preview")
+    def preview_rubric(
+        ctx: Context, topic_id: str, body: RubricUpdateBody
+    ) -> rubric_preview.RankingPreview:
+        return rubric_preview.preview(ctx, topic_id, body)
 
     @app.put("/api/topics/{topic_id}/rubric")
     def save_rubric(settings: Settings, topic_id: str, body: RubricUpdateBody) -> SavedTopicRubric:

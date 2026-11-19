@@ -11,6 +11,7 @@ import { Wait } from "../Wait";
 import { SurveyFlow, type SurveyFlowState } from "../SurveyFlow";
 import { allFailed, receiptGroups, receiptNote, uncoveredLines } from "../surveyReceipts";
 import { candidateGroups, rejectedNote, unanchored } from "../surveyCandidates";
+import type { TopicGoal } from "../types";
 
 const POLL_MS = 5000;
 const runKey = (topicId: string) => `survey-run:${topicId}`;
@@ -64,25 +65,25 @@ function ConfirmSurvey({ plan, busy, error, onStart, onClose }: {
 function Receipts({ sources }: { sources: SurveyRound["sources"] }) {
   const groups = receiptGroups(sources);
   return (
-    <div className="panel-card">
-      <h4>最近一轮检索的来源</h4>
+    <details className="panel-card survey-receipts">
+      <summary>最近一轮检索记录</summary>
       {groups.length === 0 && <div className="tag">没有记录来源回执。</div>}
       {groups.map((group) => (
         <div className="rcpt" key={group.source}>
-          <div className="rcpt-row rcpt-src"><span>{group.label}</span><span className="num">{group.fetched} 篇</span></div>
+          <div className="rcpt-row rcpt-src"><span>{group.label} API</span><span className="num">{group.fetched} 条</span></div>
           {group.rows.map((row) => {
             const note = receiptNote(row);
             return (
               <div className="rcpt-item" key={row.mode}>
-                <div className="rcpt-row"><span>{row.modeLabel}</span><span className={`num${allFailed(row) ? " bad" : ""}`}>{allFailed(row) ? "失败" : `${row.fetched} 篇`}</span></div>
+                <div className="rcpt-row"><span>{row.modeLabel}</span><span className={`num${allFailed(row) ? " bad" : ""}`}>{allFailed(row) ? "失败" : `${row.fetched} 条`}</span></div>
                 {note && <div className="rcpt-note">{note}</div>}
               </div>
             );
           })}
         </div>
       ))}
-      {groups.length > 0 && <div className="tag" style={{ marginTop: 6 }}>篇数是各次查询取回的条目相加，同一篇论文可能被不同来源或不同查询重复取回。</div>}
-    </div>
+      {groups.length > 0 && <div className="tag" style={{ marginTop: 6 }}>条数是各次查询取回的记录之和，同一篇论文可能重复出现。</div>}
+    </details>
   );
 }
 
@@ -105,12 +106,12 @@ function Rounds({ rounds }: { rounds: SurveyRound[] }) {
         </tbody>
       </table>
       <div className="two" style={{ marginTop: 20 }}>
-        <Receipts sources={last.sources} />
         <div className="panel-card">
           <h4>没有覆盖的范围</h4>
           {gaps.length === 0 ? <div className="tag">没有记录到明显的缺口。</div> : <ul className="gap-list">{gaps.map((line) => <li key={line}>{line}</li>)}</ul>}
-          <div className="tag" style={{ marginTop: 6 }}>覆盖度只说明在上面这些来源里还能找到多少新论文，不代表“全了”。</div>
+          <div className="tag" style={{ marginTop: 6 }}>本轮比例按新增相关论文数除以去重候选数计算。</div>
         </div>
+        <Receipts sources={last.sources} />
       </div>
     </>
   );
@@ -122,14 +123,14 @@ function Summary({ rounds, busy, onStart, onRoute }: {
   const totals = surveyTotals(rounds);
   const advice = surveyAdvice(rounds);
   const last = rounds[rounds.length - 1];
-  const candidates = useRolling(totals.candidates);
+  const candidates = useRolling(last.candidates);
   const fresh = useRolling(totals.fresh);
   const relevant = useRolling(totals.relevant);
   return (
     <>
       <div className="stats">
-        <div className="stat"><b>{candidates}</b><span>检索到的候选论文</span></div>
-        <div className="stat"><b>{fresh}</b><span>新加入的论文</span></div>
+        <div className="stat"><b>{candidates}</b><span>最近一轮去重候选</span></div>
+        <div className="stat"><b>{fresh}</b><span>累计新增论文</span></div>
         <div className="stat"><b>{relevant}</b><span>其中与课题相关</span></div>
         <div className={`stat${advice?.covered ? " good" : ""}`}><b>{last.coverage === null ? "—" : pct(last.coverage)}</b><span>最近一轮里新的相关论文</span></div>
       </div>
@@ -183,7 +184,21 @@ function useSurveyRun(topicId: string, onFinished: (status: SurveyStatus) => voi
   return { run, running: runId !== null, track };
 }
 
-export function SurveyTab({ topicId, onRoute }: { topicId: string; onRoute?: () => void }) {
+function GoalCoverage({ topicId, goals, completed }: { topicId: string; goals: TopicGoal[]; completed: number }) {
+  const [result, retry] = useAsync(() => topicApi.surveyGoals(topicId), [topicId, completed]);
+  return (
+    <section className="query-block" aria-label="研究目标覆盖">
+      <h2 className="block-title">研究目标覆盖</h2>
+      {result.state === "loading" && <Wait>正在读取原文依据…</Wait>}
+      {result.state === "error" && <p className="tag">{result.message} <button className="ghost sm" onClick={retry}>重试</button></p>}
+      {result.state === "ready" && <ol className="gap-list">
+        {goals.map(goal => <li key={goal.id}>{goal.text} · {result.data[goal.id] ? `${result.data[goal.id]} 篇有核验原文` : "尚无核验原文"}</li>)}
+      </ol>}
+    </section>
+  );
+}
+
+export function SurveyTab({ topicId, goals, onRoute }: { topicId: string; goals: TopicGoal[]; onRoute?: () => void }) {
   const toast = useToast();
   const requireModel = useModelSetup();
   const [roundsState, reloadRounds] = useAsync(() => topicApi.rounds(topicId), [topicId]);
@@ -234,6 +249,7 @@ export function SurveyTab({ topicId, onRoute }: { topicId: string; onRoute?: () 
       ) : (
         <>
           <Summary rounds={rounds} busy={flow !== null} onStart={() => void preview()} onRoute={onRoute} />
+          {goals.length > 0 && <GoalCoverage topicId={topicId} goals={goals} completed={rounds.length} />}
           <Rounds rounds={rounds} />
         </>
       )}

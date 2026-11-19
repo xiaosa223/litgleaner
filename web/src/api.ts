@@ -16,6 +16,7 @@ import type {
 } from "./topicExport";
 import type { MapPreview, MapStatus, MapView, ReadingRoute, SurveyPreview, SurveyRound, SurveyStatus, TopicSummary } from "./topicView";
 import type {
+  RankingPreview,
   RubricCatalogView,
   RubricUpdateBody,
   SavedTopicRubric,
@@ -28,6 +29,7 @@ import type {
   BlockTranslation,
   DocumentView,
   Inbox,
+  RecommendationPage,
   LibraryFilters,
   LibraryPage,
   NewAnnotation,
@@ -183,7 +185,13 @@ async function streamTranslation(path: string, body: unknown, handlers: Translat
 }
 
 export const api = {
-  inbox: () => get<Inbox>("/api/inbox"),
+  inbox: () => get<Inbox>("/api/inbox?fresh_only=true&limit=5"),
+  recommendations: (topicId: string | undefined, offset: number, limit: number) => {
+    const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+    if (topicId) params.set("topic_id", topicId);
+    else params.set("fresh_only", "true");
+    return get<RecommendationPage>(`/api/recommendations?${params}`);
+  },
   library: (filters: LibraryFilters = {}, signal?: AbortSignal) => {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(filters)) {
@@ -220,7 +228,8 @@ export const api = {
     send<void>("DELETE", `/api/annotations/${encodeURIComponent(annotationId)}`),
   /** 按 DOI、arXiv 编号或链接添加论文，返回论文编号。 */
   addPaper: (item: Identified) => send<AddedPaper>("POST", "/api/inbox/papers", { text: item.value }),
-  uploadPaper: (file: File, identifier: string | null) => upload<AddedPaper>("/api/inbox/files", file, identifier),
+  uploadPaper: (file: File, identifier: string | null, paperId?: string) =>
+    upload<AddedPaper>(paperId ? `/api/inbox/files?${new URLSearchParams({ paper_id: paperId })}` : "/api/inbox/files", file, identifier),
   qaThreads: (scope: QaScope) =>
     get<QaThread[]>(`/api/qa/threads?${new URLSearchParams(scope.scope === "paper" ? { scope: "paper", paper_id: scope.paperId } : { scope: "library" })}`),
   createQaThread: (scope: QaScope) =>
@@ -266,7 +275,7 @@ export const api = {
   /** 用户修正元数据：只在显示处覆盖来源元数据（ADR 0011）；空串撤销该字段的修正。 */
   saveMetadata: (id: string, fields: Partial<Record<MetadataField, string>>) =>
     send<MetadataView>("PUT", `${paperPath(id)}/metadata`, fields),
-  notes: (signal?: AbortSignal) => get<NoteView[]>("/api/notes?limit=200", signal),
+  notes: (signal?: AbortSignal, limit = 200) => get<NoteView[]>(`/api/notes?limit=${limit}`, signal),
   pendingMerges: () => get<MergeView[]>("/api/knowledge/merges"),
   /** 确认或删除模型提议的概念关系、疑似重复；只记一条决定，可以改主意。 */
   decideConcept: (target: string, decision: "confirmed" | "rejected") =>
@@ -367,6 +376,8 @@ export const topicApi = {
   downloadOutline: (id: string, resultId: string) =>
     downloadGet(`${topicPath(id)}/exports/outline?result_id=${encodeURIComponent(resultId)}`),
   rubric: (id: string) => get<TopicRubricView>(`${topicPath(id)}/rubric`),
+  surveyGoals: (id: string) => get<Record<string, number>>(`${topicPath(id)}/survey/goals`),
+  previewRubric: (id: string, body: RubricUpdateBody) => send<RankingPreview>("POST", `${topicPath(id)}/rubric/preview`, body),
   saveRubric: (id: string, body: RubricUpdateBody) => send<SavedTopicRubric>("PUT", `${topicPath(id)}/rubric`, body),
   reassessRubric: (id: string) => send<{ queued: number }>("POST", `${topicPath(id)}/rubric/reassess`, {}),
 };

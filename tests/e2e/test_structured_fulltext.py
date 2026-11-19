@@ -136,3 +136,24 @@ def test_acquire_keeps_successful_track_and_only_retries_when_both_fail(harness,
         assert bool(state.source_sha256) == (mode == "structured")
         AcquireStage().process(replace(ctx, fulltext=()), payload)
         assert ctx.store.papers.get_fulltext(paper_id) == state
+
+
+def test_attach_pdf_to_structured_paper_keeps_existing_document_until_aligned(harness):
+    paper_id = _inbox(harness, "NoPDF structured")
+    ctx = replace(harness.ctx, fulltext=(FakeFullText((_HTML, "html")),))
+    payload = {"paper_id": paper_id}
+    AcquireStage().process(ctx, payload)
+    ParseStage().process(ctx, payload)
+    before = ctx.store.papers.get_fulltext(paper_id)
+    pdf = make_pdf([["Paper title", "Abstract"], ["The full text explains a method."]])
+    inbox.add_pdf(ctx, "anonymous.pdf", pdf, None, paper_id=paper_id)
+    after = ctx.store.papers.get_fulltext(paper_id)
+    assert after.doc_key == before.doc_key and after.source_sha256 == before.source_sha256
+    assert reader.paper_view(ctx, paper_id).source_format == "html"
+    assert list(ParseStage().plan(ctx))
+    ParseStage().process(ctx, payload)
+    assert reader.paper_view(ctx, paper_id).has_document
+    assert reader.paper_view(ctx, paper_id).source_format == "html"
+    aligned = ctx.store.papers.get_fulltext(paper_id)
+    assert aligned.doc_key != before.doc_key and aligned.source_provider == before.source_provider
+    assert load_document(ctx, aligned.doc_key).blocks[-1].page == 1

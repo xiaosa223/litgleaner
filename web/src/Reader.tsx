@@ -8,6 +8,7 @@ import { Panel, type Tab } from "./panel/Panel";
 import { pageFromSearch, paperPageLink } from "./pageLink";
 import { navigate } from "./router";
 import { selectForQa, type QaSelection } from "./qa";
+import { AttachPdf } from "./AddPaper";
 import { usePdf } from "./pdf";
 import { MOD } from "./platform";
 import { PdfView, type BlockAction, type Focus, type PdfZoom } from "./PdfView";
@@ -81,7 +82,7 @@ export function Reader({ paperId }: { paperId: string }) {
     }, PARSE_POLL_MS);
     return () => { alive = false; window.clearInterval(timer); };
   }, [waiting, reload, paperId]);
-  const [docState] = useAsync(() => (paper?.has_document ? api.document(paperId) : Promise.resolve(null)), [paperId, paper?.has_document]);
+  const [docState] = useAsync(() => (paper?.has_document ? api.document(paperId) : Promise.resolve(null)), [paperId, paper?.has_document, paper?.fulltext_status]);
   const doc = docState.state === "ready" ? docState.data : null;
   const { pdf, error: pdfError } = usePdf(paper?.has_pdf ? api.pdfUrl(paperId) : null);
   const [costState, reloadCosts] = useAsync(() => api.costs(paperId), [paperId]);
@@ -312,8 +313,9 @@ export function Reader({ paperId }: { paperId: string }) {
               <MetadataPrompt paper={data} onSaved={reload} onlyWhenPending />
             </div>
           )}
-          {!data.has_pdf && !data.has_document && (
-            <article className="flow"><h1>{data.title}</h1><div className="degraded">还没有全文，下面是摘要。</div><p>{data.abstract ?? "（无摘要）"}</p></article>
+          {!data.has_pdf && (data.has_document
+            ? <div className="degraded"><AttachPdf paper={{ id: paperId, title: data.title }} onAdded={reload} /></div>
+            : <article className="flow"><h1>{data.title}</h1><div className="degraded">还没有全文，下面是摘要。 <AttachPdf paper={{ id: paperId, title: data.title }} onAdded={reload} /></div><p>{data.abstract ?? "（无摘要）"}</p></article>
           )}
           {parsing && <div className="degraded parse-note" role="status">{parsing.text}</div>}
           {view === "pdf" && pdfError && <div className="view-msg">{pdfError}</div>}

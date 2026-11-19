@@ -75,11 +75,25 @@ def _session_routes(app: FastAPI, security: LocalSecurity) -> None:
         return {"csrf_token": security.csrf_token(request.cookies.get(SESSION_COOKIE))}
 
 
-def _paper_routes(app: FastAPI) -> None:
+def _recommendation_routes(app: FastAPI) -> None:
     @app.get("/api/inbox")
-    def inbox(ctx: Context) -> reader.Inbox:
-        return reader.inbox(ctx)
+    def inbox(
+        ctx: Context, fresh_only: bool = False, limit: int = Query(200, ge=1, le=200)
+    ) -> reader.Inbox:
+        return reader.inbox(ctx, fresh_only, limit)
 
+    @app.get("/api/recommendations")
+    def recommendations(
+        ctx: Context,
+        topic_id: str | None = None,
+        fresh_only: bool = False,
+        limit: int = Query(25, ge=1, le=200),
+        offset: int = Query(0, ge=0),
+    ) -> reader.RecommendationPage:
+        return reader.recommendation_page(ctx, topic_id, fresh_only, limit, offset)
+
+
+def _paper_routes(app: FastAPI) -> None:
     @app.get("/api/costs")
     def costs(ctx: Context, paper_id: str | None = None) -> dict[str, float | None]:
         paper_usd = ctx.store.runs.llm_cost_for_paper(paper_id) if paper_id else None
@@ -152,13 +166,19 @@ def _inbox_routes(app: FastAPI) -> None:
         return inbox.add_identifier(ctx, body.text)
 
     @app.post(UPLOAD_PATH)
-    async def upload_paper(ctx: Context, request: Request) -> InboxItem:
+    async def upload_paper(
+        ctx: Context,
+        request: Request,
+        paper_id: str | None = Query(default=None, min_length=1, max_length=200),
+    ) -> InboxItem:
         if request.headers.get("content-type", "").split(";")[0].strip() != "application/pdf":
             raise InvalidRequest("请求体必须是 PDF 文件（Content-Type: application/pdf）")
         name = unquote(request.headers.get("x-file-name", ""))[:255] or "未命名论文.pdf"
         identifier = (request.headers.get("x-identifier") or "")[:300] or None
         content = await request.body()
-        return await run_in_threadpool(inbox.add_pdf, ctx, name, content, identifier)
+        return await run_in_threadpool(
+            inbox.add_pdf, ctx, name, content, identifier, paper_id=paper_id
+        )
 
 
 def _user_routes(app: FastAPI) -> None:
@@ -255,6 +275,7 @@ def create_app(
     topic_settings: TopicSettings | None = None,
     system_settings: SystemSettings | None = None,
     rubric_settings: RubricSettings | None = None,
+    wake_interactive: Callable[[], None] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="拾穗领读器", docs_url=None, redoc_url=None, openapi_url=None)
     install_guard(app, security)
@@ -274,13 +295,14 @@ def create_app(
         return JSONResponse({"code": "invalid_request", "detail": str(error)}, status_code=422)
 
     _session_routes(app, security)
+    _recommendation_routes(app)
     _paper_routes(app)
     _user_routes(app)
     _inbox_routes(app)
     install_model_routes(app)
     install_agent_routes(app)
     install_system_settings_routes(app)
-    install_qa_routes(app)
+    install_qa_routes(app, wake_interactive)
     install_knowledge_routes(app)
     install_learning_routes(app)
     install_memory_routes(app)

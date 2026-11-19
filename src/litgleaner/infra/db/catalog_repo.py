@@ -2,9 +2,10 @@
 
 import json
 from collections.abc import Mapping
+from dataclasses import asdict
 from typing import Any
 
-from sqlalchemy import Select, and_, func, literal, or_, select, union
+from sqlalchemy import Select, and_, func, literal, or_, select, text, union
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Subquery
 
@@ -20,7 +21,46 @@ from litgleaner.infra.db.schema import (
     topic_state,
     triage,
 )
-from litgleaner.ports.catalog import CatalogEntry, CatalogQuery, CatalogResult
+from litgleaner.ports.catalog import (
+    CatalogEntry,
+    CatalogQuery,
+    CatalogResult,
+    Recommendation,
+    RecommendationScope,
+)
+
+_RECOMMENDATIONS = """
+WITH scopes AS (
+    SELECT value->>'topic_id' AS topic_id, value->>'topic_hash' AS topic_hash,
+           value->>'semantic_hash' AS semantic_hash, value->>'policy_hash' AS policy_hash,
+           value->'tiers' AS tiers
+    FROM json_each(:scopes)
+), latest AS (
+    SELECT a.paper_id, a.topic_id, MAX(a.id) AS assessment_id
+    FROM assessment a JOIN scopes s USING(topic_id, topic_hash, semantic_hash)
+    GROUP BY a.paper_id, a.topic_id
+), current_score AS (
+    SELECT l.paper_id, l.topic_id, l.assessment_id, sc.score, sc.tier, sc.provisional,
+           a.created_at, sc.tier IN (SELECT value FROM json_each(s.tiers)) AS eligible
+    FROM latest l JOIN scopes s USING(topic_id)
+    JOIN assessment a ON a.id = l.assessment_id
+    JOIN score sc ON sc.assessment_id = l.assessment_id AND sc.policy_hash = s.policy_hash
+), pushed AS (
+    SELECT di.paper_id, d.topic_id, MAX(d.created_at) AS pushed_at
+    FROM digest_item di JOIN digest d ON d.id = di.digest_id
+    WHERE :topic IS NULL OR d.topic_id = :topic
+    GROUP BY di.paper_id, d.topic_id
+), candidates AS (
+    SELECT paper_id, topic_id FROM pushed
+    UNION
+    SELECT paper_id, topic_id FROM current_score WHERE eligible
+)
+SELECT c.paper_id, c.topic_id, p.pushed_at, s.assessment_id, s.score, s.tier, s.provisional,
+       r.status
+FROM candidates c LEFT JOIN current_score s USING(paper_id, topic_id)
+LEFT JOIN pushed p USING(paper_id, topic_id) LEFT JOIN reading_state r USING(paper_id)
+ORDER BY s.score DESC NULLS LAST, COALESCE(p.pushed_at, s.created_at) DESC, c.paper_id, c.topic_id
+"""
 
 _STATUSES = ("new", "queued", "reading", "read", "abandoned")
 
@@ -100,6 +140,27 @@ def _base(query: CatalogQuery, links: Subquery) -> Select[Any]:
 class SqlCatalogRepo:
     def __init__(self, db: Database) -> None:
         self._db = db
+
+    def recommendations(
+        self, scopes: tuple[RecommendationScope, ...], topic_id: str | None
+    ) -> tuple[Recommendation, ...]:
+        parameters = json.dumps(
+            [asdict(scope) for scope in scopes if topic_id in (None, scope.topic_id)]
+        )
+        statement = text(_RECOMMENDATIONS).bindparams(scopes=parameters, topic=topic_id)
+        return tuple(
+            Recommendation(
+                row.paper_id,
+                row.topic_id,
+                row.pushed_at,
+                row.assessment_id,
+                row.score,
+                row.tier,
+                bool(row.provisional),
+                row.status,
+            )
+            for row in self._db.fetch(statement)
+        )
 
     def page(self, query: CatalogQuery) -> CatalogResult:
         links = _topic_links()

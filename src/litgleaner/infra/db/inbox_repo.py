@@ -54,6 +54,17 @@ class SqlInboxRepo:
             .values(status=status, paper_id=paper_id, error=error, updated_at=now)
         )
 
+    def completed_pdf(self, paper_id: str, sha256: str) -> InboxItem | None:
+        rows = self._db.fetch(
+            select(inbox)
+            .where(
+                inbox.c.paper_id == paper_id, inbox.c.pdf_sha256 == sha256, inbox.c.status == "done"
+            )
+            .order_by(inbox.c.created_at.desc(), inbox.c.id.desc())
+            .limit(1)
+        )
+        return _to_item(rows[0]) if rows else None
+
     def recent(self, limit: int = 50) -> tuple[InboxItem, ...]:
         rows = self._db.fetch(select(inbox).order_by(inbox.c.created_at.desc()).limit(limit))
         return tuple(_to_item(row) for row in rows)

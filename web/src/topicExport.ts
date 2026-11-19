@@ -227,7 +227,7 @@ export function relationPhrase(kind: RelationKind, direction: RelationDirection)
   return "研究同一问题";
 }
 
-export function cellSummary(extraction: Record<string, unknown> | null, key: string): string {
+export function cellSummary(extraction: Record<string, unknown> | null, key: string, limit = 3): string {
   if (!extraction) return "未提取";
   const value = extraction[key];
   if (!value) return "—";
@@ -235,7 +235,7 @@ export function cellSummary(extraction: Record<string, unknown> | null, key: str
     const texts = value
       .map((item) => (typeof item === "object" && item !== null && "text" in item ? String((item as { text: unknown }).text) : ""))
       .filter(Boolean);
-    return texts.length > 0 ? texts.slice(0, 3).join("；") + (texts.length > 3 ? ` 等 ${texts.length} 项` : "") : "—";
+    return texts.length > 0 ? texts.slice(0, limit).join("；") + (texts.length > limit ? ` 等 ${texts.length} 项` : "") : "—";
   }
   if (typeof value === "object" && "text" in value) return String((value as { text: unknown }).text);
   return typeof value === "string" ? value : "—";

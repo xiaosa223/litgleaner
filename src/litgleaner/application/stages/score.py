@@ -8,7 +8,7 @@ from litgleaner.application.context import AppContext
 from litgleaner.application.stages.base import Stage
 from litgleaner.application.topics import active_topics
 from litgleaner.domain.bibliometrics import BibliometricResult, evaluate_bibliometrics
-from litgleaner.domain.rubric import Rubric, compute_score
+from litgleaner.domain.rubric import Rubric, ScoreResult, compute_score
 from litgleaner.domain.topic import Topic
 from litgleaner.ports.store import Assessment, JobSpec
 
@@ -49,6 +49,18 @@ def _bibliometrics(ctx: AppContext, rubric: Rubric, assessment: Assessment) -> B
     )
 
 
+def score_for(ctx: AppContext, rubric: Rubric, assessment: Assessment) -> ScoreResult:
+    bib = _bibliometrics(ctx, rubric, assessment)
+    return compute_score(
+        rubric,
+        assessment.levels,
+        fulltext_used=assessment.fulltext_used,
+        triggered_exclusions=assessment.evidence.get("_exclusions", ()),
+        bibliometric_weights_levels=bib.weights_levels,
+        objective_gated=bib.objective_gated,
+    )
+
+
 class ScoreStage(Stage):
     name = "score"
 
@@ -81,15 +93,7 @@ class ScoreStage(Stage):
         rubric = ctx.rubrics[topic.rubric]
         if assessment.semantic_hash != rubric.semantic_hash:
             return None
-        bib = _bibliometrics(ctx, rubric, assessment)
-        result = compute_score(
-            rubric,
-            assessment.levels,
-            fulltext_used=assessment.fulltext_used,
-            triggered_exclusions=assessment.evidence.get("_exclusions", ()),
-            bibliometric_weights_levels=bib.weights_levels,
-            objective_gated=bib.objective_gated,
-        )
+        result = score_for(ctx, rubric, assessment)
         ctx.store.judgments.save_score(
             assessment.id, ctx.rubric_policy_hash(rubric), result, ctx.now_iso()
         )

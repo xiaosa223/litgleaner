@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Literal
 
 from fastapi import FastAPI, Query
@@ -37,7 +38,7 @@ class TitleBody(_Body):
     title: str = Field(min_length=1, max_length=60)
 
 
-def install_qa_routes(app: FastAPI) -> None:
+def install_qa_routes(app: FastAPI, wake_interactive: Callable[[], None] | None = None) -> None:
     @app.get("/api/qa/threads")
     def threads(
         ctx: Context, scope: Literal["paper", "library"], paper_id: str | None = None
@@ -64,18 +65,18 @@ def install_qa_routes(app: FastAPI) -> None:
             QAAttachment(item.name, item.media_type, item.kind, item.content)
             for item in body.attachments
         )
-        return qa_views.view(
+        question = qa.queue(
             ctx,
-            qa.queue(
-                ctx,
-                thread_id,
-                body.text,
-                body.selection,
-                body.page,
-                request_id=body.request_id,
-                attachments=attachments,
-            ),
+            thread_id,
+            body.text,
+            body.selection,
+            body.page,
+            request_id=body.request_id,
+            attachments=attachments,
         )
+        if wake_interactive is not None:
+            wake_interactive()
+        return qa_views.view(ctx, question)
 
     _install_question_routes(app)
 

@@ -1,5 +1,6 @@
 import { GraduationCap } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useQueryField } from "../router";
 import { api } from "../api";
 import { dueLabel } from "../guidance";
 import {
@@ -76,11 +77,11 @@ function Empty({ page, query, status }: { page: MyConceptsPage; query: string; s
 
 export function MyConcepts({ version, onChanged }: { version: number; onChanged: () => void }) {
   const toast = useToast();
-  const [status, setStatus] = useState<StatusFilter>("all");
-  const [grouping, setGrouping] = useState<Grouping>("recent");
-  const [query, setQuery] = useState("");
+  const [status, setStatus] = useQueryField<StatusFilter>("status", "all", ["all", "mastered", "learning", "dismissed"]);
+  const [grouping, setGrouping] = useQueryField<Grouping>("group", "recent", ["recent", "paper", "kind"]);
+  const [query, setQuery] = useQueryField<string>("q", "");
   const q = useDebounced(query);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useQueryField<string>("concept", "");
   const filter = { status, group: grouping, q, offset: 0, limit: PAGE_SIZE };
   const [loaded] = useAsync((signal?: AbortSignal) => api.myConcepts(filter, signal), [status, grouping, q, version]);
   const [extra, setExtra] = useState<MyConceptRow[]>([]);
@@ -110,7 +111,7 @@ export function MyConcepts({ version, onChanged }: { version: number; onChanged:
     ["mastered", "已掌握", page.counts.mastered],
     ...(page.counts.dismissed > 0 || status === "dismissed" ? [["dismissed", "不用记", page.counts.dismissed] as [StatusFilter, string, number]] : []),
   ];
-  const current = selected ?? rows[0]?.concept.concept_id ?? null;
+  const current = selected || rows[0]?.concept.concept_id || null;
   return (
     <div className="kb-block">
       <h2 className="block-title">我的概念 <span className="block-sub">{mine}</span></h2>

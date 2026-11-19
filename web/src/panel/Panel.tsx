@@ -4,13 +4,14 @@ import { CardTab } from "./CardTab";
 import { GuideTab } from "./GuideTab";
 import { NotesTab } from "./NotesTab";
 import { ChatView } from "../chat/ChatView";
+import { LibraryAssistant } from "../chat/LibraryAssistant";
 import { useThreads } from "../chat/useThreads";
 import { useGuide } from "../useGuide";
 import { useIndicator } from "../useMotion";
 import type { QaCitation, QaScope, QaSelection } from "../qa";
 import { useMemo } from "react";
 
-export type Tab = "guide" | "qa" | "notes" | "card";
+export type Tab = "guide" | "qa" | "notes" | "card" | "library";
 
 export function Panel(props: {
   open: boolean; tab: Tab; onTab: (tab: Tab) => void; paper: PaperView; canAsk: boolean;
@@ -26,6 +27,7 @@ export function Panel(props: {
     ...(canAsk ? [["qa", "问答"] as [Tab, string]] : []),
     ["notes", `笔记${paper.annotations.length > 0 ? ` ${paper.annotations.length}` : ""}`],
     ["card", "读后"],
+    ["library", "全库问答"],
   ];
   const current = tabs.some(([key]) => key === tab) ? tab : "guide";
   const guide = useGuide(paper.paper_id);
@@ -34,7 +36,7 @@ export function Panel(props: {
   const tabsRef = useIndicator<HTMLDivElement>();
   const jump = (quote: { page: number; quote: string }) => onJumpCitation({ paper_id: paper.paper_id, ...quote });
   return (
-    <aside className="panel" hidden={!open} aria-label="侧栏">
+    <aside id="reader-panel" className="panel" hidden={!open} aria-label="阅读助手">
       <div className="tabs" role="tablist" ref={tabsRef}>
         {tabs.map(([key, label]) => <button key={key} role="tab" aria-selected={current === key} onClick={() => onTab(key)}>{label}</button>)}
       </div>
@@ -43,7 +45,8 @@ export function Panel(props: {
           onAnswered={onAnswered} onSaved={onChange} showThreads
           savedQuestions={paper.annotations.flatMap((note) => note.qa_question_id ? [note.qa_question_id] : [])} />
       </div>}
-      {current !== "qa" && (
+      {current === "library" && <LibraryAssistant />}
+      {current !== "qa" && current !== "library" && (
           <div className="tabbody">
             {current === "guide" && <GuideTab paper={paper} guide={guide} onJump={jump} onJumpSection={onJumpSection} onOpenCard={() => onTab("card")} onChange={onChange} />}
             {current === "notes" && <NotesTab paperId={paper.paper_id} annotations={paper.annotations} onChange={onChange} onJump={onJumpNote} />}

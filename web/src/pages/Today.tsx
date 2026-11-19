@@ -1,6 +1,7 @@
 // 今天：现在该做什么。课题调研 → 继续读 → 今日复习 → 新推荐 → 待读；什么都没有时给出两个入口（第 12.8、15.5 节）。
 import { CloudOff, Coffee, Compass, FileText, RotateCw } from "lucide-react";
 import { HomeSurvey } from "../HomeSurvey";
+import { Recommendations } from "../Recommendations";
 import { PaperCard } from "../PaperCard";
 import { api } from "../api";
 import { navigate, paths } from "../router";
@@ -8,7 +9,6 @@ import type { Inbox } from "../types";
 import { useAsync, type Async } from "../useAsync";
 import { Wait } from "../Wait";
 
-const NEW_LIMIT = 5;
 const QUEUE_LIMIT = 3;
 
 function Welcome({ onAdd }: { onAdd: () => void }) {
@@ -50,7 +50,7 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
     );
   }
   const { reading, queued, recommended } = inbox.data;
-  const fresh = recommended.filter((item) => !item.reading_status);
+  const freshTotal = inbox.data.recommendation_total;
   const due = review.state === "ready" ? review.data.due : 0;
   const nothing = reading.length + queued.length + recommended.length === 0;
 
@@ -79,13 +79,10 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
           </div>
         </section>
       )}
-      {fresh.length > 0 && (
+      {freshTotal > 0 && (
         <section>
-          <h2 className="block-title">
-            新推荐 {fresh.length}
-            {fresh.length > NEW_LIMIT && <a className="more" onClick={() => navigate(paths.library)}>全部</a>}
-          </h2>
-          {fresh.slice(0, NEW_LIMIT).map((item) => <PaperCard key={item.paper_id} item={item} onChange={reload} />)}
+          <h2 className="block-title">新推荐 {freshTotal}</h2>
+          <Recommendations firstPage={recommended} total={freshTotal} reload={reload} />
         </section>
       )}
       {queued.length > 0 && (
@@ -97,7 +94,7 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
           {queued.slice(0, QUEUE_LIMIT).map((item) => <PaperCard key={item.paper_id} item={item} onChange={reload} />)}
         </section>
       )}
-      {!nothing && fresh.length === 0 && reading.length === 0 && queued.length === 0 && (
+      {!nothing && freshTotal === 0 && reading.length === 0 && queued.length === 0 && (
         <div className="empty"><span className="ico"><Coffee size={20} aria-hidden /></span><h2>今天没有新的要读</h2><p>最近的推荐都已经处理过了，可以去文库里翻翻以前读过的。</p></div>
       )}
     </div>

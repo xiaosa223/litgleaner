@@ -1,8 +1,10 @@
 // 入口：阅读页全屏显示，其余页面放在带导航的骨架里；添加论文和全局检索在任何页面都能用。
 import { useEffect, useState } from "react";
+import { GoalProfiles } from "./GoalLabel";
 import { AddPaper } from "./AddPaper";
 import { api } from "./api";
 import { ChatPage } from "./pages/Chat";
+import { LibraryChatProvider } from "./chat/LibraryAssistant";
 import { Knowledge } from "./pages/Knowledge";
 import { Library } from "./pages/Library";
 import { ReviewSession } from "./pages/ReviewSession";
@@ -11,7 +13,7 @@ import { Today } from "./pages/Today";
 import { TopicPage, Topics } from "./pages/Topics";
 import { useMedia, usePref } from "./prefs";
 import { Reader } from "./Reader";
-import { useRoute } from "./router";
+import { useRoute, useQueryField, updateQuery } from "./router";
 import { SearchPalette } from "./SearchPalette";
 import { Shell } from "./Shell";
 import { resolveTheme, type Theme } from "./theme";
@@ -26,7 +28,8 @@ export function App() {
   // 从阅读页回来时重新取一次：阅读状态可能变了
   const [inbox, reload] = useAsync(() => api.inbox(), [inReader]);
   const [adding, setAdding] = useState(false);
-  const [searching, setSearching] = useState(false);
+  const [searching] = useQueryField("search", "", ["", "open"]);
+  const setSearching = (open: boolean) => updateQuery(open ? { search: "open" } : { search: null, term: null, hit: null });
   const [theme] = usePref<Theme>("theme", "system");
 
   const systemDark = useMedia("(prefers-color-scheme: dark)");
@@ -58,6 +61,8 @@ export function App() {
     <ErrorBoundary>
     <ToastProvider>
     <ModelSetupProvider>
+    <LibraryChatProvider>
+    <GoalProfiles.Provider value={inbox.state === "ready" ? inbox.data.topics : []}>
       {route.name === "paper" && <Reader key={route.paperId} paperId={route.paperId} />}
       {route.name === "review" && <ReviewSession />}
       {route.name !== "paper" && route.name !== "review" && (
@@ -72,7 +77,9 @@ export function App() {
         </Shell>
       )}
       {adding && <AddPaper onClose={() => setAdding(false)} />}
-      {searching && <SearchPalette onClose={() => setSearching(false)} />}
+      {searching === "open" && <SearchPalette onClose={() => setSearching(false)} />}
+    </GoalProfiles.Provider>
+    </LibraryChatProvider>
     </ModelSetupProvider>
     </ToastProvider>
     </ErrorBoundary>

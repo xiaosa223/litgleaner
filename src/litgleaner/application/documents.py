@@ -76,7 +76,8 @@ def document_source_format(state: FullTextState | None) -> str | None:
     if state is None or not state.doc_key or not state.source_sha256:
         return None
     digest = _input_digest(state.source_sha256, state.pdf_sha256)
-    return state.source_format if state.doc_key.startswith(_document_prefix(digest)) else None
+    prefixes = (_document_prefix(digest), _document_prefix(state.source_sha256))
+    return state.source_format if state.doc_key.startswith(prefixes) else None
 
 
 def save_document(

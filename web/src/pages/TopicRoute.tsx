@@ -1,5 +1,6 @@
 // 阅读路线（零模型费用，docs/READING-ROUTE.md）和课题地图（先预览费用再生成，docs/TOPIC-MAP.md）。
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { GoalLabel } from "../GoalLabel";
 import { ApiError, api, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
 import { navigate, paths } from "../router";
@@ -11,7 +12,7 @@ import { Wait } from "../Wait";
 const POLL_MS = 4000;
 const NO_PAPERS = "这个课题下还没有通过初筛的论文。先在“调研进度”里开始一轮调研，或者等每天的新论文推送。";
 
-function Quotes({ links }: { links: RoutePaper["goal_links"] }) {
+function Quotes({ links, topicId }: { topicId: string; links: RoutePaper["goal_links"] }) {
   // 只有核验通过的才作为作者原话显示
   const quotes = links.filter((link) => link.verified && link.quote);
   if (quotes.length === 0) return null;
@@ -20,7 +21,7 @@ function Quotes({ links }: { links: RoutePaper["goal_links"] }) {
       <summary><span className="badge b-author">作者原话</span> {quotes.length} 段，展开看依据</summary>
       {quotes.map((link) => (
         <blockquote className="author" key={`${link.goal_id}-${link.page}-${link.quote}`}>
-          <span className="goal">{link.goal_id}</span> “{link.quote}”{link.page !== null && <span className="tag"> · 第 {link.page + 1} 页</span>}
+          <GoalLabel id={link.goal_id} topicId={topicId} /> “{link.quote}”{link.page !== null && <span className="tag"> · 第 {link.page + 1} 页</span>}
         </blockquote>
       ))}
     </details>
@@ -29,7 +30,7 @@ function Quotes({ links }: { links: RoutePaper["goal_links"] }) {
 
 const ROUTE_STATUS: Record<string, string> = { queued: "待读", reading: "在读", read: "已读", abandoned: "放弃" };
 
-function RouteItem({ paper, no, onReload }: { paper: RoutePaper; no: number; onReload: () => void }) {
+function RouteItem({ paper, no, onReload, topicId }: { topicId: string; paper: RoutePaper; no: number; onReload: () => void }) {
   const toast = useToast();
   const year = paper.published_at?.slice(0, 4);
   const statusLabel = paper.reading_status ? ROUTE_STATUS[paper.reading_status] : null;
@@ -43,7 +44,7 @@ function RouteItem({ paper, no, onReload }: { paper: RoutePaper; no: number; onR
     }
   };
   return (
-    <div className="route-item">
+    <div className="route-item" data-workspace-anchor={paper.paper_id}>
       <span className="no">{no}</span>
       <div>
         <a className="t" href={paths.paper(paper.paper_id)} onClick={(e) => { e.preventDefault(); navigate(paths.paper(paper.paper_id)); }}>{paper.title}</a>
@@ -55,12 +56,12 @@ function RouteItem({ paper, no, onReload }: { paper: RoutePaper; no: number; onR
             <span className="badge b-model">模型概括</span>
             <ul>
               {paper.goal_links.map((link) => (
-                <li key={`${link.goal_id}-${link.reuse}`} title={link.reuse}><span className="goal">{link.goal_id}</span> <span className="why-text">{link.reuse}</span></li>
+                <li key={`${link.goal_id}-${link.reuse}`} title={link.reuse}><GoalLabel id={link.goal_id} topicId={topicId} /> <span className="why-text">{link.reuse}</span></li>
               ))}
             </ul>
           </div>
         )}
-        <Quotes links={paper.goal_links} />
+        <Quotes topicId={topicId} links={paper.goal_links} />
       </div>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
         {paper.topic_citations > 0 && <span className="cited">课题内被引 {paper.topic_citations} 次</span>}
@@ -83,13 +84,13 @@ export function RouteTab({ topicId }: { topicId: string }) {
       {groups.map((group) => (
         <section key={group.kind}>
           <div className="route-head"><b>{group.label}</b><span className="route-count">{group.papers.length} 篇</span><span>{group.note}</span></div>
-          {group.papers.map((paper, i) => <RouteItem key={paper.paper_id} paper={paper} no={i + 1} onReload={reload} />)}
+          {group.papers.map((paper, i) => <RouteItem topicId={topicId} key={paper.paper_id} paper={paper} no={i + 1} onReload={reload} />)}
         </section>
       ))}
       {route.ungrouped.length > 0 && (
         <details className="route-rest">
           <summary>其余 {route.ungrouped.length} 篇（不在上面几组里，或超出每组 20 篇的上限）</summary>
-          {route.ungrouped.map((paper, i) => <RouteItem key={paper.paper_id} paper={paper} no={i + 1} onReload={reload} />)}
+          {route.ungrouped.map((paper, i) => <RouteItem topicId={topicId} key={paper.paper_id} paper={paper} no={i + 1} onReload={reload} />)}
         </details>
       )}
     </>

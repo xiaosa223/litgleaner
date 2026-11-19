@@ -1,3 +1,4 @@
+import { useQueryField } from "./router";
 import { Check, Download, FileText, Filter, Flag, Gauge, Scale, Search, Sparkles, type LucideIcon } from "lucide-react";
 import { useMemo, useState, type CSSProperties } from "react";
 import "./surveyFlow.css";
@@ -84,7 +85,7 @@ const TITLES: Record<SurveyFlowState["kind"], string> = { searching: "正在检�
 
 export function SurveyFlow({ state, topicId }: { state: SurveyFlowState; topicId: string }) {
   const [layout, setLayout] = useState<StageLayout>({ compact: false, painted: true, columnPx: null });
-  const [filter, setFilter] = useState<PaperFilter>("all");
+  const [filter, setFilter] = useQueryField<PaperFilter>("stage", "all");
   const progress = state.kind === "running" ? state.run?.progress ?? null : null;
   const candidates = state.kind === "previewed" ? state.candidates : null;
   const view = useMemo(() => describe(state), [state.kind, progress, candidates]);

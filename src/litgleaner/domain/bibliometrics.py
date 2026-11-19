@@ -4,7 +4,7 @@ from datetime import date
 
 from litgleaner.domain.paper import Paper
 from litgleaner.domain.rubric_rules import BibliometricsConfig, CitationImpactRule, VenueImpactRule
-from litgleaner.domain.venues import VenueCatalog, VenueEntry
+from litgleaner.domain.venues import VenueCatalog
 
 _TIER_LEVELS = {
     tier.casefold(): level
@@ -30,14 +30,12 @@ def _tier_key(value: str | None) -> str:
     return unicodedata.normalize("NFKC", value or "").strip().casefold()
 
 
-def _venue_level(entry: VenueEntry | None) -> int | None:
-    if entry is None:
-        return None
-    if (level := _TIER_LEVELS.get(_tier_key(entry.tier))) is not None:
+def _venue_level(tier: str, impact: float | None) -> int | None:
+    if (level := _TIER_LEVELS.get(tier)) is not None:
         return level
-    if entry.impact_factor is None:
+    if impact is None:
         return None
-    return 1 + sum(entry.impact_factor >= threshold for threshold in (1, 2, 5, 10))
+    return 1 + sum(impact >= threshold for threshold in (1, 2, 5, 10))
 
 
 def _venue_impact(
@@ -52,13 +50,15 @@ def _venue_impact(
     )
     if preprint:
         return (2 if rule.preprint_policy == "baseline" else None), rule.preprint_policy == "reject"
-    impact = entry.impact_factor if entry else None
-    tier = _tier_key(entry.tier if entry else None)
+    impact_value = entry.latest_value("impact_factor") if entry else None
+    impact = impact_value if isinstance(impact_value, (int, float)) else None
+    tier_value = entry.latest_value("tier") if entry else None
+    tier = _tier_key(tier_value if isinstance(tier_value, str) else None)
     fails_impact = rule.min_impact_factor is not None and (
         impact is None or impact < rule.min_impact_factor
     )
     fails_tier = bool(rule.allowed_tiers) and tier not in {_tier_key(t) for t in rule.allowed_tiers}
-    return _venue_level(entry), fails_impact or fails_tier
+    return _venue_level(tier, impact), fails_impact or fails_tier
 
 
 def _citation_impact(

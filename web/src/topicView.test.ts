@@ -23,10 +23,10 @@ test("还没调研过：没有建议", () => {
   assert.equal(surveyAdvice([]), null);
 });
 
-test("最近一轮新增很少：已基本覆盖", () => {
+test("最近一轮新增很少时显示本轮结果", () => {
   const advice = surveyAdvice([round({ coverage: 0.02, next_recommended: false, new_passed: 2 })]);
   assert.equal(advice?.covered, true);
-  assert.match(advice!.title, /基本覆盖/);
+  assert.equal(advice?.title, "本轮新增相关论文较少");
 });
 
 test("最近一轮还在出新论文：建议再扩展", () => {

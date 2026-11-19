@@ -229,3 +229,52 @@ def test_http_upload_size_is_limited_but_larger_than_normal_requests(client: Tes
     headers = {"Content-Type": "application/pdf", "X-File-Name": "big.pdf"}
     assert client.post("/api/inbox/files", content=big, headers=headers).status_code == 200
     assert client.post("/api/annotations/x", content=big).status_code == 413
+
+
+def test_targeted_upload_without_identifier_preserves_paper_and_retries(
+    client, harness_with_offtopic
+):
+    h = harness_with_offtopic
+    target = client.post("/api/inbox/papers", json={"text": "10.1000/off-topic-paper"}).json()[
+        "paper_id"
+    ]
+    endpoint = f"/api/inbox/files?paper_id={target}"
+    headers = {"Content-Type": "application/pdf", "X-File-Name": "anonymous.pdf"}
+    client.put(f"/api/papers/{target}/reading", json={"status": "reading", "position": {"page": 2}})
+    before = client.get(f"/api/papers/{target}").json()["reading"]
+    assert client.get("/api/inbox").json()["reading"][0]["has_pdf"] is False
+    first = client.post(endpoint, headers=headers, content=PDF)
+    assert first.status_code == 200 and first.json()["paper_id"] == target
+    again = client.post(endpoint, headers=headers, content=PDF)
+    assert again.json()["id"] == first.json()["id"]
+    assert client.get(f"/api/papers/{target}/pdf").content == PDF
+    assert client.get("/api/inbox").json()["reading"][0]["has_pdf"] is True
+    h.run()
+    view = client.get(f"/api/papers/{target}").json()
+    assert view["has_document"] and view["reading"] == before
+    assert h.ctx.store.stats()["paper"] == 1
+
+
+def test_targeted_upload_rejects_wrong_paper_and_conflicting_files(client, harness_with_offtopic):
+    target = client.post("/api/inbox/papers", json={"text": "10.1000/off-topic-paper"}).json()[
+        "paper_id"
+    ]
+    headers = {"Content-Type": "application/pdf"}
+    endpoint = f"/api/inbox/files?paper_id={target}"
+    assert (
+        client.post("/api/inbox/files?paper_id=unknown", headers=headers, content=PDF).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            endpoint, headers=headers | {"X-Identifier": "10.1000/conflict"}, content=PDF
+        ).status_code
+        == 422
+    )
+    other = client.post("/api/inbox/files", headers=headers, content=PDF).json()["paper_id"]
+    assert client.post(endpoint, headers=headers, content=PDF).status_code == 422
+    assert client.get(f"/api/papers/{target}").json()["has_pdf"] is False
+    assert client.post(endpoint, headers=headers, content=PDF + b" ").json()["paper_id"] == target
+    assert client.post(endpoint, headers=headers, content=PDF + b"\n").status_code == 422
+    assert client.get(f"/api/papers/{other}/pdf").content == PDF
+    assert client.get(f"/api/papers/{target}/pdf").content == PDF + b" "

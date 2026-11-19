@@ -19,6 +19,7 @@ import { money } from "../topicView";
 import { useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { Wait } from "../Wait";
+import { RankingPreview } from "./RankingPreview";
 import "./topicRubric.css";
 
 function WeightSlider({ name, value, max, onChange }: {
@@ -129,8 +130,8 @@ function DimensionsEditor({
   return (
     <section className="query-block">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-        <h2 className="block-title" style={{ marginBottom: 0 }}>AI 内容评审维度</h2>
-        <span className="tag">只改权重零费用立即重排；增删维度或改问题、锚点仅对新论文生效，旧论文可按需付费重评</span>
+        <h2 className="block-title" style={{ marginBottom: 0 }}>你想先读哪类论文？</h2>
+        <span className="tag">权重越高，这个维度表现强的论文越容易靠前。最低门槛决定论文能否进入推荐等级。</span>
       </div>
       {draft.dimensions.map((dim, idx) => {
         const gate = gateFor(dim.key);
@@ -477,7 +478,7 @@ function TiersEditor({ draft, onChange }: { draft: RubricUpdateBody; onChange: (
   );
 }
 
-export function RubricTab({ topicId, onChanged }: { topicId: string; onChanged: () => void }) {
+export function RubricTab({ topicId, active, onChanged }: { topicId: string; active: boolean; onChanged: () => void }) {
   const toast = useToast();
   const requireModel = useModelSetup();
   const [loaded, reload] = useAsync(() => Promise.all([rubricApi.topicRubric(topicId), rubricApi.catalog()]), [topicId]);
@@ -557,7 +558,9 @@ export function RubricTab({ topicId, onChanged }: { topicId: string; onChanged: 
   };
 
   return (
-    <div>
+    <div className="rubric-layout">
+      {active && <RankingPreview topicId={topicId} draft={draft} onNormalize={() => edit(normalizeWeights(draft))} />}
+      <div className="rubric-editor">
       {view.shared_with.length > 0 && (
         <p className="tag">
           当前与课题“{view.shared_with.join("、")}”共用默认评分准则；保存修改后会自动为本课题生成独立评分准则，不影响其他课题。
@@ -624,6 +627,7 @@ export function RubricTab({ topicId, onChanged }: { topicId: string; onChanged: 
           </button>
         </section>
       )}
+      </div>
     </div>
   );
 }

@@ -1,4 +1,7 @@
 // 论文的两种列表样式：卡片（今天、课题）和紧凑的行（文库）。标题在前，分数和状态在后。
+import { AttachPdf } from "./AddPaper";
+import { GoalLabel } from "./GoalLabel";
+import { PublicationDetails, publicationByline } from "./PublicationDetails";
 import { api } from "./api";
 import { statusOf, type LibraryStatus } from "./library";
 import { navigate, paths } from "./router";
@@ -10,7 +13,7 @@ export const STATUS_LABEL: Record<LibraryStatus, string> = {
 };
 
 const byline = (item: InboxItem) =>
-  [item.authors.slice(0, 3).join("、") + (item.authors.length > 3 ? " 等" : ""), item.venue, item.published_at?.slice(0, 4)]
+  [item.authors.slice(0, 3).join("、") + (item.authors.length > 3 ? " 等" : ""), publicationByline(item)]
     .filter(Boolean).join(" · ");
 
 const open = (item: InboxItem) => navigate(paths.paper(item.paper_id));
@@ -43,19 +46,20 @@ export function PaperCard({ item, onChange, showTopic = true }: { item: InboxIte
   const progress = status === "reading" && typeof item.reading_page === "number" && item.reading_page > 0
     ? `读到第 ${item.reading_page + 1} 页` : null;
   return (
-    <article className="pcard">
+    <article className="pcard" data-workspace-anchor={item.paper_id}>
       <div className="pcard-top">
         <h3 className="pcard-title"><button className="title-link" onClick={() => open(item)}>{item.title}</button></h3>
         <Score item={item} />
       </div>
       <div className="pcard-by">{[byline(item), progress].filter(Boolean).join(" · ")}</div>
+      <PublicationDetails paper={item} />
       {item.summary && <div style={{ marginTop: 8 }}><ModelText text={item.summary} /></div>}
       {links.length > 0 && (
         <div className="route-why">
           <span className="badge b-model">目标对照</span>
           <ul>
             {links.map((link) => (
-              <li key={`${link.goal_id}-${link.reuse}`} title={link.reuse}><span className="goal">{link.goal_id}</span> <span className="why-text">{link.reuse}</span></li>
+              <li key={`${link.goal_id}-${link.reuse}`} title={link.reuse}><GoalLabel id={link.goal_id} topicId={item.topic_id} /> <span className="why-text">{link.reuse}</span></li>
             ))}
           </ul>
         </div>
@@ -65,13 +69,14 @@ export function PaperCard({ item, onChange, showTopic = true }: { item: InboxIte
           <summary><span className="badge b-author">作者原话</span> {verifiedQuotes.length} 段依据</summary>
           {verifiedQuotes.map((link) => (
             <blockquote className="author" key={`${link.goal_id}-${link.page}-${link.quote}`}>
-              <span className="goal">{link.goal_id}</span> “{link.quote}”{link.page !== null && <span className="tag"> · 第 {link.page + 1} 页</span>}
+              <GoalLabel id={link.goal_id} topicId={item.topic_id} /> “{link.quote}”{link.page !== null && <span className="tag"> · 第 {link.page + 1} 页</span>}
             </blockquote>
           ))}
         </details>
       )}
       <div className="pcard-actions">
         <button className="primary sm" onClick={() => open(item)}>{status === "reading" ? "继续读" : "去读"}</button>
+        {!item.has_pdf && <AttachPdf paper={{ id: item.paper_id, title: item.title }} onAdded={onChange} />}
         {status === "new" && <button className="ghost" onClick={() => void setStatus("queued", "已加入待读")}>稍后读</button>}
         {(status === "new" || status === "queued") && <button className="ghost" onClick={() => void setStatus("abandoned", "已标为不感兴趣")}>不感兴趣</button>}
         {status !== "new" && status !== "reading" && <span className="state">{STATUS_LABEL[status]}</span>}
@@ -96,12 +101,13 @@ export function PaperRow({ item, onChange }: { item: InboxItem; onChange: () => 
     }
   };
   return (
-    <div className="prow">
+    <div className="prow" data-workspace-anchor={item.paper_id}>
       <div>
         <div className="prow-title"><button className="title-link" onClick={() => open(item)}>{item.title}</button></div>
         <div className="pcard-by">
           {byline(item)}{item.topic_name && <> · <span className="topic-chip">{item.topic_name}</span></>}
         </div>
+        <PublicationDetails paper={item} />
       </div>
       <select className="pick" aria-label="阅读状态" value={status} onChange={(e) => void change(e.target.value as ReadingStatus)}>
         {status === "new" && <option value="new" disabled>新推荐</option>}

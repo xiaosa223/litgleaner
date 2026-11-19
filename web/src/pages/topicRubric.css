@@ -34,3 +34,15 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+.rubric-layout { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 18px; }
+.rubric-editor { min-width: 0; }
+.rubric-preview { margin-bottom: 16px; }
+.rubric-preview .block-title, .rubric-preview p { margin-top: 0; }
+.rubric-preview-normalize { margin-bottom: 8px; }
+.rubric-preview .rubric-preview-rows { padding: 0; margin: 0; list-style: none; }
+.rubric-preview li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.rubric-preview li a { font-weight: 600; }
+@container (min-width: 850px) {
+  .rubric-preview { grid-column: 2; grid-row: 1; width: 310px; position: sticky; top: 10px; align-self: start; max-height: calc(100dvh - 90px); overflow: auto; }
+  .rubric-editor { grid-column: 1; grid-row: 1; }
+}

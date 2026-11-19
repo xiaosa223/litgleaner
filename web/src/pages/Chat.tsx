@@ -1,14 +1,12 @@
 import { MessageSquarePlus } from "lucide-react";
 import { useState } from "react";
 import { ChatView } from "../chat/ChatView";
-import { useThreads } from "../chat/useThreads";
-import type { QaScope } from "../qa";
+import { LIBRARY, useLibraryChat } from "../chat/LibraryAssistant";
 import { Wait } from "../Wait";
 
-const LIBRARY: QaScope = { scope: "library" };
-
 export function ChatPage() {
-  const threads = useThreads(LIBRARY);
+  const chat = useLibraryChat();
+  const { threads } = chat;
   const [listing, setListing] = useState(false);
   return (
     <div className={`chat-page${listing ? " list" : ""}`}>
@@ -27,7 +25,7 @@ export function ChatPage() {
         </div>
       </aside>
       <main>
-        <ChatView scope={LIBRARY} threads={threads} quote={null} onClearQuote={null} onJump={null} showThreads={false} onShowList={() => setListing(true)} />
+        <ChatView scope={LIBRARY} threads={threads} composer={chat} quote={null} onClearQuote={null} onJump={null} showThreads={false} onShowList={() => setListing(true)} />
       </main>
     </div>
   );

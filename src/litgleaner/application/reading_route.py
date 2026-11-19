@@ -10,6 +10,7 @@ from litgleaner.domain.paper import Paper
 from litgleaner.domain.reading import ReadingStatus
 from litgleaner.domain.reading_route import RouteCandidate, RouteKind, order_route
 from litgleaner.domain.topic import Topic
+from litgleaner.ports.reading_route import RouteSnapshot
 from litgleaner.ports.store import FullTextState, ScoredAssessment
 
 
@@ -69,14 +70,18 @@ def _reading_statuses(ctx: AppContext) -> dict[str, ReadingStatus]:
     return statuses
 
 
+def topic_snapshot(ctx: AppContext, topic: Topic) -> RouteSnapshot:
+    rubric = ctx.rubrics[topic.rubric]
+    return ctx.store.reading_routes.snapshot(
+        topic.id, topic.topic_hash, rubric.semantic_hash, ctx.rubric_policy_hash(rubric)
+    )
+
+
 def reading_route(ctx: AppContext, topic_id: str, *, limit_per_group: int = 10) -> ReadingRoute:
     topic = ctx.topics.get(topic_id)
     if topic is None:
         raise NotFound(f"课题不存在：{topic_id}")
-    rubric = ctx.rubrics[topic.rubric]
-    snapshot = ctx.store.reading_routes.snapshot(
-        topic.id, topic.topic_hash, rubric.semantic_hash, ctx.rubric_policy_hash(rubric)
-    )
+    snapshot = topic_snapshot(ctx, topic)
     statuses = _reading_statuses(ctx)
     candidates: list[RouteCandidate] = []
     views: dict[str, RoutePaper] = {}

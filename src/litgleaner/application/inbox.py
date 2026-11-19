@@ -20,7 +20,7 @@ from litgleaner.application.documents import pdf_key
 from litgleaner.application.memory_admission import register
 from litgleaner.application.source_fetch import fetch, scopes
 from litgleaner.application.stages.discover import resolve_record
-from litgleaner.domain.errors import InvalidRequest, LitGleanerError
+from litgleaner.domain.errors import InvalidRequest, LitGleanerError, NotFound
 from litgleaner.domain.identity import Alias
 from litgleaner.domain.inbox import (
     ACCEPTED,
@@ -141,16 +141,90 @@ def _paper_for_pdf(
     return None, note
 
 
-def add_pdf(ctx: AppContext, file_name: str, content: bytes, identifier: str | None) -> InboxItem:
-    """用户上传的 PDF。identifier 是前端从 PDF 首页文字里找到的标识符，可以为空。"""
-    _check_pdf(content)
-    sha256 = hashlib.sha256(content).hexdigest()
+def _store_pdf(ctx: AppContext, paper_id: str, content: bytes, sha256: str) -> None:
+    current = ctx.store.papers.get_fulltext(paper_id)
+    if current and current.pdf_sha256:
+        return
+    now = ctx.now_iso()
     key = pdf_key(sha256)
     ctx.blobs.put(key, content)
+    ctx.store.papers.add_artifact(
+        Artifact(sha256, "pdf", key, len(content), USER_PROVIDER, USER_LICENSE), now
+    )
+    ctx.store.papers.save_fulltext(
+        replace(
+            current or FullTextState(paper_id, "available"),
+            status="available",
+            pdf_sha256=sha256,
+            provider=USER_PROVIDER,
+            license_basis=USER_LICENSE,
+        ),
+        now,
+    )
+
+
+def _check_target(ctx: AppContext, paper_id: str, sha256: str, identifier: str | None) -> None:
+    if ctx.store.papers.get(paper_id) is None:
+        raise NotFound("没有找到要补 PDF 的论文")
+    owner = ctx.store.papers.paper_with_pdf(sha256)
+    if owner and owner != paper_id:
+        raise InvalidRequest("这个 PDF 已属于另一篇论文，请核对文件")
+    current = ctx.store.papers.get_fulltext(paper_id)
+    if current and current.pdf_sha256 and current.pdf_sha256 != sha256:
+        raise InvalidRequest("这篇论文已经有另一份 PDF，请刷新后查看")
+    found = identify(identifier) if identifier else None
+    if found and found.kind != "url":
+        alias = Alias(found.kind, found.value)
+        known = {a for a in ctx.store.papers.aliases_of(paper_id) if a.scheme == alias.scheme}
+        owners = ctx.store.papers.find_ids_by_aliases((alias,))
+        if (known and alias not in known) or owners.difference({paper_id}):
+            raise InvalidRequest(f"PDF 首页的标识符 {found.value} 与这篇论文不符，请核对文件")
+
+
+def _attach_pdf(
+    ctx: AppContext,
+    paper_id: str,
+    file_name: str,
+    content: bytes,
+    sha256: str,
+    *,
+    identifier: str | None,
+) -> InboxItem:
+    with ctx.store.atomic():
+        _check_target(ctx, paper_id, sha256, identifier)
+        if existing := ctx.store.inbox.completed_pdf(paper_id, sha256):
+            current = ctx.store.papers.get_fulltext(paper_id)
+            if current and current.pdf_sha256 == sha256:
+                return existing
+        _store_pdf(ctx, paper_id, content, sha256)
+        item = InboxItem(
+            str(ULID()),
+            "pdf",
+            file_name[:255],
+            "done",
+            ctx.now_iso(),
+            paper_id=paper_id,
+            pdf_sha256=sha256,
+        )
+        ctx.store.inbox.add(item)
+        return item
+
+
+def add_pdf(
+    ctx: AppContext,
+    file_name: str,
+    content: bytes,
+    identifier: str | None,
+    *,
+    paper_id: str | None = None,
+) -> InboxItem:
+    _check_pdf(content)
+    sha256 = hashlib.sha256(content).hexdigest()
+    if paper_id is not None:
+        return _attach_pdf(ctx, paper_id, file_name, content, sha256, identifier=identifier)
     item = _record(ctx, "pdf", file_name[:255], sha256)
     if (existing := ctx.store.papers.paper_with_pdf(sha256)) is not None:
         return _finish(ctx, item, existing, None)
-    # 有标识符的网络查询在事务外完成；无标识符时的建条目与 PDF 判重在同一事务里。
     paper_id, note = _paper_for_pdf(ctx, file_name, identifier, item)
     now = ctx.now_iso()
     with ctx.store.atomic():
@@ -160,18 +234,5 @@ def add_pdf(ctx: AppContext, file_name: str, content: bytes, identifier: str | N
         if paper_id is None:
             record = SourceRecord(title=_title_from_file(file_name))
             paper_id = resolve_record(ctx.store.papers, record, now)
-        artifact = Artifact(sha256, "pdf", key, len(content), USER_PROVIDER, USER_LICENSE)
-        ctx.store.papers.add_artifact(artifact, now)
-        current = ctx.store.papers.get_fulltext(paper_id)
-        if current is None or current.pdf_sha256 is None:  # 已有 PDF 时不替换；取不到时用上传的
-            state = replace(
-                current or FullTextState(paper_id, "available"),
-                status="available",
-                doc_key=None,
-                quality=None,
-                pdf_sha256=sha256,
-                provider=USER_PROVIDER,
-                license_basis=USER_LICENSE,
-            )
-            ctx.store.papers.save_fulltext(state, now)
+        _store_pdf(ctx, paper_id, content, sha256)
     return _finish(ctx, item, paper_id, note)

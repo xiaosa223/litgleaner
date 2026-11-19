@@ -290,6 +290,8 @@ class LocalAgentLLM:
                 for line in lines:
                     if delta := state.accept(line):
                         yield TextDelta(delta)
+                    if state.agent == "codex" and state.reply is not None:
+                        break
             except OSError:
                 raise PermanentError("无法启动本机 Agent，请在终端检查安装后重新检测") from None
             finally:

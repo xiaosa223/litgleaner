@@ -12,7 +12,11 @@ export function fulltextLabel(paper: PaperParse): string | null {
 }
 
 export function parseNote(paper: PaperParse, timedOut = false): { text: string; waiting: boolean } | null {
-  if (!paper.has_pdf || paper.has_document) return null;
+  if (!paper.has_pdf) return null;
+  if (paper.has_document) {
+    if (paper.fulltext_status !== "available") return null;
+    return { text: timedOut ? "页码对齐尚未完成，可以先读 PDF 或网页全文。" : "正在把已有正文与 PDF 页码对齐。", waiting: !timedOut };
+  }
   if (paper.fulltext_status === "failed") {
     return { text: "没能识别这篇 PDF 的段落结构。阅读、选字、高亮和笔记照常可用；逐段翻译和提问需要段落结构。", waiting: false };
   }

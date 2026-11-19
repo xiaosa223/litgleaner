@@ -7,7 +7,7 @@ import {
   type RecallView, type ReviewItem, type ReviewSession as Session,
 } from "../knowledgeBase";
 import { paperPageLink } from "../pageLink";
-import { navigate, paths } from "../router";
+import { goBack, paths } from "../router";
 import { AuthorQuote, ModelText, SpaLink, UserText, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { Wait } from "../Wait";
@@ -148,7 +148,7 @@ function Summary({ results }: { results: Result[] }) {
       )}
       {summary.state === "ready" && <p className="tag">明天有 {summary.data.tomorrow} 个要复习{summary.data.due > 0 ? `，现在还有 ${summary.data.due} 个` : ""}。</p>}
       <div className="row" style={{ justifyContent: "center" }}>
-        <button className="primary sm" onClick={() => navigate(paths.knowledge)}>回到知识库</button>
+        <button className="primary sm" onClick={() => goBack(paths.knowledge)}>返回</button>
       </div>
     </div>
   );
@@ -186,7 +186,7 @@ export function ReviewSession() {
         (event.target as HTMLElement).blur();
         return;
       }
-      navigate(paths.knowledge);
+      goBack(paths.knowledge);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -196,7 +196,7 @@ export function ReviewSession() {
       <header className="rs-head">
         <b>复习</b>
         <span className="tag">自评不调用模型</span>
-        <button className="ghost rs-close" aria-label="退出复习（Esc），已完成的复习已保存" title="退出复习（Esc），已完成的复习已保存" onClick={() => navigate(paths.knowledge)}><X size={16} aria-hidden /></button>
+        <button className="ghost rs-close" aria-label="退出复习（Esc），已完成的复习已保存" title="退出复习（Esc），已完成的复习已保存" onClick={() => goBack(paths.knowledge)}><X size={16} aria-hidden /></button>
       </header>
       {loaded.state === "loading" && <div className="view-msg"><Wait>正在准备复习…</Wait></div>}
       {loaded.state === "error" && <div className="view-msg" role="alert">{loaded.message}</div>}

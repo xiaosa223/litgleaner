@@ -94,8 +94,8 @@ export function surveyAdvice(rounds: SurveyRound[]): { title: string; text: stri
   }
   if (!last.next_recommended) {
     return {
-      title: "已基本覆盖",
-      text: `第 ${last.number} 轮的 ${last.candidates} 篇候选里，只有 ${last.new_passed} 篇是以前没见过的相关论文。再扩展一轮找不到多少新论文。`,
+      title: "本轮新增相关论文较少",
+      text: `第 ${last.number} 轮的 ${last.candidates} 篇候选里，有 ${last.new_passed} 篇是此前未发现的相关论文。`,
       covered: true,
     };
   }

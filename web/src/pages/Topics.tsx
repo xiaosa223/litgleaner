@@ -1,11 +1,11 @@
 // 课题：列表、新建，以及每个课题一页（调研进度、阅读路线、课题地图、检索词、论文、课题设置）。第 7.5、12.8 节。
 import { ChevronLeft, Compass } from "lucide-react";
 import { useEffect, useState } from "react";
+import { GoalProfiles } from "../GoalLabel";
 import { ApiError, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
-import { mergeLibrary } from "../library";
-import { PaperCard } from "../PaperCard";
-import { navigate, paths } from "../router";
+import { Recommendations } from "../Recommendations";
+import { navigate, paths, useLocationHash } from "../router";
 import { DOCUMENT_ACCEPT, documentError, documentProblem, markAutoDraft, profileForm } from "../topicProfile";
 import { topicStatus, type TopicSummary } from "../topicView";
 import type { Inbox } from "../types";
@@ -106,9 +106,9 @@ function NewTopic({ onClose }: { onClose: () => void }) {
 
 function Goals({ topic }: { topic: Pick<TopicSummary, "goals"> }) {
   return (
-    <ul className="goals">
-      {topic.goals.map((goal) => <li key={goal.id}><span className="goal">{goal.id}</span> {goal.text}</li>)}
-    </ul>
+    <ol className="goals">
+      {topic.goals.map((goal) => <li key={goal.id}>{goal.text}</li>)}
+    </ol>
   );
 }
 
@@ -133,7 +133,7 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
   const dialog = creating && <NewTopic onClose={close} />;
   if (list.state === "loading") return <div className="screen-in">{head}<div className="view-msg"><Wait>正在加载…</Wait></div>{dialog}</div>;
   if (list.state === "error") return <div className="screen-in">{head}<div className="view-msg">{list.message}</div>{dialog}</div>;
-  const papers = inbox.state === "ready" ? mergeLibrary(inbox.data) : [];
+  const counts = inbox.state === "ready" ? inbox.data.recommendation_counts : {};
   return (
     <div className="screen-in">
       {head}
@@ -152,7 +152,7 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
           <div className="pcard-top">
             <h3>{topic.name}</h3>
             {label && <span className="badge b-state">{label}</span>}
-            <span className="pcard-by" style={{ marginLeft: "auto" }}>{hint ?? `${papers.filter((p) => p.topic_id === topic.id).length} 篇推荐`}</span>
+            <span className="pcard-by" style={{ marginLeft: "auto" }}>{hint ?? `${counts[topic.id] ?? 0} 篇推荐`}</span>
           </div>
           <Goals topic={topic} />
         </button>
@@ -166,22 +166,13 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
 type Tab = "query" | "survey" | "route" | "map" | "export" | "rubric" | "papers" | "settings";
 const TAB_ORDER: Tab[] = ["survey", "route", "map", "export", "query", "rubric", "papers", "settings"];
 
-/** 从别的页面直接打开某个标签：/topics/<id>#route（首页“课题调研”用）。读完就从地址里去掉。 */
-function tabFromHash(): Tab | null {
-  const hash = window.location.hash.slice(1);
-  if (!(TAB_ORDER as string[]).includes(hash)) return null;
-  window.history.replaceState(window.history.state, "", window.location.pathname);
-  return hash as Tab;
-}
-
 export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: Async<Inbox>; reload: () => void }) {
-  const [chosen, setTab] = useState<Tab | null>(tabFromHash);
+  const hash = useLocationHash();
+  const chosen = TAB_ORDER.find(tab => tab === hash) ?? null;
+  const setTab = (tab: Tab) => { if (tab !== chosen) navigate(paths.topic(topicId) + "#" + tab); };
   const [list, reloadList] = useAsync(() => topicApi.list(), [topicId]);
   const tabsRef = useIndicator<HTMLDivElement>();
   const panesRef = usePaneSlide<HTMLDivElement>(TAB_ORDER, chosen);
-  const loaded = list.state === "ready" ? list.data.find((t) => t.id === topicId) : undefined;
-  // 第一次读到课题时定下默认标签：新课题先起草检索词（调研要用它），之后不随数据刷新跳动
-  useEffect(() => { if (chosen === null && loaded) setTab(loaded.terms === 0 ? "query" : "survey"); }, [chosen, loaded]);
   const crumb = <div className="crumb"><a href={paths.topics} onClick={(e) => { e.preventDefault(); navigate(paths.topics); }}><ChevronLeft size={14} aria-hidden />课题</a></div>;
   if (list.state === "loading") return <div className="screen-in">{crumb}<div className="view-msg"><Wait>正在加载…</Wait></div></div>;
   if (list.state === "error") return <div className="screen-in">{crumb}<div className="view-msg">{list.message}</div></div>;
@@ -189,13 +180,14 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
   if (!topic) {
     return <div className="screen-in">{crumb}<div className="empty"><h2>没有找到这个课题</h2><p>课题文件可能被删除或改名了。</p></div></div>;
   }
-  const papers = (inbox.state === "ready" ? mergeLibrary(inbox.data) : []).filter((p) => p.topic_id === topic.id);
-  const labels: Record<Tab, string> = { survey: "调研进度", route: "阅读路线", map: "课题地图", export: "对比与综述", query: "检索词", rubric: "评分准则", papers: `每日推荐 ${papers.length}`, settings: "课题设置" };
+  const count = inbox.state === "ready" ? inbox.data.recommendation_counts[topic.id] ?? 0 : 0;
+  const labels: Record<Tab, string> = { survey: "调研进度", route: "阅读路线", map: "课题地图", export: "对比与综述", query: "检索词", rubric: "评分准则", papers: `每日推荐 ${count}`, settings: "课题设置" };
   const tabs = TAB_ORDER.map((key): [Tab, string] => [key, labels[key]]);
   const tab = chosen ?? (topic.terms === 0 ? "query" : "survey");
   const { label } = topicStatus(topic);
   return (
     <div className="screen-in">
+      <GoalProfiles.Provider value={[topic]}>
       {crumb}
       <div className="screen-head" style={{ marginBottom: 4 }}><h1>{topic.name}</h1>{label && <span className="badge b-state">{label}</span>}</div>
       <Goals topic={topic} />
@@ -203,7 +195,7 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
         {tabs.map(([key, text]) => <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{text}</button>)}
       </div>
       <div ref={panesRef}>
-      {tab === "survey" && <SurveyTab topicId={topic.id} onRoute={() => setTab("route")} />}
+      {tab === "survey" && <SurveyTab topicId={topic.id} goals={topic.goals} onRoute={() => setTab("route")} />}
       {tab === "route" && <RouteTab topicId={topic.id} />}
       {tab === "map" && <MapTab topicId={topic.id} />}
       {tab === "export" && <ExportTab topicId={topic.id} />}
@@ -214,16 +206,15 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
           reloadList(); reload();
         }} />
       </div>
-      <div hidden={tab !== "rubric"}>
-        <RubricTab key={topic.id} topicId={topic.id} onChanged={() => { reloadList(); reload(); }} />
+      <div data-rubric-tab hidden={tab !== "rubric"}>
+        <RubricTab key={topic.id} topicId={topic.id} active={tab === "rubric"} onChanged={() => { reloadList(); reload(); }} />
       </div>
       <div hidden={tab !== "settings"}>
         <SettingsTab key={topic.id} topic={topic} goQuery={() => setTab("query")} onChanged={() => { reloadList(); reload(); }} />
       </div>
-      {tab === "papers" && (papers.length === 0
-        ? <div className="empty"><p>每天检索到的这个课题的新论文，筛选评分后会推荐到这里。调研找到的论文在“阅读路线”和“课题地图”里。</p></div>
-        : papers.map((item) => <PaperCard key={item.paper_id} item={item} onChange={reload} showTopic={false} />))}
+      {tab === "papers" && <Recommendations topicId={topic.id} total={count} reload={reload} />}
       </div>
+      </GoalProfiles.Provider>
     </div>
   );
 }

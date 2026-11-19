@@ -1,5 +1,5 @@
 import { Check, FileText, Image as ImageIcon, List, MessageSquarePlus, MessagesSquare, PenLine, RotateCcw, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { useModelSetup } from "../ModelSetup";
 import { qaStatus, type QaAttachment, type QaCitation, type QaScope, type QaSelection, type QaView } from "../qa";
@@ -19,29 +19,37 @@ const SUGGESTIONS: Record<QaScope["scope"], string[]> = {
   library: ["我读过的论文里，哪些用了对比学习？", "比较我文库里几种方法的优缺点", "我的笔记里提到过哪些没解决的问题？"],
 };
 
+function UserMessage({ text, quote, attachments }: {
+  text: string; quote: QaSelection | null; attachments: { name: string; kind: "text" | "image" }[];
+}) {
+  return (
+    <div className="chat-user">
+      {quote && <div className="chat-user-quote">“{quote.text}”{quote.page !== null && ` · 第 ${quote.page + 1} 页`}</div>}
+      {attachments.length > 0 && (
+        <div className="chat-user-attachments">
+          {attachments.map((item, idx) => (
+            <span className="chat-user-attachment" key={`${item.name}-${idx}`}>
+              {item.kind === "image" ? <ImageIcon size={12} aria-hidden /> : <FileText size={12} aria-hidden />}
+              <span>{item.name}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {text}
+    </div>
+  );
+}
+
 function Turn({ view, live, answerer, paperId, onJump, saved, onSave, onRetry, sending }: {
   view: QaView; live: LiveState; answerer: string | null; paperId: string | null;
   onJump: ((citation: QaCitation) => void) | null; saved: boolean; onSave: (() => void) | null;
   onRetry: () => void; sending: boolean;
 }) {
   const { question, answer, state } = view;
-  const attachments = question.attachments ?? [];
+  const quote = question.selection ? { text: question.selection, page: question.page } : null;
   return (
     <section className="chat-turn" aria-label="一问一答">
-      <div className="chat-user">
-        {question.selection && <div className="chat-user-quote">“{question.selection}”{question.page !== null && ` · 第 ${question.page + 1} 页`}</div>}
-        {attachments.length > 0 && (
-          <div className="chat-user-attachments">
-            {attachments.map((item, idx) => (
-              <span className="chat-user-attachment" key={`${item.name}-${idx}`}>
-                {item.kind === "image" ? <ImageIcon size={12} aria-hidden /> : <FileText size={12} aria-hidden />}
-                <span>{item.name}</span>
-              </span>
-            ))}
-          </div>
-        )}
-        {question.text}
-      </div>
+      <UserMessage text={question.text} quote={quote} attachments={question.attachments ?? []} />
       {answer ? (
         <div>
           <Answer answer={answer} paperId={paperId} onJump={onJump} />
@@ -66,15 +74,20 @@ function Turn({ view, live, answerer, paperId, onJump, saved, onSave, onRetry, s
   );
 }
 
-export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswered, savedQuestions = [], onSaved, showThreads, onShowList }: {
+export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswered, savedQuestions = [], onSaved, showThreads, onShowList, composer, materials }: {
   scope: QaScope; threads: ReturnType<typeof useThreads>; quote: QaSelection | null; onClearQuote: (() => void) | null;
   onJump: ((citation: QaCitation) => void) | null; onAnswered?: () => void; savedQuestions?: string[];
   onSaved?: () => void; showThreads: boolean; onShowList?: () => void;
+  composer?: { draft: string; setDraft: (draft: string) => void };
+  materials?: (insert: (text: string) => void) => ReactNode;
 }) {
   const paperId = scope.scope === "paper" ? scope.paperId : null;
-  const { views, live, loading, sending, modelMissing, error, reload, send } = useThread(threads.current, threads.ensure);
+  const { views, live, loading, sending, outgoing, modelMissing, error, reload, send } = useThread(threads.current, threads.ensure);
   const answerer = useAnswerer();
-  const [draft, setDraft] = useState("");
+  const [localDraft, setLocalDraft] = useState("");
+  const { draft, setDraft } = composer ?? { draft: localDraft, setDraft: setLocalDraft };
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
   const [attachments, setAttachments] = useState<QaAttachment[]>([]);
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [renaming, setRenaming] = useState(false);
@@ -85,7 +98,7 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
   const end = useRef<HTMLDivElement>(null);
   const answered = views.filter((view) => view.answer).length;
   const draftLength = [...live.values()].reduce((sum, state) => sum + state.draft.join("").length, 0);
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [views.length, answered, draftLength]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [views.length, answered, draftLength, outgoing]);
   useEffect(() => { if (answered && onAnswered) onAnswered(); }, [answered, onAnswered]);
   useEffect(() => { if (quote) input.current?.focus(); }, [quote]);
   const lastState = views[views.length - 1]?.state;
@@ -101,7 +114,7 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
     const sent = draft;
     const sentAttachments = attachments;
     if (await send(sent, sentQuote, sentAttachments)) {
-      setDraft((current) => (current === sent ? "" : current));
+      if (latestDraft.current === sent) setDraft("");
       setAttachments([]);
       if (onClearQuote && sentQuote) onClearQuote();
       threads.reload();
@@ -143,6 +156,7 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
   return (
     <div className="chat">
       <div className="chat-head">
+        <span className="tag">{scope.scope === "paper" ? "本文" : "全库"}</span>
         {onShowList && <button className="ghost iconbtn chat-list-btn" title="会话列表" aria-label="会话列表" onClick={onShowList}><List size={15} aria-hidden /></button>}
         {renaming && threads.current ? (
           <>
@@ -171,7 +185,7 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
       <div className="chat-scroll">
         <div className="chat-stream">
           {loading && <div className="tag"><Wait>正在读取对话…</Wait></div>}
-          {!loading && views.length === 0 && (
+          {!loading && views.length === 0 && !outgoing && (
             <div className="chat-empty">
               <MessagesSquare size={20} aria-hidden />
               <h3>{scope.scope === "paper" ? "问这篇论文" : "问你的文库"}</h3>
@@ -181,12 +195,20 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
               <div className="chat-suggest">{SUGGESTIONS[scope.scope].map((text) => <button key={text} onClick={() => { setDraft(text); input.current?.focus(); }}>{text}</button>)}</div>
             </div>
           )}
+          {!outgoing && materials?.(text => {
+            setDraft([draft.trim(), text].filter(Boolean).join("\n").slice(0, 4000));
+            input.current?.focus();
+          })}
           {views.map((view) => (
             <Turn key={view.question.id} view={view} live={live.get(view.question.id) ?? idleLive} answerer={answerer.name} paperId={paperId}
               onJump={onJump} saved={saved.has(view.question.id) || savedQuestions.includes(view.question.id)}
               onSave={scope.scope === "paper" ? () => void save(view.question.id) : null}
               onRetry={() => void retry(view)} sending={sending} />
           ))}
+          {outgoing && <section className="chat-turn chat-pending" aria-label="正在提交的问题">
+            <UserMessage {...outgoing} />
+            <div className="tag" role="status">正在提交…</div>
+          </section>}
           {error && <div className="chat-system" role="alert">{error}</div>}
           <div ref={end} />
         </div>

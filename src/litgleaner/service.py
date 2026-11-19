@@ -106,6 +106,7 @@ class Service:
         self._port = port
         self._interval = interval_seconds
         self._stop = threading.Event()
+        self._interactive_ready = threading.Event()
         self._threads: list[threading.Thread] = []
         self._server: uvicorn.Server | None = None
         self._security: LocalSecurity | None = None
@@ -146,6 +147,7 @@ class Service:
             topic_settings=self._models,
             system_settings=self._models,
             rubric_settings=self._models.rubric_settings,
+            wake_interactive=self._interactive_ready.set,
         )
         settings = uvicorn.Config(
             app,
@@ -229,7 +231,9 @@ class Service:
     def _serve_interactive(self) -> None:
         while not self._stop.is_set():
             wait = min(INTERACTIVE_TICK_SECONDS, ON_DEMAND_TICK_SECONDS)
-            if self._stop.wait(wait):
+            self._interactive_ready.wait(wait)
+            self._interactive_ready.clear()
+            if self._stop.is_set():
                 return
             try:
                 ctx = self._models.snapshot()
@@ -293,6 +297,7 @@ class Service:
 
     def stop(self) -> None:
         self._stop.set()
+        self._interactive_ready.set()
         if self._listener is not None:
             self._listener.stop()
         if self._server is not None:

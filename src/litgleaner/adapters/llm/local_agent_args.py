@@ -200,9 +200,24 @@ def _codex_args(
         for image_path in _write_images(directory, request.images):
             args.extend(["-i", str(image_path)])
         schema_path = directory / "schema.json"
-        schema_path.write_text(json.dumps(relax_schema(request.schema)), encoding="utf-8")
+        schema_path.write_text(
+            json.dumps(_codex_schema(relax_schema(request.schema))), encoding="utf-8"
+        )
         args.extend(["--output-schema", str(schema_path)])
     return args
+
+
+def _codex_schema(node: object) -> object:
+    if isinstance(node, list):
+        return [_codex_schema(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    result = {key: _codex_schema(value) for key, value in node.items() if key != "uniqueItems"}
+    if isinstance(properties := node.get("properties"), dict):
+        result["properties"] = {name: _codex_schema(value) for name, value in properties.items()}
+        result["required"] = list(properties)
+        result["additionalProperties"] = False
+    return result
 
 
 def _claude_args(

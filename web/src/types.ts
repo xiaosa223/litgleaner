@@ -1,4 +1,4 @@
-// 与 src/litgleaner/application/reader.py 中的数据类一一对应。
+import type { VenueEntryView } from "./rubricForm";
 
 export type ReadingStatus = "queued" | "reading" | "read" | "abandoned";
 
@@ -25,9 +25,11 @@ export interface InboxItem {
   topic_name: string | null;
   pushed_at: string | null;
   reading_status: ReadingStatus | null;
+  has_pdf: boolean;
   reading_page?: number | null;
   goal_links?: GoalLink[];
   quotes?: string[];
+  publication?: VenueEntryView | null;
 }
 
 export interface TopicGoal {
@@ -41,7 +43,14 @@ export interface TopicProfile {
   goals: TopicGoal[];
 }
 
+export interface RecommendationPage {
+  items: InboxItem[];
+  total: number;
+}
+
 export interface Inbox {
+  recommendation_counts: Record<string, number>;
+  recommendation_total: number;
   recommended: InboxItem[];
   queued: InboxItem[];
   reading: InboxItem[];
@@ -135,6 +144,7 @@ export interface PaperView {
   reading: ReadingState | null;
   annotations: Annotation[];
   extraction_stale?: boolean;
+  publication?: VenueEntryView | null;
 }
 
 export interface Block {

@@ -31,6 +31,9 @@ class VenueEntry(FrozenModel):
     aliases: tuple[str, ...] = ()
     tier: str | None = None
     impact_factor: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    publisher: str | None = None
+    indexes: tuple[str, ...] = ()
+    metrics: tuple["VenueMetric", ...] = ()
 
     @field_validator("issn")
     @classmethod
@@ -41,7 +44,7 @@ class VenueEntry(FrozenModel):
             raise ValueError("ISSN 格式或校验位无效")
         return None
 
-    @field_validator("name", "tier")
+    @field_validator("name", "tier", "publisher")
     @classmethod
     def _strip(cls, value: str | None) -> str | None:
         return (value or "").strip() or None
@@ -55,24 +58,74 @@ class VenueEntry(FrozenModel):
     def name_keys(self) -> set[str]:
         return {key for name in (self.name or "", *self.aliases) if (key := title_key(name))}
 
+    def latest_value(self, field: Literal["tier", "impact_factor"]) -> str | float | None:
+        supplied = [
+            (metric.year, value)
+            for metric in self.metrics
+            if (value := metric.tier if field == "tier" else metric.impact_factor) is not None
+        ]
+        if not supplied:
+            return self.tier if field == "tier" else self.impact_factor
+        year = max(y for y, _ in supplied)
+        values = {value for y, value in supplied if y == year}
+        return values.pop() if len(values) == 1 else None
+
+
+class VenueMetric(FrozenModel):
+    system: str = Field(min_length=1)
+    year: int = Field(ge=1900, le=2100)
+    subject: str | None = None
+    source: str = Field(min_length=1)
+    tier: str | None = None
+    impact_factor: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _check_value(self) -> "VenueMetric":
+        if self.tier is None and self.impact_factor is None:
+            raise ValueError("指标记录须填写分区或影响因子")
+        return self
+
 
 class VenueCatalog(FrozenModel):
     entries: tuple[VenueEntry, ...] = ()
 
     @cached_property
     def catalog_hash(self) -> str:
-        return stable_hash([entry.model_dump(mode="json") for entry in self.entries])
+        return stable_hash(
+            [
+                {
+                    "name": entry.name,
+                    "issn": entry.issn,
+                    "aliases": entry.aliases,
+                    "tier": entry.latest_value("tier"),
+                    "impact_factor": entry.latest_value("impact_factor"),
+                }
+                for entry in self.entries
+            ]
+        )
 
     @cached_property
     def _by_issn(self) -> dict[str, VenueEntry]:
         return {entry.issn: entry for entry in self.entries if entry.issn}
 
     @cached_property
-    def _by_name(self) -> dict[str, VenueEntry]:
-        return {key: entry for entry in self.entries for key in entry.name_keys()}
+    def _by_name(self) -> dict[str, list[VenueEntry]]:
+        names: dict[str, list[VenueEntry]] = {}
+        for entry in self.entries:
+            for key in entry.name_keys():
+                names.setdefault(key, []).append(entry)
+        return names
 
     def match(self, issn: str | None, venue: str | None) -> VenueEntry | None:
-        return self._by_issn.get(_issn(issn) or "") or self._by_name.get(title_key(venue or ""))
+        normalized = _issn(issn)
+        if normalized and normalized in self._by_issn:
+            return self._by_issn[normalized]
+        candidates = [
+            entry
+            for entry in self._by_name.get(title_key(venue or ""), [])
+            if not normalized or entry.issn in (None, normalized)
+        ]
+        return candidates[0] if len(candidates) == 1 else None
 
 
 _HEADERS = {
@@ -83,9 +136,28 @@ _HEADERS = {
         "tier": ("tier", "分区", "ccf"),
         "impact_factor": ("impact_factor", "if", "jif", "影响因子"),
         "aliases": ("aliases",),
+        "publisher": ("publisher", "出版者"),
+        "indexes": ("indexes", "收录"),
+        "system": ("system", "体系"),
+        "year": ("year", "年份"),
+        "subject": ("subject", "学科"),
+        "source": ("source", "来源"),
     }.items()
     for alias in aliases
 }
+
+
+def _parse_entry(values: dict[str, str]) -> VenueEntry:
+    data: dict[str, object] = {key: val or None for key, val in values.items()}
+    for field in ("aliases", "indexes"):
+        data[field] = tuple(
+            part.strip() for part in values.get(field, "").split("|") if part.strip()
+        )
+    metric = {field: data.pop(field, None) for field in ("system", "year", "subject", "source")}
+    if any(metric.values()):
+        metric.update({field: data.pop(field, None) for field in ("tier", "impact_factor")})
+        data["metrics"] = (VenueMetric.model_validate(metric),)
+    return VenueEntry.model_validate(data)
 
 
 def _parse_rows(reader: Iterable[list[str]]) -> tuple[VenueEntry, ...]:
@@ -101,17 +173,12 @@ def _parse_rows(reader: Iterable[list[str]]) -> tuple[VenueEntry, ...]:
         if len(row) != len(header):
             raise InvalidRequest(f"第 {number} 行的列数与表头不一致")
         values = {field: cell.strip() for field, cell in zip(header, row, strict=True) if field}
-        aliases = tuple(
-            part.strip() for part in values.pop("aliases", "").split("|") if part.strip()
-        )
         try:
-            entry = VenueEntry.model_validate(
-                {**{k: v or None for k, v in values.items()}, "aliases": aliases}
-            )
+            entry = _parse_entry(values)
         except ValidationError as error:
             field = str(error.errors()[0]["loc"][0]) if error.errors()[0]["loc"] else "name/issn"
             raise InvalidRequest(
-                f"第 {number} 行的 {field} 无效，请检查刊名、ISSN 或影响因子"
+                f"第 {number} 行的 {field} 无效，请检查刊名、ISSN 或指标的体系、年份和来源"
             ) from error
         entries.append(entry)
     if not entries:
@@ -138,6 +205,36 @@ def _same_venue(left: VenueEntry, right: VenueEntry) -> bool:
     return bool(left.name_keys() & right.name_keys())
 
 
+def _merge_venue(prior: VenueEntry, entry: VenueEntry) -> VenueEntry:
+    metrics: dict[tuple[str, int, str | None, str], VenueMetric] = {}
+    for item in (*prior.metrics, *entry.metrics):
+        key = (item.system, item.year, item.subject, item.source)
+        previous = metrics.get(key)
+        metrics[key] = (
+            item
+            if previous is None
+            else previous.model_copy(update=item.model_dump(exclude_none=True))
+        )
+    aliases = (*prior.aliases, *entry.aliases)
+    if prior.name and entry.name and title_key(prior.name) != title_key(entry.name):
+        aliases = (*aliases, prior.name)
+    return VenueEntry(
+        name=entry.name or prior.name,
+        issn=entry.issn or prior.issn,
+        aliases=tuple(dict.fromkeys(aliases)),
+        publisher=entry.publisher or prior.publisher,
+        indexes=tuple(dict.fromkeys((*prior.indexes, *entry.indexes))),
+        tier=entry.tier or prior.tier,
+        impact_factor=prior.impact_factor if entry.impact_factor is None else entry.impact_factor,
+        metrics=tuple(
+            sorted(
+                metrics.values(),
+                key=lambda item: (-item.year, item.system, item.subject or "", item.source),
+            )
+        ),
+    )
+
+
 def merge_entries(
     existing: Iterable[VenueEntry], incoming: Iterable[VenueEntry], mode: VenueImportMode
 ) -> tuple[VenueEntry, ...]:
@@ -147,10 +244,15 @@ def merge_entries(
         if not matches:
             entries.append(entry)
             continue
-        prior = entries[matches[0]]
-        entries[matches[0]] = entry.model_copy(
-            update={"name": entry.name or prior.name, "issn": entry.issn or prior.issn}
-        )
+        if len({entries[index].issn for index in matches if entries[index].issn}) > 1:
+            raise InvalidRequest(
+                f"刊名 {entry.name or entry.issn} 对应多个 ISSN，请在导入时指定 ISSN"
+            )
+        first = matches[0]
+        merged = entries[first]
+        for index in matches[1:]:
+            merged = _merge_venue(merged, entries[index])
+        entries[first] = _merge_venue(merged, entry)
         for index in reversed(matches[1:]):
             del entries[index]
     return tuple(entries)

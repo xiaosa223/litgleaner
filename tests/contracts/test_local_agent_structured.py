@@ -6,6 +6,8 @@ import pytest
 
 from litgleaner.adapters.llm import local_agent as module
 from litgleaner.adapters.llm.local_agent import LocalAgentLLM
+from litgleaner.adapters.llm.local_agent_args import build_args
+from litgleaner.application.qa_schema import ANSWER_SCHEMA
 from litgleaner.ports.llm import LLMRequest, StructuredDone, TextDelta, Thinking
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "structured_streaming"
@@ -120,4 +122,35 @@ def test_structured_cli_close_cleans_process_tree(monkeypatch, tmp_path):
     assert isinstance(next(stream), Thinking)
     assert isinstance(next(stream), TextDelta)
     stream.close()
+    assert closed == [True]
+
+
+def test_codex_sends_a_strict_nested_ask_schema_without_changing_local_validation(tmp_path):
+    request = LLMRequest("ask", "default", "system", "question", ANSWER_SCHEMA)
+    args = build_args("/fake/codex", "codex", tmp_path, request)
+    wire = json.loads(Path(args[args.index("--output-schema") + 1]).read_text())
+    statement = wire["properties"]["statements"]["items"]
+    assert set(statement["required"]) == set(statement["properties"]), (
+        "Codex strict output requires every wire property, including optional citation arrays"
+    )
+    assert "uniqueItems" not in statement["properties"]["mentioned_paper_ids"]
+    assert ANSWER_SCHEMA["properties"]["statements"]["items"]["required"] == ["text", "citations"]
+
+
+def test_completed_codex_turn_closes_stream_without_waiting_for_process_exit(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    monkeypatch.setattr(module, "_executable", lambda _: "/fake/agent")
+    closed = []
+
+    def lines(*args, **kwargs):
+        try:
+            yield from (FIXTURES / "codex.jsonl").read_text().splitlines()
+            pytest.fail("Codex turn.completed must release the process before waiting for EOF")
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(module, "_run_lines", lines)
+    result = list(LocalAgentLLM("agent", {"agent": "codex"}).complete_stream(REQUEST))[-1]
+    assert isinstance(result, StructuredDone) and result.error is None
+    assert result.response is not None and result.response.input_tokens == 100
     assert closed == [True]

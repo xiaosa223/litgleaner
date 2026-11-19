@@ -1,8 +1,8 @@
 // 全局检索走服务端 FTS5：论文、全文、笔记、高亮和提取摘要；页面入口始终可查。
 import { Search } from "lucide-react";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "./api";
-import { navigate, paths } from "./router";
+import { navigate, paths, useQueryField } from "./router";
 import { paletteHits, type PaletteHit } from "./search";
 import { Modal, useToast } from "./ui";
 import { Wait } from "./Wait";
@@ -37,9 +37,12 @@ function TrackButton({ conceptId, name }: { conceptId: string; name: string }) {
 }
 
 export function SearchPalette({ onClose }: { onClose: () => void }) {
-  const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [query, setQuery] = useQueryField<string>("term", "");
+  const [hit, setHit] = useQueryField<string>("hit", "0");
+  const active = Math.max(0, Number.parseInt(hit, 10) || 0);
+  const setActive = (i: number) => setHit(String(i));
   const [result, setResult] = useState<SearchState>({ state: "ready", query: "", hits: [] });
+  const list = useRef<HTMLDivElement>(null);
   const q = query.trim();
 
   useEffect(() => {
@@ -61,9 +64,11 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
   const loading = Boolean(q) && (!current || current.state === "loading");
   const hits = q ? [...(current?.hits ?? []), ...PAGES.filter((page) => page.title.includes(q))] : PAGES;
   const index = Math.min(active, Math.max(hits.length - 1, 0));
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [current, index]);
   const open = (hit: PaletteHit | undefined) => {
     if (!hit) return;
-    onClose();
     navigate(hit.go);
   };
   const onKey = (event: KeyboardEvent) => {
@@ -77,7 +82,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
       <div className="pal-input"><Search size={17} aria-hidden />
       <input autoFocus type="search" aria-label="搜索" placeholder="搜论文、全文、笔记，或输入页面名" maxLength={300} value={query}
         onChange={(e) => { setQuery(e.target.value); setActive(0); }} onKeyDown={onKey} /></div>
-      <div className="pal-list" role="listbox" aria-label="搜索结果" aria-busy={loading}>
+      <div ref={list} className="pal-list" role="listbox" aria-label="搜索结果" aria-busy={loading}>
         {loading && <div className="empty" style={{ padding: 24 }}><p><Wait>正在检索…</Wait></p></div>}
         {current?.state === "error" && <div className="empty" role="alert" style={{ padding: 24 }}><p>{current.message}</p></div>}
         {!loading && current?.state !== "error" && hits.length === 0 && <div className="empty" style={{ padding: 24 }}><p>没有找到“{q}”。</p></div>}
@@ -85,7 +90,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
           <div key={hit.key}>
             {(i === 0 || hits[i - 1].group !== hit.group) && <div className="pal-group">{hit.group}</div>}
             <div className="pal-row">
-              <button className="pal-item" role="option" aria-selected={i === index} onMouseEnter={() => setActive(i)} onClick={() => open(hit)}>
+              <button className="pal-item" role="option" aria-selected={i === index} onMouseEnter={() => setActive(i)} onClick={() => { setActive(i); open(hit); }}>
                 <span className="t">{hit.title}</span><span className="m">{hit.meta}</span>
               </button>
               {hit.conceptId && <TrackButton conceptId={hit.conceptId} name={hit.title} />}

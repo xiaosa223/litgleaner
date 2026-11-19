@@ -1,7 +1,9 @@
 """冻结本轮覆盖度和来源贡献；下一轮种子只取本轮有当前评分的论文。"""
 
+from collections import Counter
+
 from litgleaner.application.context import AppContext
-from litgleaner.application.reading_route import _score
+from litgleaner.application.reading_route import _score, topic_snapshot
 from litgleaner.application.survey_jobs import failed
 from litgleaner.domain.survey import (
     NewSurveyRound,
@@ -10,6 +12,19 @@ from litgleaner.domain.survey import (
     SurveyWork,
     coverage_ratio,
 )
+from litgleaner.domain.topic import Topic
+
+
+def goal_coverage(ctx: AppContext, topic: Topic) -> dict[str, int]:
+    snapshot = topic_snapshot(ctx, topic)
+    counts: Counter[str] = Counter()
+    for paper in snapshot.papers:
+        latest = _score(
+            ctx, topic, paper, snapshot.fulltexts.get(paper.id), snapshot.scores.get(paper.id)
+        )
+        if latest:
+            counts.update({link.goal_id for link in latest.assessment.goal_links if link.verified})
+    return {goal.id: counts[goal.id] for goal in topic.goals}
 
 
 def finish(
@@ -63,10 +78,7 @@ def finish(
 
 def seeds(ctx: AppContext, result: SurveyRound, limit: int) -> tuple[str, ...]:
     topic = ctx.topics[result.topic_id]
-    rubric = ctx.rubrics[topic.rubric]
-    snapshot = ctx.store.reading_routes.snapshot(
-        topic.id, topic.topic_hash, rubric.semantic_hash, ctx.rubric_policy_hash(rubric)
-    )
+    snapshot = topic_snapshot(ctx, topic)
     ids = frozenset(result.paper_ids)
     ranked: list[tuple[int, str, str]] = []
     for paper in snapshot.papers:

@@ -178,7 +178,16 @@ def test_import_reloads_effective_scores_and_reports_only_local_work(scored):
         csv = {"csv_text": "name,impact_factor\nExample,12", "mode": "merge"}
         imported = client.post(f"{VENUES}/import", json=csv)
         assert imported.status_code == 200, imported.text
-        venue = {"name": "Example", "issn": None, "tier": None, "impact_factor": 12, "aliases": []}
+        venue = {
+            "name": "Example",
+            "issn": None,
+            "tier": None,
+            "impact_factor": 12,
+            "aliases": [],
+            "publisher": None,
+            "indexes": [],
+            "metrics": [],
+        }
         assert imported.json() == {
             "imported": 1,
             "total": 1,

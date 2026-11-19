@@ -143,3 +143,50 @@ def test_scheduled_run_due_does_not_double_execute_interactive_jobs(harness: Har
     assert report is not None and report.ok
     assert topic_draft.status(harness.ctx, "alpha-topic", queued.job_key).status == "pending"
     assert harness.llm_calls("draft") == 0
+
+
+def test_http_question_wakes_idle_interactive_worker(harness: Harness, monkeypatch):
+    monkeypatch.setattr("litgleaner.service.INTERACTIVE_TICK_SECONDS", 60)
+    monkeypatch.setattr("litgleaner.service.ON_DEMAND_TICK_SECONDS", 60)
+    harness.edit_yaml(
+        "llm.yaml",
+        lambda data: data["tasks"].update(
+            ask={"provider": "main", "model": "strong", "prompt": "ask"}
+        ),
+    )
+    harness.rebuild()
+    harness.write_papers([paper("Paper to read", 5)])
+    assert harness.run().ok
+    paper_id = harness.ctx.store.judgments.papers_with_scores()[0]
+    harness.llm.overrides["ask"] = {
+        "statements": [{"text": "The experiment found a difference.", "citations": []}]
+    }
+    config = load_config(harness.root / "config")
+    with try_run_lock(config) as acquired:
+        assert acquired
+        running = Service(config, harness.ctx, static_dir=None)
+        running.start()
+        try:
+            with httpx.Client(base_url=running.base_url, trust_env=False) as client:
+                client.get(running.launch_url)
+                client.headers["X-CSRF-Token"] = client.get("/api/session").json()["csrf_token"]
+                thread = client.post(
+                    "/api/qa/threads", json={"scope": "paper", "paper_id": paper_id}
+                ).json()
+                result = client.post(
+                    f"/api/qa/threads/{thread['id']}/messages",
+                    json={
+                        "text": "Explain the comparison",
+                        "request_id": "wake-test",
+                    },
+                )
+                result.raise_for_status()
+                key = result.json()["question"]["id"]
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    if client.get(f"/api/qa/questions/{key}").json()["state"] == "done":
+                        return
+                    time.sleep(0.05)
+                pytest.fail("HTTP questions must wake the worker before its idle polling tick")
+        finally:
+            running.stop()

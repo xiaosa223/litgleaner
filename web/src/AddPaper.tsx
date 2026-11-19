@@ -16,7 +16,22 @@ function checkFile(file: File): string | null {
   return null;
 }
 
-export function AddPaper({ onClose }: { onClose: () => void }) {
+type PdfTarget = { id: string; title: string };
+
+export function AttachPdf({ paper, onAdded }: { paper: PdfTarget; onAdded: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="ghost sm" onClick={() => setOpen(true)}>为这篇补 PDF</button>
+      {open && <AddPaper onClose={() => setOpen(false)} attachment={{ paper, onAdded }} />}
+    </>
+  );
+}
+
+export function AddPaper({ onClose, attachment }: {
+  onClose: () => void;
+  attachment?: { paper: PdfTarget; onAdded: () => void };
+}) {
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [over, setOver] = useState(false);
@@ -67,18 +82,24 @@ export function AddPaper({ onClose }: { onClose: () => void }) {
   }, [take]);
 
   const submit = async () => {
-    if (!file && !found) return;
+    if (busy || (!file && (attachment || !found))) return;
     setBusy(true);
     setError(null);
     try {
-      const added = file ? await api.uploadPaper(file, await firstPageIdentifier(file)) : await api.addPaper(found!);
+      const added = file ? await api.uploadPaper(file, await firstPageIdentifier(file), attachment?.paper.id) : await api.addPaper(found!);
       if (!added.paper_id) {
         setError(added.error ?? "没有找到这篇论文");
         return;
       }
-      if (added.error) toast(added.error);
-      onClose();
-      navigate(paths.paper(added.paper_id));
+      if (attachment) {
+        toast("PDF 已补入这篇论文");
+        onClose();
+        attachment.onAdded();
+      } else {
+        if (added.error) toast(added.error);
+        onClose();
+        navigate(paths.paper(added.paper_id));
+      }
     } catch (problem) {
       setError(isNotConnected(problem) ? NOT_CONNECTED : problem instanceof Error ? problem.message : "添加失败");
     } finally {
@@ -93,14 +114,15 @@ export function AddPaper({ onClose }: { onClose: () => void }) {
   const drag = { onDragEnter: (e: DragEvent) => { e.preventDefault(); setOver(true); }, onDragLeave: () => setOver(false) };
 
   return (
-    <Modal onClose={onClose} title="添加论文" width={520}>
+    <Modal onClose={onClose} title={attachment ? "为这篇补 PDF" : "添加论文"} width={520}>
+      {attachment && <p>{attachment.paper.title}</p>}
       <div className={`drop${over ? " over" : ""}`} {...drag}>
         {file
           ? <><b>{file.name}</b> · {(file.size / 1024 / 1024).toFixed(1)} MB <button className="linkbtn" onClick={() => setFile(null)}>换一个</button></>
           : <>把 PDF 拖到这里，或者 <button className="linkbtn" onClick={() => picker.current?.click()}>选择文件</button></>}
         <input ref={picker} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => take(e.target.files?.[0])} />
       </div>
-      {!file && (
+      {!file && !attachment && (
         <>
           <div className="or">或者</div>
           <div className="form-row">
@@ -112,10 +134,10 @@ export function AddPaper({ onClose }: { onClose: () => void }) {
         </>
       )}
       <div className={`hint-line ${error ? "bad" : hint?.cls ?? ""}`} role="status">{error ?? hint?.text}</div>
-      <div className="tag">标题、作者、期刊只从学术数据源查，不由模型填写。</div>
+      {!attachment && <div className="tag">标题、作者、期刊只从学术数据源查，不由模型填写。</div>}
       <div className="dialog-actions">
         <button className="ghost" onClick={onClose}>取消</button>
-        <button className="primary" disabled={busy || (!file && !found)} onClick={() => void submit()}>{busy ? <Wait inButton>正在添加…</Wait> : "添加并打开"}</button>
+        <button className="primary" disabled={busy || (!file && !found)} onClick={() => void submit()}>{busy ? <Wait inButton>正在添加…</Wait> : attachment ? "添加到这篇论文" : "添加并打开"}</button>
       </div>
     </Modal>
   );

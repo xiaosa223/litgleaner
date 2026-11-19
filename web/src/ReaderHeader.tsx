@@ -2,6 +2,7 @@
 import { ArrowLeft, Keyboard, PanelLeft, PanelRight, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { fulltextLabel } from "./parsing";
+import { PublicationDetails, publicationByline } from "./PublicationDetails";
 import type { PdfZoom } from "./PdfView";
 import type { TranslateMode } from "./prefs";
 import { goBack, paths } from "./router";
@@ -100,7 +101,7 @@ export function ReaderHeader(props: {
   const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, facets, onView, onStatus, onPure, onHelp, onTranslateAll, progress, zoom } = props;
   const layout = view === "pdf" && canParallel;
   const modeRef = useIndicator<HTMLDivElement>();
-  const small = [paper.venue, paper.published_at?.slice(0, 4), fulltextLabel(paper)].filter(Boolean).join(" · ");
+  const small = [publicationByline(paper), fulltextLabel(paper)].filter(Boolean).join(" · ");
   return (
     <header className="bar">
       <button className="ghost iconbtn" onClick={() => goBack(paths.today)} title="返回" aria-label="返回"><ArrowLeft size={16} aria-hidden /></button>
@@ -108,6 +109,7 @@ export function ReaderHeader(props: {
         <button className="ghost iconbtn" aria-pressed={toc.open} onClick={toc.toggle} title="目录（[）" aria-label="目录"><PanelLeft size={16} aria-hidden /></button>
       )}
       <div className="title" title={paper.title}>{paper.title}{small && <small>{small}</small>}</div>
+      <PublicationDetails paper={paper} inHeader />
       {canTranslate && (
         <div className="seg" role="group" aria-label="翻译" ref={modeRef}>
           <button aria-pressed={mode === "off"} onClick={() => onMode("off")}>原文</button>
@@ -127,7 +129,7 @@ export function ReaderHeader(props: {
         onStatus={onStatus} onView={onView} onPure={onPure}
         note={layout && narrow ? "窗口宽度不足 1100 像素，并排暂不可用，译文用覆盖显示" : null}
         onTranslateAll={canTranslate ? onTranslateAll : null} />
-      <button className="ghost iconbtn" aria-pressed={panel.open} onClick={panel.toggle} title="侧栏（]）" aria-label="侧栏"><PanelRight size={16} aria-hidden /></button>
+      <button className="ghost iconbtn" aria-expanded={panel.open} aria-controls="reader-panel" onClick={panel.toggle} title="阅读助手（]）" aria-label="阅读助手"><PanelRight size={16} aria-hidden /></button>
       <button className="ghost iconbtn opt" onClick={onHelp} title="快捷键（?）" aria-label="快捷键"><Keyboard size={16} aria-hidden /></button>
     </header>
   );

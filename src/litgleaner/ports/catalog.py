@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
+from litgleaner.domain.reading import ReadingStatus
+
 LibraryStatus = Literal["new", "queued", "reading", "read", "abandoned"]
 StatusFilter = Literal["all", "new", "queued", "reading", "read", "abandoned"]
 
@@ -33,5 +35,30 @@ class CatalogResult:
     counts: Mapping[str, int]
 
 
+@dataclass(frozen=True)
+class RecommendationScope:
+    topic_id: str
+    topic_hash: str
+    semantic_hash: str
+    policy_hash: str
+    tiers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Recommendation:
+    paper_id: str
+    topic_id: str
+    pushed_at: str | None
+    assessment_id: int | None
+    score: int | None
+    tier: str | None
+    provisional: bool
+    status: ReadingStatus | None
+
+
 class CatalogRepo(Protocol):
+    def recommendations(
+        self, scopes: tuple[RecommendationScope, ...], topic_id: str | None
+    ) -> tuple[Recommendation, ...]: ...
+
     def page(self, query: CatalogQuery) -> CatalogResult: ...

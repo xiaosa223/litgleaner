@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
-import { paths } from "../router";
-import { cellSummary, type OutlinePreview, type OutlineStatus, type TopicOutline } from "../topicExport";
+import { paths, useQueryField } from "../router";
+import { cellSummary, type ComparisonRow, type OutlinePreview, type OutlineStatus, type TopicOutline } from "../topicExport";
 import { jobText, money } from "../topicView";
 import { Modal, SpaLink, useToast } from "../ui";
 import { useAsync } from "../useAsync";
@@ -163,6 +163,32 @@ function OutlineSection({ topicId }: { topicId: string }) {
   );
 }
 
+function PaperComparison({ row }: { row: ComparisonRow }) {
+  const ref = useRef<HTMLTableRowElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    if (!ref.current || expanded) return;
+    const nodes = Array.from(ref.current.querySelectorAll<HTMLElement>(".cmp-value"));
+    const measure = () => setClipped(nodes.some(node => node.scrollHeight > node.clientHeight + 1));
+    const observer = new ResizeObserver(measure);
+    nodes.forEach(node => observer.observe(node));
+    measure();
+    return () => observer.disconnect();
+  }, [row, expanded]);
+  return (
+    <tr ref={ref} data-workspace-anchor={row.paper_id} className={expanded ? "expanded" : undefined}>
+      <td><SpaLink className="link" href={paths.paper(row.paper_id)}>{row.title}</SpaLink>
+        {(row.extraction_stale || row.score_stale) && <small className="tag"> · 旧版本</small>}
+        {(clipped || expanded) && <button className="linkbtn cmp-toggle" aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}>{expanded ? "收起详情" : "展开详情"}</button>}
+      </td>
+      <td>{row.reading_value ?? "—"}</td>
+      {["method", "datasets", "results"].map(key => <td key={key}><div className="cmp-value">{cellSummary(row.extraction, key, Infinity)}</div></td>)}
+    </tr>
+  );
+}
+
 function ComparisonSection({ topicId, onDownload }: {
   topicId: string; onDownload: (task: () => Promise<Blob>, filename: string) => void;
 }) {
@@ -183,23 +209,11 @@ function ComparisonSection({ topicId, onDownload }: {
         tableState.data.rows.length === 0
           ? <p className="tag">当前课题下还没有通过初筛的论文。对比表由本地提取结果直接拼装，不消耗模型费用。</p>
           : (
-            <div style={{ overflowX: "auto" }}>
-              <table className="keys" style={{ width: "100%", fontSize: 13 }}>
-                <thead><tr><th style={{ textAlign: "left" }}>论文</th><th style={{ textAlign: "left" }}>分数</th><th style={{ textAlign: "left" }}>方法</th><th style={{ textAlign: "left" }}>数据集</th><th style={{ textAlign: "left" }}>关键结果</th></tr></thead>
-                <tbody>
-                  {tableState.data.rows.map((row) => (
-                    <tr key={row.paper_id}>
-                      <td style={{ minWidth: 180 }}>
-                        <SpaLink className="link" href={paths.paper(row.paper_id)}>{row.title}</SpaLink>
-                        {(row.extraction_stale || row.score_stale) && <span className="tag"> · 旧版本</span>}
-                      </td>
-                      <td style={{ whiteSpace: "nowrap" }}>{row.reading_value ?? "—"}</td>
-                      <td>{cellSummary(row.extraction, "method")}</td>
-                      <td>{cellSummary(row.extraction, "datasets")}</td>
-                      <td>{cellSummary(row.extraction, "results")}</td>
-                    </tr>
-                  ))}
-                </tbody>
+            <div className="comparison-scroll">
+              <table className="comparison-table">
+                <colgroup><col className="cmp-title" /><col className="cmp-score" /><col /><col /><col /></colgroup>
+                <thead><tr>{["论文", "分数", "方法", "数据集", "关键结果"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+                <tbody>{tableState.data.rows.map(row => <PaperComparison key={row.paper_id} row={row} />)}</tbody>
               </table>
             </div>
           )
@@ -212,7 +226,8 @@ function ReferencesSection({ topicId, onDownload }: {
   topicId: string; onDownload: (task: () => Promise<Blob>, filename: string) => void;
 }) {
   const toast = useToast();
-  const [onlyRead, setOnlyRead] = useState(false);
+  const [refs, setRefs] = useQueryField("refs", "all", ["all", "read"] as const);
+  const onlyRead = refs === "read";
   const [refsState] = useAsync(() => topicApi.references(topicId, onlyRead), [topicId, onlyRead]);
   return (
     <section>
@@ -220,7 +235,7 @@ function ReferencesSection({ topicId, onDownload }: {
         <b>参考文献导出</b>
         {refsState.state === "ready" && <span className="route-count">{refsState.data.total} 篇</span>}
         <label className="tag" style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 8 }}>
-          <input type="checkbox" checked={onlyRead} onChange={(e) => setOnlyRead(e.target.checked)} />仅已读论文
+          <input type="checkbox" checked={onlyRead} onChange={(e) => setRefs(e.target.checked ? "read" : "all")} />仅已读论文
         </label>
         <div className="row" style={{ marginTop: 0, marginLeft: "auto" }}>
           {refsState.state === "ready" && refsState.data.references.bibtex && (

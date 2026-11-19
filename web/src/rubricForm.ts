@@ -109,12 +109,29 @@ export interface SavedTopicRubric {
   rescored: number;
 }
 
+export interface RankingPreview {
+  state: "ready" | "reassessment_required";
+  comparable: number;
+  missing: number;
+  rows: {
+    paper_id: string; title: string; before_rank: number; after_rank: number;
+    before_score: number; after_score: number; before_tier: string; after_tier: string;
+    changed_levels: Record<string, number>;
+  }[];
+}
+
 export interface VenueEntryView {
   name: string | null;
   issn: string | null;
   aliases: string[];
   tier: string | null;
   impact_factor: number | null;
+  publisher: string | null;
+  indexes: string[];
+  metrics: {
+    system: string; year: number; subject: string | null; source: string;
+    tier: string | null; impact_factor: number | null;
+  }[];
 }
 
 export interface VenueCatalogView {

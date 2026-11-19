@@ -1,6 +1,10 @@
 // 页面骨架：左侧常驻导航（今天、课题、文库、知识库、对话、设置）、添加论文和全局检索（第 12.8 节）。
-import { Compass, GraduationCap, Library, MessagesSquare, Plus, Search, Settings as SettingsIcon, Sun, type LucideIcon } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import { Compass, GraduationCap, Library, MessagesSquare, PanelLeft, PanelRight, Plus, Search, Settings as SettingsIcon, Sun, X, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import { LibraryAssistant } from "./chat/LibraryAssistant";
+import { useMedia } from "./prefs";
+import { useColumn } from "./useColumn";
+import { useScreenPosition } from "./useScreenPosition";
 import mark from "./assets/mark.svg";
 import { MOD } from "./platform";
 import { navigate, paths, type Route } from "./router";
@@ -20,7 +24,7 @@ function NavLink({ path, label, icon: Icon, active }: { path: string; label: str
     navigate(path);
   };
   return (
-    <a className="nav-item" href={path} onClick={go} aria-current={active ? "page" : undefined} title={label}>
+    <a className="nav-item" href={path} onClick={go} aria-current={active ? "page" : undefined} title={label} aria-label={label}>
       <Icon size={16} aria-hidden /><span className="nav-lbl">{label}</span>
     </a>
   );
@@ -29,14 +33,37 @@ function NavLink({ path, label, icon: Icon, active }: { path: string; label: str
 export function Shell({ route, onAdd, onSearch, children }: {
   route: Route; onAdd: () => void; onSearch: () => void; children: ReactNode;
 }) {
+  const screen = useScreenPosition();
+  const desktop = useMedia("(min-width: 961px)");
+  const docked = useMedia("(min-width: 1080px)");
+  const nav = useColumn("workspace-nav", { docked: desktop, autoOpen: true, yielding: false });
+  const right = useColumn("panel", { docked, autoOpen: false, yielding: false });
+  const assistant = route.name !== "chat" && right.open;
+  const openButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!assistant || docked) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector(".modal, .menu")) return;
+      right.toggle();
+      openButton.current?.focus();
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [assistant, docked, right]);
   return (
-    <div className="shell">
-      <nav className="side-nav" aria-label="主导航">
+    <div className={`shell${nav.open ? " nav-open" : ""}${assistant ? " assistant-open" : ""}`}>
+      <header className="workspace-bar">
+        <button className="ghost iconbtn" aria-label="主导航" aria-controls="workspace-nav" aria-expanded={nav.open} onClick={nav.toggle}><PanelLeft size={16} aria-hidden /></button>
+        {route.name !== "chat" && <button ref={openButton} className="ghost iconbtn" aria-label="阅读助手" aria-controls="workspace-assistant" aria-expanded={assistant} onClick={right.toggle}>
+          <PanelRight size={16} aria-hidden /><span>助手</span>
+        </button>}
+      </header>
+      <nav id="workspace-nav" className="side-nav" aria-label="主导航" hidden={!nav.open}>
         <div className="brand"><img src={mark} alt="" width={22} height={22} /><span className="brand-name">拾穗</span><small>LitGleaner</small></div>
-        <button className="nav-btn add" onClick={onAdd} title="添加论文">
+        <button className="nav-btn add" onClick={onAdd} title="添加论文" aria-label="添加论文">
           <Plus size={16} aria-hidden /><span className="nav-lbl">添加论文</span>
         </button>
-        <button className="nav-btn find" onClick={onSearch} title={`搜索（${MOD} K）`}>
+        <button className="nav-btn find" onClick={onSearch} title={`搜索（${MOD} K）`} aria-label="搜索">
           <Search size={16} aria-hidden /><span className="nav-lbl grow">搜索</span><kbd>{MOD} K</kbd>
         </button>
         <div className="nav-list">
@@ -49,7 +76,16 @@ export function Shell({ route, onAdd, onSearch, children }: {
           <NavLink path={paths.settings} label="设置" icon={SettingsIcon} active={route.name === "settings"} />
         </div>
       </nav>
-      <main className="screen">{children}</main>
+      <main className={`screen screen-${route.name}`} ref={screen}>{children}</main>
+      <aside id="workspace-assistant" className="panel workspace-assistant" aria-label="阅读助手" hidden={!assistant}>
+        {assistant && <>
+          <div className="workspace-assistant-head">
+            <b>阅读助手</b>
+            <button className="iconx" aria-label="收起助手" onClick={() => { right.toggle(); openButton.current?.focus(); }}><X size={16} aria-hidden /></button>
+          </div>
+          <LibraryAssistant />
+        </>}
+      </aside>
     </div>
   );
 }

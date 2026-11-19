@@ -42,6 +42,9 @@ export function useThread(threadId: string | null, ensureThread: () => Promise<s
   const [views, setViews] = useState<QaView[]>([]);
   const [loading, setLoading] = useState(threadId !== null);
   const [sending, setSending] = useState(false);
+  const [outgoing, setOutgoing] = useState<{
+    thread: string | null; text: string; quote: QaSelection | null; attachments: QaAttachment[];
+  } | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [modelMissing, setModelMissing] = useState(false);
@@ -84,10 +87,13 @@ export function useThread(threadId: string | null, ensureThread: () => Promise<s
     if (busy.current) return false;
     busy.current = true;
     setSending(true);
+    const echo = { thread: threadId, text: text.trim(), quote: selected, attachments };
+    setOutgoing(echo);
     setSendError(null);
     setModelMissing(false);
     try {
       const target = threadId ?? await ensureThread();
+      if (target !== threadId) setOutgoing({ ...echo, thread: target });
       const previous = pending.current?.thread === target ? pending.current.request : null;
       const request = submission(text, selected, previous, attachments);
       pending.current = { thread: target, request };
@@ -108,8 +114,14 @@ export function useThread(threadId: string | null, ensureThread: () => Promise<s
       return false;
     } finally {
       busy.current = false;
-      if (mounted.current) setSending(false);
+      if (mounted.current) {
+        setSending(false);
+        setOutgoing(null);
+      }
     }
   };
-  return { views, live, loading, sending, modelMissing, error: sendError ?? readError, reload, send };
+  return {
+    views, live, loading, sending, modelMissing, error: sendError ?? readError, reload, send,
+    outgoing: outgoing?.thread === threadId ? outgoing : null,
+  };
 }
