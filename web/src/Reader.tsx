@@ -308,11 +308,7 @@ export function Reader({ paperId }: { paperId: string }) {
           <Toc blocks={blocks} active={activeHeading} onJump={(b) => { jumpTo(b, b.page); if (!tocDocked) toc.toggle(); }} />
         )}
         <main className={`doc${view === "pdf" && pdf ? " pdf-mode" : ""}`} ref={setScroller} onScroll={onScroll} onMouseUp={onMouseUp}>
-          {!panel.open && (
-            <div style={{ maxWidth: 900, margin: "8px auto 0", padding: "0 16px" }}>
-              <MetadataPrompt paper={data} onSaved={reload} onlyWhenPending />
-            </div>
-          )}
+          {!panel.open && <MetadataPrompt paper={data} onSaved={reload} onlyWhenPending />}
           {!data.has_pdf && (data.has_document
             ? <div className="degraded"><AttachPdf paper={{ id: paperId, title: data.title }} onAdded={reload} /></div>
             : <article className="flow"><h1>{data.title}</h1><div className="degraded">还没有全文，下面是摘要。 <AttachPdf paper={{ id: paperId, title: data.title }} onAdded={reload} /></div><p>{data.abstract ?? "（无摘要）"}</p></article>

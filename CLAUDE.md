@@ -74,8 +74,8 @@ uv run litgleaner run                      # 跑全部阶段；--stage <name> �
 uv run python scripts/probe_sources.py     # 真实网络联调信号源，不写数据库
 (cd web && pnpm install && pnpm build)     # 构建领读器前端，产物在 src/litgleaner/server/static/
 uv run litgleaner serve                    # 常驻服务：领读器 + 定时运行流程
-(cd web && pnpm typecheck)                 # 前端类型检查
-(cd web && pnpm test)                      # 前端纯逻辑的单元测试（Node 自带测试运行器）
+(cd web && pnpm lint)                     # 前端构建架构检查
+(cd web && pnpm test)                      # 前端测试（Node 自带测试运行器）
 ```
 
 提交前的四项检查（与 README 一致）：
@@ -89,7 +89,7 @@ uv run lint-imports                        # 依赖方向契约
 
 按改动范围验证，交付时说明做到了哪一层：
 
-- 前端改动另跑 `pnpm typecheck`、`pnpm test`、`pnpm build`，上面四项不覆盖 `web/`。
+- 前端改动另跑 `pnpm test` 和 `pnpm build`。构建前自动运行 `pnpm lint` 和类型检查。
 - 界面和交互改动要在真实浏览器里把受影响的路径走一遍（`litgleaner serve` 加浏览器工具），交付时附截图或走查记录；类型检查和单元测试通过不等于界面可用。
 - 会重复用到的验证步骤写成测试或 `scripts/` 下的脚本，不在每次会话里临时拼。
 

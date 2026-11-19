@@ -3,7 +3,7 @@
 import unicodedata
 from collections.abc import Callable
 
-from litgleaner.domain.query import KeywordSearch
+from litgleaner.domain.query import HistoricalSearch, KeywordSearch
 
 
 def _quoted(term: str) -> str:
@@ -33,7 +33,9 @@ def _fold(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
-def matches_terms(query: KeywordSearch, title: str, abstract: str | None) -> bool:
+def matches_terms(
+    query: HistoricalSearch | KeywordSearch, title: str, abstract: str | None
+) -> bool:
     """按全部必需组和排除词过滤不支持布尔检索的 API 结果。"""
     haystack = _fold(f"{title} {abstract or ''}")
     if any(_fold(term) in haystack for term in query.exclude):

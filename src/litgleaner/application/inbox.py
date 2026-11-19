@@ -1,12 +1,4 @@
-"""添加论文（第 12.8 节）：贴标识符，或上传 PDF。
-
-- 元数据只来自信号源（按标识符查询），不经过模型；
-  只有 PDF、找不到标识符时用文件名建条目，标明“元数据待补”。
-- 对上的论文进入文库（待读），取全文不要求通过初筛（见 AcquireStage 的规划）；
-  解析、提取照常由流水线完成。
-- 按标识符查元数据在请求里同步完成，用户要等它才能打开论文；
-  查询出错（网络、限流）时记为失败并说明原因。
-"""
+"""添加论文：核对标识符来源、保存本地 PDF 并登记待读。"""
 
 import hashlib
 import logging
@@ -21,13 +13,14 @@ from litgleaner.application.memory_admission import register
 from litgleaner.application.source_fetch import fetch, scopes
 from litgleaner.application.stages.discover import resolve_record
 from litgleaner.domain.errors import InvalidRequest, LitGleanerError, NotFound
-from litgleaner.domain.identity import Alias
+from litgleaner.domain.identity import Alias, record_aliases
 from litgleaner.domain.inbox import (
     ACCEPTED,
     Identified,
     InboxItem,
     InboxKind,
     InboxStatus,
+    PdfMetadata,
     identify,
     lookup_query,
 )
@@ -39,18 +32,28 @@ MAX_PDF_BYTES = 100 * 1024 * 1024
 USER_PROVIDER = "user"
 USER_LICENSE = "user_supplied"
 _PDF_MAGIC = b"%PDF-"
-_NO_METADATA = f"元数据待补：PDF 首页没有找到 {ACCEPTED}，暂用文件名作标题"
 
 
-def _lookup(ctx: AppContext, found: Identified, item: InboxItem) -> tuple[str | None, str | None]:
+def _lookup(
+    ctx: AppContext,
+    found: Identified,
+    item: InboxItem,
+    *,
+    fallback_title: str | None = None,
+) -> tuple[str | None, str | None]:
     """按标识符向信号源查元数据，返回（论文 ID，失败原因）。"""
     query = lookup_query(found)
-    local = ctx.store.papers.find_ids_by_aliases((Alias(found.kind, found.value),))
+    alias = Alias(found.kind, found.value)
+    local = ctx.store.papers.find_ids_by_aliases((alias,))
     if len(local) == 1:
         return next(iter(local)), None
+    if local:
+        return None, f"文库中有多篇论文使用 {found.value}"
     available = tuple(s for s in ctx.sources.values() if type(query) in s.capabilities)
     planned = scopes(
-        "inbox", _lookup_owner(found, item), [(s.name, query, None) for s in available]
+        "inbox",
+        _lookup_owner(found, item, fallback_title),
+        [(s.name, query, None) for s in available],
     )
     errors: list[str] = []
     for source, scope in zip(available, planned, strict=True):
@@ -60,10 +63,15 @@ def _lookup(ctx: AppContext, found: Identified, item: InboxItem) -> tuple[str | 
             logger.warning("信号源 %s 按标识符查询失败：%s", source.name, error)
             errors.append(f"{source.name}：{error}")
             continue
-        if result.records:
+        record = next((r for r in result.records if alias in record_aliases(r)), None)
+        if record is not None:
             now = ctx.now_iso()
             with ctx.store.atomic():
-                paper_id = resolve_record(ctx.store.papers, result.records[0], now)
+                owners = ctx.store.papers.find_ids_by_aliases(record_aliases(record))
+                if len(owners) > 1:
+                    errors.append(f"{source.name}：返回的标识符对应多篇库内论文")
+                    continue
+                paper_id = resolve_record(ctx.store.papers, record, now)
                 ctx.store.papers.record_sighting(paper_id, source.name, query.hash, None, now)
             return paper_id, None
     if errors:
@@ -71,15 +79,17 @@ def _lookup(ctx: AppContext, found: Identified, item: InboxItem) -> tuple[str | 
     return None, f"已启用的数据源里查不到 {found.value}"  # 调用方据此提示
 
 
-def _lookup_owner(found: Identified, item: InboxItem) -> dict[str, str | None]:
+def _lookup_owner(
+    found: Identified, item: InboxItem, fallback_title: str | None
+) -> dict[str, str | None]:
     return {
         "inbox_id": item.id,
         "inbox_kind": item.kind,
         "identifier_kind": found.kind,
         "identifier_value": found.value,
         "pdf_sha256": item.pdf_sha256,
-        "fallback_title": _title_from_file(item.value) if item.kind == "pdf" else None,
-        "selection": "first_nonempty_first_record",
+        "fallback_title": fallback_title,
+        "selection": "first_record_with_matching_identifier",
     }
 
 
@@ -129,16 +139,24 @@ def _title_from_file(file_name: str) -> str:
 
 
 def _paper_for_pdf(
-    ctx: AppContext, file_name: str, identifier: str | None, item: InboxItem
+    ctx: AppContext, metadata: PdfMetadata, item: InboxItem
 ) -> tuple[str | None, str | None]:
-    found = identify(identifier) if identifier else None
-    note = _NO_METADATA
-    if found is not None and found.kind != "url":
-        paper_id, error = _lookup(ctx, found, item)
+    if metadata.conflicting_identifiers:
+        reason = "PDF 中的标识符互相冲突"
+    elif metadata.identifier is None:
+        reason = f"PDF 中未识别到 {ACCEPTED}"
+    else:
+        paper_id, error = _lookup(
+            ctx,
+            metadata.identifier,
+            item,
+            fallback_title=metadata.title or _title_from_file(item.value),
+        )
         if paper_id:
             return paper_id, None
-        note = f"元数据待补：首页找到 {found.value}，但{error}；暂用文件名作标题"
-    return None, note
+        reason = error or "来源未返回可核验的书目"
+    fallback = "暂用 PDF 内嵌标题" if metadata.title else "暂用文件名作标题"
+    return None, f"元数据待补：{reason}；{fallback}"
 
 
 def _store_pdf(ctx: AppContext, paper_id: str, content: bytes, sha256: str) -> None:
@@ -163,7 +181,7 @@ def _store_pdf(ctx: AppContext, paper_id: str, content: bytes, sha256: str) -> N
     )
 
 
-def _check_target(ctx: AppContext, paper_id: str, sha256: str, identifier: str | None) -> None:
+def _check_target(ctx: AppContext, paper_id: str, sha256: str, metadata: PdfMetadata) -> None:
     if ctx.store.papers.get(paper_id) is None:
         raise NotFound("没有找到要补 PDF 的论文")
     owner = ctx.store.papers.paper_with_pdf(sha256)
@@ -172,13 +190,15 @@ def _check_target(ctx: AppContext, paper_id: str, sha256: str, identifier: str |
     current = ctx.store.papers.get_fulltext(paper_id)
     if current and current.pdf_sha256 and current.pdf_sha256 != sha256:
         raise InvalidRequest("这篇论文已经有另一份 PDF，请刷新后查看")
-    found = identify(identifier) if identifier else None
+    if metadata.conflicting_identifiers:
+        raise InvalidRequest("PDF 中的标识符互相冲突，请核对文件")
+    found = metadata.identifier
     if found and found.kind != "url":
         alias = Alias(found.kind, found.value)
         known = {a for a in ctx.store.papers.aliases_of(paper_id) if a.scheme == alias.scheme}
         owners = ctx.store.papers.find_ids_by_aliases((alias,))
         if (known and alias not in known) or owners.difference({paper_id}):
-            raise InvalidRequest(f"PDF 首页的标识符 {found.value} 与这篇论文不符，请核对文件")
+            raise InvalidRequest(f"PDF 的标识符 {found.value} 与这篇论文不符，请核对文件")
 
 
 def _attach_pdf(
@@ -188,10 +208,10 @@ def _attach_pdf(
     content: bytes,
     sha256: str,
     *,
-    identifier: str | None,
+    metadata: PdfMetadata,
 ) -> InboxItem:
     with ctx.store.atomic():
-        _check_target(ctx, paper_id, sha256, identifier)
+        _check_target(ctx, paper_id, sha256, metadata)
         if existing := ctx.store.inbox.completed_pdf(paper_id, sha256):
             current = ctx.store.papers.get_fulltext(paper_id)
             if current and current.pdf_sha256 == sha256:
@@ -220,19 +240,30 @@ def add_pdf(
 ) -> InboxItem:
     _check_pdf(content)
     sha256 = hashlib.sha256(content).hexdigest()
+    metadata = ctx.documents.paper_metadata(content) if ctx.documents else PdfMetadata()
+    if metadata.identifier is None and not metadata.conflicting_identifiers and identifier:
+        hint = identify(identifier)
+        if hint is not None and hint.kind != "url":
+            metadata = replace(metadata, identifier=hint)
     if paper_id is not None:
-        return _attach_pdf(ctx, paper_id, file_name, content, sha256, identifier=identifier)
+        return _attach_pdf(ctx, paper_id, file_name, content, sha256, metadata=metadata)
+    existing = ctx.store.papers.paper_with_pdf(sha256)
+    if existing is not None and (previous := ctx.store.inbox.completed_pdf(existing, sha256)):
+        return previous
     item = _record(ctx, "pdf", file_name[:255], sha256)
-    if (existing := ctx.store.papers.paper_with_pdf(sha256)) is not None:
+    if existing is not None:
         return _finish(ctx, item, existing, None)
-    paper_id, note = _paper_for_pdf(ctx, file_name, identifier, item)
+    paper_id, note = _paper_for_pdf(ctx, metadata, item)
     now = ctx.now_iso()
     with ctx.store.atomic():
         same_file = ctx.store.papers.paper_with_pdf(sha256)
         if same_file is not None:
-            return _finish(ctx, item, same_file, None)
+            previous = ctx.store.inbox.completed_pdf(same_file, sha256)
+            return _finish(ctx, item, same_file, previous.error if previous else None)
         if paper_id is None:
-            record = SourceRecord(title=_title_from_file(file_name))
-            paper_id = resolve_record(ctx.store.papers, record, now)
+            record = SourceRecord(
+                title=metadata.title or _title_from_file(file_name), authors=metadata.authors
+            )
+            paper_id = resolve_record(ctx.store.papers, record, now, match_title=False)
         _store_pdf(ctx, paper_id, content, sha256)
-    return _finish(ctx, item, paper_id, note)
+        return _finish(ctx, item, paper_id, note)

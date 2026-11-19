@@ -1,10 +1,10 @@
 // 阅读路线（零模型费用，docs/READING-ROUTE.md）和课题地图（先预览费用再生成，docs/TOPIC-MAP.md）。
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { GoalLabel } from "../GoalLabel";
+import { GoalLabel, GoalReuse } from "../GoalLabel";
 import { ApiError, api, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
 import { navigate, paths } from "../router";
-import { Modal, useToast } from "../ui";
+import { MissingPdf, Modal, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { jobText, money, routeGroups, type MapPreview, type MapStatus, type ReadingRoute, type RoutePaper } from "../topicView";
 import { Wait } from "../Wait";
@@ -48,19 +48,11 @@ function RouteItem({ paper, no, onReload, topicId }: { topicId: string; paper: R
       <span className="no">{no}</span>
       <div>
         <a className="t" href={paths.paper(paper.paper_id)} onClick={(e) => { e.preventDefault(); navigate(paths.paper(paper.paper_id)); }}>{paper.title}</a>
+        {!paper.has_pdf && <> <MissingPdf /></>}
         <div className="pcard-by">
           {[year, paper.reading_value !== null ? `阅读价值 ${paper.reading_value}/100${paper.provisional ? "（只读了摘要，暂定）" : ""}` : null, statusLabel].filter(Boolean).join(" · ")}
         </div>
-        {paper.goal_links.length > 0 && (
-          <div className="route-why">
-            <span className="badge b-model">模型概括</span>
-            <ul>
-              {paper.goal_links.map((link) => (
-                <li key={`${link.goal_id}-${link.reuse}`} title={link.reuse}><GoalLabel id={link.goal_id} topicId={topicId} /> <span className="why-text">{link.reuse}</span></li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <GoalReuse links={paper.goal_links} topicId={topicId} />
         <Quotes topicId={topicId} links={paper.goal_links} />
       </div>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
@@ -97,9 +89,9 @@ export function RouteTab({ topicId }: { topicId: string }) {
   );
 }
 
-function titlesOf(route: ReadingRoute | null): Map<string, string> {
+function papersById(route: ReadingRoute | null): Map<string, RoutePaper> {
   const papers = route ? [...route.groups.flatMap((g) => g.papers), ...route.ungrouped] : [];
-  return new Map(papers.map((p) => [p.paper_id, p.title]));
+  return new Map(papers.map(paper => [paper.paper_id, paper]));
 }
 
 function ConfirmMap({ plan, busy, error, onStart, onClose }: {
@@ -162,7 +154,7 @@ export function MapTab({ topicId }: { topicId: string }) {
   const requireModel = useModelSetup();
   const [viewState, reload] = useAsync(() => topicApi.map(topicId), [topicId]);
   const [routeState] = useAsync(() => topicApi.route(topicId), [topicId]);
-  const titles = useMemo(() => titlesOf(routeState.state === "ready" ? routeState.data : null), [routeState]);
+  const papers = useMemo(() => papersById(routeState.state === "ready" ? routeState.data : null), [routeState]);
   const { job, generating, track } = useMapJob(topicId, reload);
   const [plan, setPlan] = useState<MapPreview | null>(null);
   const [busy, setBusy] = useState<"preview" | "start" | null>(null);
@@ -227,9 +219,15 @@ export function MapTab({ topicId }: { topicId: string }) {
               <div className="panel-card map-card" key={group.name}>
                 <h4>{group.name}<span>{group.paper_ids.length} 篇</span></h4>
                 <p><span className="badge b-model">模型概括</span> {group.description}</p>
-                <ul>{group.paper_ids.map((id) => (
-                  <li key={id}><a href={paths.paper(id)} onClick={(e) => { e.preventDefault(); navigate(paths.paper(id)); }}>{titles.get(id) ?? (routeState.state === "loading" ? <Wait timer={false}>正在读取标题…</Wait> : "（标题暂时读不到，点开查看）")}</a></li>
-                ))}</ul>
+                <ul>{group.paper_ids.map(id => {
+                  const paper = papers.get(id);
+                  return (
+                    <li key={id}>
+                      <a href={paths.paper(id)} onClick={(e) => { e.preventDefault(); navigate(paths.paper(id)); }}>{paper?.title ?? (routeState.state === "loading" ? <Wait timer={false}>正在读取标题…</Wait> : "（标题暂时读不到，点开查看）")}</a>
+                      {paper?.has_pdf === false && <> <MissingPdf /></>}
+                    </li>
+                  );
+                })}</ul>
               </div>
             ))}
           </div>

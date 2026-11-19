@@ -134,8 +134,8 @@ def test_interrupted_source_keeps_started_attempt_and_received_input(harness):
     assert len(inputs(ctx, attempt)) == 1 and ctx.store.stats()["paper"] == 0
 
 
-def test_inbox_preserves_source_order_first_record_and_real_owner(harness):
-    result = FetchResult((SourceRecord(**paper("First")), SourceRecord(**paper("Second"))), None)
+def test_inbox_preserves_source_order_and_requires_matching_identity(harness):
+    result = FetchResult((SourceRecord(**paper("Second")), SourceRecord(**paper("First"))), None)
     empty, chosen, later = (CapturingSource(name) for name in ("empty", "chosen", "later"))
     chosen.result = result
     ctx = replace(harness.ctx, sources={s.name: s for s in (empty, chosen, later)})
@@ -146,7 +146,7 @@ def test_inbox_preserves_source_order_first_record_and_real_owner(harness):
     assert [first.scope.owner["member_index"], second.scope.owner["member_index"]] == [0, 1]
     assert [m["source"] for m in first.scope.owner["members"]] == ["empty", "chosen", "later"]
     assert first.scope.owner["inbox_id"] == item.id and first.scope.owner["inbox_kind"] == "doi"
-    assert second.scope.owner["selection"] == "first_nonempty_first_record"
+    assert second.scope.owner["selection"] == "first_record_with_matching_identifier"
     assert second.scope.owner["identifier_value"] == "10.1000/first"
     assert ctx.store.papers.get(item.paper_id).title == "First"
     assert not ctx.store.papers.find_ids_by_aliases((Alias("doi", "10.1000/second"),))

@@ -11,10 +11,12 @@ from litgleaner.application.pipeline import run_on_demand
 from litgleaner.application.qa_context import TOKEN_BUDGET, qa_token_count
 from litgleaner.application.qa_memory_evidence import verified_statements
 from litgleaner.application.qa_memory_input import prepare
-from litgleaner.application.qa_memory_state import check
+from litgleaner.application.qa_memory_state import check, state_token
+from litgleaner.application.stages.discover import resolve_record
 from litgleaner.application.stale_inputs import StaleInputs
 from litgleaner.domain.document import Block
 from litgleaner.domain.evidence import wrap_untrusted
+from litgleaner.domain.paper import SourceRecord
 from litgleaner.domain.qa import Answer, Question, Statement
 from litgleaner.domain.reading import NewAnnotation
 from tests.e2e.memory_helpers import add
@@ -35,7 +37,16 @@ def history_case(harness):
         llm=replace(harness.ctx.llm, routes={**harness.ctx.llm.routes, "ask": route}),
         embedder=None,
     )
-    paper_id = add(harness, "history-main")
+    paper_id = resolve_record(
+        harness.ctx.store.papers,
+        SourceRecord(
+            title="history-main",
+            doi="10.1000/history-main",
+            authors=("Alice Smith",),
+        ),
+        harness.ctx.now_iso(),
+    )
+    harness.ctx.store.reader.set_state(paper_id, "queued", None, harness.ctx.now_iso())
     source(harness, paper_id, HERE)
     harness.llm.overrides["ask"] = {
         "statements": [{"text": "A grounded explanation.", "citations": []}]
@@ -159,6 +170,35 @@ def test_queued_history_is_frozen_and_later_completed_turn_does_not_change_it(
     assert answer.context["inputs"] == frozen
     basis = StaleInputs(harness.ctx, harness.ctx.store.stale_snapshot())
     assert check(basis, current, answer.context) == ((), ())
+
+
+def test_agent_reads_frozen_bibliography_and_rechecks_it_before_saving(harness, history_case):
+    paper_id = history_case
+    harness.ctx.store.papers.fill_missing(paper_id, {"venue": "Journal of Applied Signals"})
+    question = queue_on_paper(
+        harness.ctx, paper_id, "Which venue published this paper?", request_id="bibliography"
+    )
+    manifest = harness.ctx.store.jobs.get(qa.question_job_key(question.id)).payload["context"]
+    row = json.loads(manifest["inputs"])["paper_metadata"][paper_id]
+    assert row["venue"] == "Journal of Applied Signals"
+    assert row["doi"] == ["10.1000/history-main"]
+    assert row["authors"] == ["Alice Smith"]
+    assert run_on_demand(harness.ctx).ok
+    call = next(call for call in harness.llm.calls if call.task == "ask")
+    assert '"paper_metadata"' in call.user and "Journal of Applied Signals" in call.user
+    basis = StaleInputs(harness.ctx, harness.ctx.store.stale_snapshot())
+    token = state_token(basis, manifest)
+    paper = basis.papers[paper_id]
+    changed = replace(
+        basis.snapshot,
+        papers=tuple(
+            replace(paper, venue="Corrected proceedings") if row.id == paper_id else row
+            for row in basis.snapshot.papers
+        ),
+    )
+    current = StaleInputs(harness.ctx, changed)
+    assert any("书目" in reason for reason in check(current, question, manifest)[0])
+    assert state_token(current, manifest) != token
 
 
 def test_history_answer_never_becomes_author_evidence_and_delimiters_stay_untrusted(

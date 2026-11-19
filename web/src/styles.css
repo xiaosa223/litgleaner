@@ -65,8 +65,9 @@ aside.panel { border-left: 1px solid var(--line); background: var(--surface); di
 
 /* 原版视图 */
 .page { position: relative; flex: 1 1 auto; background: #fff; box-shadow: var(--shadow); border-radius: 4px; }
-main.doc.pdf-mode { overflow: hidden; padding: 0; display: flex; }
-.pdf-host { flex: 1 1 auto; height: 100%; margin: 0 auto; min-width: 0; }
+main.doc.pdf-mode { overflow: hidden; padding: 0; display: flex; flex-direction: column; }
+.reader-metadata { display: flex; align-items: center; justify-content: center; flex: none; flex-wrap: wrap; gap: 4px 12px; padding: 4px 16px; color: var(--muted); font-size: 12px; }
+.pdf-host { flex: 1 1 0; width: 100%; min-height: 0; margin: 0 auto; }
 .pdf-viewport { height: 100%; background: var(--bg); }
 .page img.pdf-base { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: 4px; user-select: none; }
 /* 页面是图片：浏览器会把按下拖动当成拖图片并取消指针事件，选字就断了 */
@@ -175,6 +176,7 @@ mark.flash { color: inherit; animation: flash 1.8s ease-out forwards; }
 .b-user { color: var(--user); background: var(--user-soft); }
 .b-author { color: var(--author); background: var(--surface-2); }
 .b-state { color: var(--muted); background: var(--surface-2); }
+.pdf-missing { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; font: 500 11px/1.5 var(--sans); color: var(--warn); white-space: nowrap; }
 .model, .infer { padding: 6px 10px; border-radius: 0 6px 6px 0; margin: 4px 0; }
 .model { border-left: 3px dashed var(--model); background: var(--model-soft); }
 .infer { border-left: 3px dashed var(--infer); background: var(--infer-soft); }
@@ -283,10 +285,8 @@ blockquote.author { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var
 /* ---------- 正式版补充 ---------- */
 #root { height: 100%; }
 .view-msg { max-width: 720px; margin: 40px auto; color: var(--muted); text-align: center; }
-/* 段落结构识别中：原版视图里浮在页面上方，不占 PDF 的版面 */
 .parse-note { max-width: 720px; margin: 0 auto 16px; }
-main.doc.pdf-mode { position: relative; }
-main.doc.pdf-mode .parse-note { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: min(720px, calc(100% - 32px)); margin: 0; z-index: 5; box-shadow: 0 2px 8px rgb(0 0 0 / 12%); }
+main.doc.pdf-mode .parse-note { flex: none; margin: 0 auto 4px; max-width: min(720px, calc(100% - 32px)); }
 .seg button:disabled, .acts button:disabled, .side button:disabled, .selbar button:disabled { opacity: .35; cursor: not-allowed; }
 .selbar button:disabled:hover { background: transparent; }
 .selpop textarea { width: 100%; min-height: 72px; }
@@ -328,12 +328,12 @@ main.doc.pdf-mode .parse-note { position: absolute; top: 12px; left: 50%; transf
 
 /* 阅读路线：每篇只露出各目标的模型概括（每条一行，展开原话时显示全文），作者原话收进折叠 */
 .route-head .route-count { color: var(--text); font-variant-numeric: tabular-nums; }
-.route-why { font-size: 13px; margin-top: 6px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; align-items: start; }
-.route-why > .badge { margin-top: 5px; }
-.route-why ul { list-style: none; margin: 0; padding: 0; }
-.route-why li { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.route-why { font-size: 13px; margin-top: 8px; }
+.route-source { display: flex; gap: 4px; align-items: center; font-size: 11px; color: var(--model); }
+.route-why ul { list-style: none; margin: 2px 0 0; padding: 0; }
+.route-why li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 .route-why li + li { margin-top: 2px; }
-.route-why .goal { flex: none; }
+.route-goal { flex: none; font-weight: 600; color: var(--muted); }
 .route-why .why-text { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; color: var(--text); line-height: 1.5; }
 .route-item:has(.route-quotes[open]) .why-text { -webkit-line-clamp: unset; display: block; }
 .route-quotes { margin-top: 6px; font-size: 12px; }

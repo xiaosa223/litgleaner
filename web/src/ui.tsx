@@ -1,7 +1,11 @@
 // 通用小部件：作者原话、模型内容、提示、弹窗。
-import { ArrowUpRight, CircleQuestionMark, PenLine, Quote, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, CircleQuestionMark, FileX, PenLine, Quote, Sparkles, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { navigate } from "./router";
+
+export function MissingPdf() {
+  return <span className="pdf-missing"><FileX size={12} aria-hidden />未找到 PDF 原文</span>;
+}
 
 export function AuthorQuote({ quote, page, onJump, label = "作者原话" }: {
   quote: string; page: number | null; onJump?: () => void; label?: string | null;

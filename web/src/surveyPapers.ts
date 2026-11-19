@@ -8,6 +8,7 @@ export interface PaperProgress {
   note: string | null;
   fulltext_source: string | null;
   score: number | null;
+  pdf_missing: boolean;
 }
 
 export interface FulltextCount { provider: string; count: number }
@@ -21,7 +22,7 @@ export const STAGES: { key: string; label: string }[] = [
 const PROVIDERS: Record<string, string> = {
   unpaywall: "开放获取（Unpaywall）", openalex: "OpenAlex", semantic_scholar: "Semantic Scholar", arxiv: "arXiv",
   europe_pmc: "Europe PMC", core: "CORE", crossref_tdm: "Crossref TDM", instsci: "InstSci", zotero: "Zotero",
-  user: "你上传的", missing: "无全文",
+  user: "你上传的", missing: "无 PDF",
 };
 
 export const providerLabel = (name: string): string => PROVIDERS[name] ?? name;

@@ -1,12 +1,12 @@
 // 论文的两种列表样式：卡片（今天、课题）和紧凑的行（文库）。标题在前，分数和状态在后。
 import { AttachPdf } from "./AddPaper";
-import { GoalLabel } from "./GoalLabel";
+import { GoalLabel, GoalReuse } from "./GoalLabel";
 import { PublicationDetails, publicationByline } from "./PublicationDetails";
 import { api } from "./api";
 import { statusOf, type LibraryStatus } from "./library";
 import { navigate, paths } from "./router";
 import type { InboxItem, ReadingStatus } from "./types";
-import { ModelText, useToast } from "./ui";
+import { MissingPdf, ModelText, useToast } from "./ui";
 
 export const STATUS_LABEL: Record<LibraryStatus, string> = {
   new: "新推荐", queued: "待读", reading: "在读", read: "已读", abandoned: "放弃",
@@ -48,22 +48,16 @@ export function PaperCard({ item, onChange, showTopic = true }: { item: InboxIte
   return (
     <article className="pcard" data-workspace-anchor={item.paper_id}>
       <div className="pcard-top">
-        <h3 className="pcard-title"><button className="title-link" onClick={() => open(item)}>{item.title}</button></h3>
+        <h3 className="pcard-title">
+          <button className="title-link" onClick={() => open(item)}>{item.title}</button>
+          {!item.has_pdf && <> <MissingPdf /></>}
+        </h3>
         <Score item={item} />
       </div>
       <div className="pcard-by">{[byline(item), progress].filter(Boolean).join(" · ")}</div>
       <PublicationDetails paper={item} />
       {item.summary && <div style={{ marginTop: 8 }}><ModelText text={item.summary} /></div>}
-      {links.length > 0 && (
-        <div className="route-why">
-          <span className="badge b-model">目标对照</span>
-          <ul>
-            {links.map((link) => (
-              <li key={`${link.goal_id}-${link.reuse}`} title={link.reuse}><GoalLabel id={link.goal_id} topicId={item.topic_id} /> <span className="why-text">{link.reuse}</span></li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <GoalReuse links={links} topicId={item.topic_id} />
       {verifiedQuotes.length > 0 && (
         <details className="route-quotes">
           <summary><span className="badge b-author">作者原话</span> {verifiedQuotes.length} 段依据</summary>
@@ -103,7 +97,10 @@ export function PaperRow({ item, onChange }: { item: InboxItem; onChange: () => 
   return (
     <div className="prow" data-workspace-anchor={item.paper_id}>
       <div>
-        <div className="prow-title"><button className="title-link" onClick={() => open(item)}>{item.title}</button></div>
+        <div className="prow-title">
+          <button className="title-link" onClick={() => open(item)}>{item.title}</button>
+          {!item.has_pdf && <> <MissingPdf /></>}
+        </div>
         <div className="pcard-by">
           {byline(item)}{item.topic_name && <> · <span className="topic-chip">{item.topic_name}</span></>}
         </div>

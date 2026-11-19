@@ -84,7 +84,7 @@ function describe(state: SurveyFlowState) {
 const TITLES: Record<SurveyFlowState["kind"], string> = { searching: "正在检索来源", previewed: "检索完成，等待确认", running: "调研进行中" };
 
 export function SurveyFlow({ state, topicId }: { state: SurveyFlowState; topicId: string }) {
-  const [layout, setLayout] = useState<StageLayout>({ compact: false, painted: true, columnPx: null });
+  const [layout, setLayout] = useState<StageLayout>({ compact: false, failure: null, columnPx: null });
   const [filter, setFilter] = useQueryField<PaperFilter>("stage", "all");
   const progress = state.kind === "running" ? state.run?.progress ?? null : null;
   const candidates = state.kind === "previewed" ? state.candidates : null;
@@ -111,8 +111,13 @@ export function SurveyFlow({ state, topicId }: { state: SurveyFlowState; topicId
         </ol>
       )}
       <div className="sflow-now">
-        {active && !layout.painted && <ActiveBar step={active} />}
+        {active && layout.failure && <ActiveBar step={active} />}
         <div className="sflow-doing" role="status">{view.status}</div>
+        {layout.failure === "load" && (
+          <div className="pcard-by">
+            3D 舞台加载失败。<button type="button" className="ghost sm" onClick={() => window.location.reload()}>刷新页面</button>
+          </div>
+        )}
       </div>
       <FulltextBar counts={progress?.fulltext ?? []} active={fetching} />
       <PaperFlow papers={papers} filter={filter} onFilter={setFilter} />

@@ -4,7 +4,7 @@ import { useModelSetup } from "../ModelSetup";
 import { paths, useQueryField } from "../router";
 import { cellSummary, type ComparisonRow, type OutlinePreview, type OutlineStatus, type TopicOutline } from "../topicExport";
 import { jobText, money } from "../topicView";
-import { Modal, SpaLink, useToast } from "../ui";
+import { MissingPdf, Modal, SpaLink, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { Wait } from "../Wait";
 
@@ -179,6 +179,7 @@ function PaperComparison({ row }: { row: ComparisonRow }) {
   return (
     <tr ref={ref} data-workspace-anchor={row.paper_id} className={expanded ? "expanded" : undefined}>
       <td><SpaLink className="link" href={paths.paper(row.paper_id)}>{row.title}</SpaLink>
+        {!row.has_pdf && <> <MissingPdf /></>}
         {(row.extraction_stale || row.score_stale) && <small className="tag"> · 旧版本</small>}
         {(clipped || expanded) && <button className="linkbtn cmp-toggle" aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}>{expanded ? "收起详情" : "展开详情"}</button>}

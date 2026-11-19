@@ -34,6 +34,7 @@ class HistoryCollector:
         self.review_type, self.seen = review_type.casefold(), 0
         self.skipped, self.year_only = 0, 0
         self.unknown_counts, self.unknown_types = 0, 0
+        self.locally_rejected = 0
 
     @property
     def full(self) -> bool:
@@ -43,7 +44,13 @@ class HistoryCollector:
     def category(self) -> str:
         return self.query.category if isinstance(self.query, HistoricalSearch) else "citations"
 
-    def consume(self, items: list[Any], fields: Fields) -> None:
+    def consume(
+        self,
+        items: list[Any],
+        fields: Fields,
+        *,
+        accept: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> None:
         room = self.limit - self.seen
         selected = items[:room]
         self.seen += len(selected)
@@ -62,6 +69,9 @@ class HistoryCollector:
             if not valid_date or not valid_type:
                 self.skipped += 1
                 continue
+            if accept is not None and not accept(data):
+                self.locally_rejected += 1
+                continue
             self.unknown_counts += data.get("citation_count") is None
             self.unknown_types += not data.get("publication_types")
             self.builder.add(**data)
@@ -76,6 +86,8 @@ class HistoryCollector:
             self.builder.note(
                 f"{self.year_only} 条仅有年份，按来源规则使用该年 1 月 1 日；日期精度有限"
             )
+        if self.locally_rejected:
+            self.builder.note(f"{self.locally_rejected} 条未通过本地检索词校验")
         if self.unknown_counts and self.category == "highly_cited":
             self.builder.note(
                 f"{self.unknown_counts} 条来源被引数缺失或无效，保留为未知并排在已知数之后"

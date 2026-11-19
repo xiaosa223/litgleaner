@@ -125,6 +125,7 @@ export function verifiedHighlights(extraction: Record<string, unknown> | null): 
 export interface ComparisonRow {
   paper_id: string;
   title: string;
+  has_pdf: boolean;
   extraction: Record<string, unknown> | null;
   extraction_stale: boolean;
   reading_value: number | null;

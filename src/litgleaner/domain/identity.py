@@ -15,6 +15,7 @@ _ARXIV_BODY = re.compile(r"^(\d{4}\.\d{4,5}|[a-z\-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d
 
 # “Editorial”“Erratum” 这类短标题到处都有，只靠标题不能判断是同一篇。
 MIN_TITLE_KEY_LENGTH = 15
+BIBLIOGRAPHIC_SCHEMES = ("doi", "arxiv", "pmid", "pmcid")
 
 
 def normalize_doi(value: str | None) -> str | None:

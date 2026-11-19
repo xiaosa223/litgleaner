@@ -6,7 +6,9 @@ const COMPACT_BELOW_PX = 720;
 const COMPACT_COLUMNS = 3;
 const MAX_FRAME_MS = 64;
 
-export interface StageLayout { compact: boolean; painted: boolean; columnPx: number | null }
+type StageFailure = "load" | "webgl";
+
+export interface StageLayout { compact: boolean; failure: StageFailure | null; columnPx: number | null }
 
 function readPalette(): StagePalette {
   const css = getComputedStyle(document.documentElement);
@@ -22,7 +24,7 @@ export function SurveyStage({ scene, focusColumn, onLayout }: {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [painter, setPainter] = useState<StagePainter | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
+  const [failure, setFailure] = useState<StageFailure | null>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const kick = useRef<() => void>(() => {});
 
@@ -31,10 +33,14 @@ export function SurveyStage({ scene, focusColumn, onLayout }: {
     let made: StagePainter | null = null;
     import("./stagePainter").then(({ StagePainter }) => {
       if (!alive || !canvas.current) return;
-      made = new StagePainter(canvas.current);
-      made.setPalette(readPalette());
-      setPainter(made);
-    }).catch(() => { if (alive) setUnavailable(true); });
+      try {
+        made = new StagePainter(canvas.current);
+        made.setPalette(readPalette());
+        setPainter(made);
+      } catch {
+        setFailure("webgl");
+      }
+    }, () => { if (alive) setFailure("load"); });
     return () => { alive = false; made?.dispose(); };
   }, []);
 
@@ -78,9 +84,9 @@ export function SurveyStage({ scene, focusColumn, onLayout }: {
     const compact = size.width < COMPACT_BELOW_PX;
     const drawable = painter !== null && size.height > 0;
     const columnPx = drawable ? painter.setView({ ...size, columns: compact ? COMPACT_COLUMNS : COLUMNS, focusColumn }) : null;
-    onLayout({ compact, painted: !unavailable, columnPx: compact ? null : columnPx });
+    onLayout({ compact, failure, columnPx: compact ? null : columnPx });
     kick.current();
-  }, [painter, unavailable, size, focusColumn, onLayout]);
+  }, [painter, failure, size, focusColumn, onLayout]);
 
   useEffect(() => {
     if (!painter) return;
@@ -89,7 +95,7 @@ export function SurveyStage({ scene, focusColumn, onLayout }: {
   }, [painter, scene]);
 
   return (
-    <div ref={box} className="sflow-stage" data-off={unavailable} aria-hidden>
+    <div ref={box} className="sflow-stage" data-off={failure !== null} aria-hidden>
       <canvas ref={canvas} />
     </div>
   );

@@ -80,6 +80,7 @@ uv run pytest --cov=litgleaner
 uv run ruff check src tests && uv run ruff format --check src tests
 uv run mypy
 uv run lint-imports
+(cd web && pnpm lint && pnpm test)
 ```
 
 ## 许可证

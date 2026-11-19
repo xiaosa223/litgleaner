@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from litgleaner.application.qa_bibliography import bibliography
 from litgleaner.application.qa_memory_checks import (
     actual_sources,
     contains,
@@ -213,6 +214,24 @@ def _titles(
             reasons.append("问答已发送论文的标题已变化")
 
 
+def _bibliography(
+    basis: StaleInputs,
+    manifest: Mapping[str, Any],
+    inputs: Mapping[str, Any],
+    ids: set[str],
+    reasons: list[str],
+) -> None:
+    frozen = manifest.get("paper_metadata", {})
+    if not isinstance(frozen, Mapping) or not frozen.keys() <= ids:
+        reasons.append("问答冻结书目超出已发送论文范围")
+        return
+    if inputs.get("paper_metadata", {}) != json.loads(clean_untrusted(json.dumps(frozen))):
+        reasons.append("问答冻结书目与实际发送消息不一致")
+    for paper_id, record in frozen.items():
+        if paper_id in basis.papers and bibliography(basis, paper_id) != record:
+            reasons.append("问答已发送论文的书目信息已变化")
+
+
 def check_sources(
     basis: StaleInputs, question: Question, manifest: Mapping[str, Any]
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -237,6 +256,7 @@ def check_sources(
         paper for relation in relations.values() for paper in (relation.paper_a, relation.paper_b)
     )
     _titles(basis, question, manifest, inputs, ids=ids, reasons=reasons, unchecked=unchecked)
+    _bibliography(basis, manifest, inputs, ids, reasons)
     _sources(basis, question, sources, relations, reasons=reasons, unchecked=unchecked)
     return tuple(dict.fromkeys(reasons)), tuple(dict.fromkeys(unchecked))
 

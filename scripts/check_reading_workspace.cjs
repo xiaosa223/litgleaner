@@ -3,13 +3,17 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 
-const root = path.resolve(__dirname, "../src/litgleaner/server/static");
+const root = process.argv[2] ?? path.resolve(__dirname, "../src/litgleaner/server/static");
 const origin = "https://workspace.test";
-const topic = { id: "t", name: "阅读工作区走查", goals: [{ id: "g1", text: "比较方法" }], terms: 2, status: "active" };
+const topic = { id: "t", name: "阅读工作区走查", goals: [{ id: "g1", text: "比较方法" }, { id: "g2", text: "比较不同数据集里的特征提取方法及适用条件" }], terms: 2, status: "active" };
 const rows = Array.from({ length: 40 }, (_, i) => ({
   paper_id: "p" + i, title: "Methods and datasets for reproducible research on long document comparisons: study " + i,
   reading_value: 80, extraction: { method: { text: "样本分组与对照方法。".repeat(40) }, datasets: "数据集 A", results: "实验结果。" },
-  extraction_stale: false, score_stale: false, goal_links: [], goals: {},
+  extraction_stale: false, score_stale: false, has_pdf: i !== 15, goal_links: [], goals: {},
+}));
+const goalLink = { goal_id: "g2", reuse: "比较特征提取方法在不同数据集上的表现。", verified: false, quote: null, page: null };
+const routePapers = [rows[15], rows[16]].map(row => ({
+  ...row, goal_links: [goalLink], topic_citations: 0, provisional: false, reading_status: "reading",
 }));
 const mocks = {
   "/api/topics": [topic], "/api/inbox": { reading: [], queued: [], recommended: [], recommendation_counts: { t: 3 }, recommendation_total: 0, topics: [topic] },
@@ -19,6 +23,11 @@ const mocks = {
     uncovered: ["openalex/recent 达到来源或调研上限，未覆盖剩余结果"],
   }],
   "/api/topics/t/survey/goals": { g1: 0 },
+  "/api/topics/t/reading-route": { total: 2, groups: [{ kind: "recent", papers: routePapers }], ungrouped: [] },
+  "/api/topics/t/map": { total_papers: 2, new_paper_ids: [], ungrouped: [], result: {
+    groups: [{ name: "数据集方法", description: "方法分组", paper_ids: routePapers.map(paper => paper.paper_id) }],
+    warnings: [], model: "测试模型", created_at: "2026-11-19",
+  } },
   "/api/topics/t/comparison-table": { rows, total: rows.length },
   "/api/session": { csrf_token: "test-only" },
   "/api/knowledge/summary": { due: 1, tomorrow: 0 },
@@ -26,7 +35,7 @@ const mocks = {
   "/api/surveys/active": [],
 };
 const shortlist = [91, 83, 72].map((score, index) => ({
-  ...rows[index + 14], score, authors: [], has_pdf: false, topic_id: "t", topic_name: topic.name,
+  ...rows[index + 14], score, authors: [], goal_links: [goalLink], topic_id: "t", topic_name: topic.name,
   reading_status: index === 2 ? "reading" : null,
 }));
 const publication = {
@@ -39,6 +48,45 @@ const paper = {
   ...rows[15], authors: [], identifiers: {}, annotations: [], assessments: {}, has_pdf: false,
   has_document: false, reading: null, venue: "Test Journal", published_at: "2025-10-01", publication,
 };
+const readerPath = "/api/papers/reader-pdf";
+const readerPaper = {
+  ...paper, paper_id: "reader-pdf", title: "Embedded title from the PDF", has_pdf: true, has_document: true,
+  fulltext_status: "parsed", extraction: null, publication: null, venue: null, published_at: null,
+};
+const metadata = { paper_id: readerPaper.paper_id, pending: true, corrected: {}, title_suggestion: "A paper for layout testing" };
+const source = "This paragraph compares the two PDF pages in the reader.";
+const translation = "这段文字用来检查阅读器的两张 PDF 页面是否对齐。";
+mocks[readerPath] = readerPaper;
+mocks[readerPath + "/open"] = { status: "reading", position: null };
+mocks[readerPath + "/metadata"] = metadata;
+mocks[readerPath + "/document"] = {
+  quality: "pdf_text", body_start: 0,
+  blocks: [{ index: 0, kind: "text", text: source, page: 0, bbox: [90, 90, 790, 155], caption: null, translatable: true }],
+};
+mocks[readerPath + "/translations"] = [
+  { index: 0, sources: [source], sentences: [translation], verified: true, cached: true, stale: false, problems: [] },
+];
+mocks["/api/costs"] = { month_usd: 0, paper_usd: null };
+
+function readerPdf() {
+  const content = `BT /F1 12 Tf 56 720 Td (${source}) Tj ET\n`;
+  const page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    page,
+    page,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${content.length} >>\nstream\n${content}endstream`,
+  ];
+  let body = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => {
+    const offset = body.length;
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return String(offset).padStart(10, "0") + " 00000 n \n";
+  });
+  return Buffer.from(body + `xref\n0 7\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF\n`);
+}
 const note = { paper_title: paper.title, annotation: {
   id: "n", paper_id: "p15", kind: "note", body: "要复核方法对照的采样策略", page: null, quote: null,
 } };
@@ -60,6 +108,13 @@ const holdAsk = new Promise(resolve => { releaseAsk = resolve; });
 async function intercept(route) {
   const url = new URL(route.request().url());
   if (url.origin !== origin) return route.abort();
+  if (url.pathname === readerPath + "/pdf") return route.fulfill({ body: readerPdf(), contentType: "application/pdf" });
+  if (url.pathname === readerPath + "/metadata" && route.request().method() === "PUT") {
+    metadata.corrected = route.request().postDataJSON();
+    readerPaper.title = metadata.corrected.title;
+    return route.fulfill({ json: metadata });
+  }
+  if (url.pathname === readerPath + "/reading") return route.fulfill({ status: 204 });
   if (url.pathname === "/api/inbox/files") {
     receivedPdf = { id: url.searchParams.get("paper_id"), body: route.request().postDataBuffer() };
     return route.fulfill({ json: { paper_id: "p15" } });
@@ -89,6 +144,7 @@ async function checkEntryPoints(page) {
   await page.locator(".pcard-score .score").first().waitFor();
   assert.deepEqual(await page.locator(".pcard-score .score").allTextContents(), ["91/100", "83/100", "72/100"]);
   const card = page.locator(".pcard").filter({ has: page.getByRole("button", { name: paper.title, exact: true }) });
+  await card.getByText("未找到 PDF 原文", { exact: true }).waitFor({ timeout: 2000 });
   await card.getByRole("button", { name: "为这篇补 PDF" }).click();
   const attach = page.getByRole("dialog");
   await attach.locator("input[type=file]").setInputFiles({
@@ -101,6 +157,7 @@ async function checkEntryPoints(page) {
   await page.getByRole("link", { name: "文库", exact: true }).click();
   await page.getByRole("button", { name: /^已读/ }).click();
   await page.getByRole("searchbox", { name: "筛选文库" }).fill("study 15");
+  await page.locator(".prow").getByText("未找到 PDF 原文", { exact: true }).waitFor({ timeout: 2000 });
   await page.getByRole("button", { name: paper.title, exact: true }).click();
   await page.getByRole("button", { name: "返回", exact: true }).click();
   await page.getByRole("searchbox", { name: "筛选文库" }).waitFor();
@@ -124,6 +181,42 @@ async function checkEntryPoints(page) {
   await page.getByRole("button", { name: "开始复习" }).click();
   await page.getByRole("button", { name: /退出复习/ }).click();
   await page.getByRole("heading", { name: "今天", exact: true }).waitFor();
+}
+
+async function checkRouteAndMapPdfStatus(page) {
+  await page.getByRole("tab", { name: "阅读路线" }).click();
+  const missing = page.locator(".route-item").filter({ hasText: rows[15].title });
+  await missing.getByText("未找到 PDF 原文", { exact: true }).waitFor({ timeout: 2000 });
+  assert.equal(await page.locator(".route-item").filter({ hasText: rows[16].title }).getByText("未找到 PDF 原文").count(), 0);
+  const goal = missing.getByText("目标 2", { exact: true });
+  assert.equal(await goal.getAttribute("title"), topic.goals[1].text);
+  assert.equal(await missing.locator(".route-why .badge").count(), 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok((await goal.boundingBox()).width < 65, "窄屏也不应让目标标签挤掉正文");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("tab", { name: "课题地图" }).click();
+  await page.locator(".map-card li").filter({ hasText: rows[15].title }).getByText("未找到 PDF 原文", { exact: true }).waitFor({ timeout: 2000 });
+  assert.equal(await page.locator(".map-card li").filter({ hasText: rows[16].title }).getByText("未找到 PDF 原文").count(), 0);
+}
+
+async function checkSurveyPdfStatus(page) {
+  const run = { run_id: "pdf-status", status: "pending", rounds: [], progress: {
+    iteration: 1, rounds: 1, candidates: 2, collected: true, stages: [],
+    papers: routePapers.map(paper => ({
+      paper_id: paper.paper_id, title: paper.title, note: null, score: null, fulltext_source: null,
+      stage: "acquire", state: paper.has_pdf ? "waiting" : "done", pdf_missing: !paper.has_pdf,
+    })),
+  } };
+  mocks["/api/topics/t/survey/runs/pdf-status"] = run;
+  await page.evaluate(() => localStorage.setItem("survey-run:t", "pdf-status"));
+  await page.goto(origin + "/topics/t");
+  const paperRow = page.getByRole("button", { name: new RegExp(rows[15].title) });
+  await paperRow.getByText("未找到 PDF 原文", { exact: true }).waitFor({ timeout: 2000 });
+  assert.equal(await paperRow.getAttribute("aria-expanded"), "false");
+  const waiting = page.getByRole("button", { name: new RegExp(rows[16].title) });
+  assert.equal(await waiting.getByText("未找到 PDF 原文").count(), 0);
+  await page.evaluate(() => localStorage.removeItem("survey-run:t"));
 }
 
 async function checkAssistant(page) {
@@ -167,6 +260,46 @@ async function checkAssistant(page) {
   assert.equal(await assistantButton.evaluate(el => el === document.activeElement), true);
 }
 
+async function checkPdfReader(page) {
+  await page.setViewportSize({ width: 1334, height: 900 });
+  await page.goto(origin + "/papers/reader-pdf");
+  await page.getByRole("button", { name: "并排", exact: true }).click();
+  const edit = page.getByRole("button", { name: "补全信息" });
+  await edit.waitFor();
+  assert.doesNotMatch(await page.locator(".reader-metadata").innerText(), /文件名/);
+  const original = page.locator('.page[data-p="0"]');
+  const translated = page.getByLabel("第 1 页译文");
+  await translated.getByText(translation).waitFor();
+  const viewport = page.locator(".pdf-viewport");
+  const [reader, left, right, button] = await Promise.all(
+    [page.locator("main.doc"), original, translated, edit].map(locator => locator.boundingBox()),
+  );
+  assert.ok(left.width >= reader.width * 0.44,
+    `待补标题时每张并排 PDF 应占正文宽度至少 44%，实际页宽 ${left.width}px / 正文 ${reader.width}px。检查提示与 PDF 是否共用横向布局。`);
+  assert.ok(Math.abs(left.width - right.width) <= 1 && Math.abs(left.y - right.y) <= 1, "原文与译文应同宽并顶部对齐");
+  assert.ok(button.y + button.height <= left.y, "补全信息入口应在 PDF 上方");
+  assert.ok(left.x >= reader.x && right.x + right.width <= reader.x + reader.width + 1,
+    `适宽时两页应完整落在正文内，实际译文右边缘 ${right.x + right.width}px / 正文右边缘 ${reader.x + reader.width}px。检查并排缩放留白。`);
+
+  await viewport.hover();
+  await page.mouse.wheel(0, 900);
+  await page.waitForFunction(() => document.querySelector(".pdf-viewport").scrollTop > 100);
+  await edit.click();
+  const dialog = page.getByRole("dialog");
+  const titleField = dialog.getByRole("textbox", { name: "标题", exact: true });
+  assert.equal(await titleField.inputValue(), metadata.title_suggestion);
+  await titleField.fill("Updated paper title");
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await edit.waitFor({ state: "hidden" });
+  await page.locator("header.bar").getByText("Updated paper title").waitFor();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "覆盖", pressed: true }).waitFor();
+  await translated.waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("button", { name: "并排", exact: true }).count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined });
   try {
@@ -182,8 +315,10 @@ async function checkAssistant(page) {
     await page.getByText("最近一轮检索记录").click();
     await page.getByText("OpenAlex API", { exact: true }).waitFor();
     await page.getByText("198 条", { exact: true }).first().waitFor();
+    await checkRouteAndMapPdfStatus(page);
     await page.getByRole("tab", { name: "对比与综述" }).click();
     const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: rows[15].title, exact: true }) });
+    await row.getByText("未找到 PDF 原文", { exact: true }).waitFor({ timeout: 2000 });
     await row.scrollIntoViewIfNeeded();
     const before = await row.boundingBox();
     const height = before.height;
@@ -211,6 +346,10 @@ async function checkAssistant(page) {
     console.log("PASS 每日推荐顺序、定向上传、文库筛选、笔记、搜索、复习返回");
     await checkAssistant(page);
     console.log("PASS 双栏独立开关、窄屏抽屉、笔记带入、即时回显、跨阅读器会话、出版详情");
+    await checkPdfReader(page);
+    console.log("PASS 待补标题时 PDF 并排等宽、同步滚动、补全标题、窄屏切回覆盖");
+    await checkSurveyPdfStatus(page);
+    console.log("PASS 列表默认显示缺 PDF，调研等待状态不误报");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

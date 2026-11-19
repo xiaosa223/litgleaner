@@ -28,7 +28,7 @@ def attachment(id_, title=None, verified=True):
     aliases = (Alias("doi", "10.1234/" + id_),) if verified else ()
     references = render_references(((source, aliases),))
     table = render_table(
-        (ComparisonRow(id_, title, None, False, None, None, False, None, (), {}),), "md"
+        (ComparisonRow(id_, title, None, False, None, None, False, None, (), {}, False),), "md"
     )
     return OutlinePaper(
         paper_id=id_,

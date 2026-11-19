@@ -1,8 +1,7 @@
 // 添加论文：贴 DOI、arXiv 编号、链接，或拖入 PDF（第 12.8 节）。任何页面都能打开。
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { api, isNotConnected, NOT_CONNECTED } from "./api";
-import { findIdentifier, identify } from "./identify";
-import { usePdfEngine } from "./pdf/EngineProvider";
+import { identify } from "./identify";
 import { navigate, paths } from "./router";
 import { Modal, useToast } from "./ui";
 import { Wait } from "./Wait";
@@ -39,24 +38,7 @@ export function AddPaper({ onClose, attachment }: {
   const [error, setError] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const found = identify(text);
-  const { engine } = usePdfEngine();
   const toast = useToast();
-
-  /** 在本机读 PDF 首页文字找 DOI 或 arXiv 编号，用来查元数据；读不出来就交给后端用文件名建条目。 */
-  const firstPageIdentifier = async (pdf: File): Promise<string | null> => {
-    if (!engine) return null;
-    try {
-      const doc = await engine.openDocumentBuffer({ id: `add:${pdf.name}:${pdf.size}`, content: await pdf.arrayBuffer() }).toPromise();
-      try {
-        const id = findIdentifier(await engine.extractText(doc, [0]).toPromise());
-        return id ? `${id.kind === "doi" ? "doi:" : "arXiv:"}${id.value}` : null;
-      } finally {
-        engine.closeDocument(doc).wait(() => undefined, () => undefined);
-      }
-    } catch {
-      return null;
-    }
-  };
 
   const take = useCallback((picked: File | undefined) => {
     if (!picked) return;
@@ -86,7 +68,7 @@ export function AddPaper({ onClose, attachment }: {
     setBusy(true);
     setError(null);
     try {
-      const added = file ? await api.uploadPaper(file, await firstPageIdentifier(file), attachment?.paper.id) : await api.addPaper(found!);
+      const added = file ? await api.uploadPaper(file, attachment?.paper.id) : await api.addPaper(found!);
       if (!added.paper_id) {
         setError(added.error ?? "没有找到这篇论文");
         return;
@@ -134,7 +116,6 @@ export function AddPaper({ onClose, attachment }: {
         </>
       )}
       <div className={`hint-line ${error ? "bad" : hint?.cls ?? ""}`} role="status">{error ?? hint?.text}</div>
-      {!attachment && <div className="tag">标题、作者、期刊只从学术数据源查，不由模型填写。</div>}
       <div className="dialog-actions">
         <button className="ghost" onClick={onClose}>取消</button>
         <button className="primary" disabled={busy || (!file && !found)} onClick={() => void submit()}>{busy ? <Wait inButton>正在添加…</Wait> : attachment ? "添加到这篇论文" : "添加并打开"}</button>

@@ -24,6 +24,7 @@ class RoutePaper:
     reading_value: int | None
     provisional: bool | None
     goal_links: tuple[GoalLink, ...]
+    has_pdf: bool
     reading_status: ReadingStatus | None = None
 
 
@@ -88,9 +89,8 @@ def reading_route(ctx: AppContext, topic_id: str, *, limit_per_group: int = 10) 
     for paper in snapshot.papers:
         paper_id = paper.id
         citations = snapshot.citations.get(paper_id, 0)
-        score = _score(
-            ctx, topic, paper, snapshot.fulltexts.get(paper_id), snapshot.scores.get(paper_id)
-        )
+        fulltext = snapshot.fulltexts.get(paper_id)
+        score = _score(ctx, topic, paper, fulltext, snapshot.scores.get(paper_id))
         value = score.score if score else None
         candidates.append(RouteCandidate(paper, citations, value))
         views[paper_id] = RoutePaper(
@@ -102,6 +102,7 @@ def reading_route(ctx: AppContext, topic_id: str, *, limit_per_group: int = 10) 
             value,
             score.provisional if score else None,
             score.assessment.goal_links if score else (),
+            bool(fulltext and fulltext.pdf_sha256),
             statuses.get(paper_id),
         )
     today = ctx.clock().astimezone(ctx.settings.timezone).date()

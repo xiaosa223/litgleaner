@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
 
+from litgleaner.application.qa_bibliography import bibliography
 from litgleaner.application.qa_context import TOKEN_BUDGET, qa_token_count
 from litgleaner.application.qa_memory_input import (
     attachment_dict,
@@ -154,6 +155,11 @@ def state_token(basis: StaleInputs, manifest: Mapping[str, Any]) -> str:
                 "relations": dict(configuration(basis.ctx)) if relation_ids else None,
             },
             "papers": {id_: basis.papers[id_].title for id_ in ids if id_ in basis.papers},
+            "paper_metadata": {
+                id_: bibliography(basis, id_)
+                for id_ in manifest.get("paper_metadata", {})
+                if id_ in basis.papers
+            },
             "library": sorted(library_ids & basis.snapshot.library_paper_ids),
             "fulltexts": {
                 id_: asdict(basis.snapshot.fulltexts[id_])

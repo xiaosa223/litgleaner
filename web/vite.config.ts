@@ -27,6 +27,13 @@ export default defineConfig({
     outDir: "../src/litgleaner/server/static",
     emptyOutDir: true,
     chunkSizeWarningLimit: 2000,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: "survey-progress", test: /\/src\/survey(?:Scene|Steps)\.ts$/ }],
+        },
+      },
+    },
   },
   server: {
     proxy: { "/api": proxy, "/launch": proxy },

@@ -6,7 +6,7 @@ import {
   fulltextSegments, paperFilters, providerLabel, shownPapers, stageTrail,
   type Attention, type FulltextCount, type PaperFilter, type PaperProgress, type TrailState,
 } from "./surveyPapers";
-import { ModelText, SpaLink, useToast } from "./ui";
+import { MissingPdf, ModelText, SpaLink, useToast } from "./ui";
 import { Wait } from "./Wait";
 
 const STATE_TEXT: Record<PaperProgress["state"], string> = {
@@ -69,6 +69,7 @@ function PaperRow({ paper, open, onToggle }: { paper: PaperProgress; open: boole
       <button className="sp-row-head" aria-expanded={open} onClick={onToggle}>
         <span className="sp-dot" aria-hidden />
         <span className="sp-title">{paper.title}</span>
+        {paper.pdf_missing && <MissingPdf />}
         <span className="sp-meta">
           {paper.score !== null && <b>{Math.round(paper.score)}</b>}
           <span>{trail.find((t) => t.stage === paper.stage)?.label} · {STATE_TEXT[paper.state]}</span>

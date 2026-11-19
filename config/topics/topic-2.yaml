@@ -43,9 +43,12 @@ query:
     - learned feature extraction
     - neural feature extraction
   exclude: []
+  anchors:
+  - RFlyMAD dataset
 journal_sets: []
 seeds:
   dois: []
+  anchor_dois: []
   authors: []
 rubric: default
 public: false

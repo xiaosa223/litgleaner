@@ -50,6 +50,7 @@ def row(**changes):
             ),
         ),
         goals={"g1": "研究目标一"},
+        has_pdf=True,
     )
     return replace(result, **changes)
 

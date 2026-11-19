@@ -50,12 +50,14 @@ def _title_matches(papers: PaperRepo, key: str) -> tuple[ExistingPaper, ...]:
     return tuple(ExistingPaper(p.id, p.authors) for p in papers.find_by_title_key(key))
 
 
-def resolve_record(papers: PaperRepo, record: SourceRecord, now: str) -> str:
+def resolve_record(
+    papers: PaperRepo, record: SourceRecord, now: str, *, match_title: bool = True
+) -> str:
     """返回这条记录对应的论文 ID，必要时新建。冲突只记录，不自动合并。"""
     aliases = record_aliases(record)
     key = title_key(record.title)
     hits = papers.find_ids_by_aliases(aliases)
-    matches = _title_matches(papers, key) if not hits else ()
+    matches = _title_matches(papers, key) if not hits and match_title else ()
     decision = decide_resolution(record, hits, matches)
     detail = {"title": record.title, "candidates": list(decision.conflicting_ids)}
     if decision.kind == "conflict":

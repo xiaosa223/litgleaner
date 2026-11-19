@@ -46,11 +46,21 @@ def test_provider_wait_is_visible_in_paper_and_attention_without_new_model_calls
     progress = client.get(f"{BASE}/runs/{run_id}").json()["progress"]
     assert len(progress["papers"]) == len(progress["attention"]) == 1
     paper = progress["papers"][0]
-    assert set(paper) == {"paper_id", "title", "stage", "state", "note", "fulltext_source", "score"}
+    assert set(paper) == {
+        "paper_id",
+        "title",
+        "stage",
+        "state",
+        "note",
+        "fulltext_source",
+        "score",
+        "pdf_missing",
+    }
     assert paper["title"] == "Alpha methods"
     assert paper["stage"] == "acquire" and paper["state"] == "waiting"
     assert "学校登录" in paper["note"]
     assert paper["fulltext_source"] is None and paper["score"] is None
+    assert paper["pdf_missing"] is False
     attention = progress["attention"][0]
     assert attention["provider"] == "campus"
     assert attention["paper_id"] == paper["paper_id"]
@@ -108,7 +118,7 @@ def _prepared_run(survey_ui, count):
 def test_fulltext_counts_exclude_unattempted_and_waiting_candidates(survey_ui):
     harness, _, client, _ = survey_ui
     work = _prepared_run(survey_ui, 4)
-    available, missing, waiting, _ = work.paper_ids
+    available, missing, waiting, unattempted = work.paper_ids
     harness.ctx.store.papers.save_fulltext(
         FullTextState(available, "available", pdf_sha256="pdf", provider="campus"),
         harness.ctx.now_iso(),
@@ -133,6 +143,12 @@ def test_fulltext_counts_exclude_unattempted_and_waiting_candidates(survey_ui):
     assert rows[available]["fulltext_source"] == "campus"
     assert rows[missing]["fulltext_source"] is None
     assert rows[waiting]["state"] == "waiting"
+    assert {paper_id: row["pdf_missing"] for paper_id, row in rows.items()} == {
+        available: False,
+        missing: True,
+        waiting: False,
+        unattempted: False,
+    }
 
 
 def test_progress_query_count_is_constant_as_candidates_grow(survey_ui):

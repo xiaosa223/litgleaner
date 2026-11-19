@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from litgleaner.application.reading_route import reading_route
 from litgleaner.domain.citation import Citation
 from litgleaner.domain.identity import Alias
+from litgleaner.ports.store import FullTextState
 from litgleaner.server.app import create_app
 from litgleaner.server.security import LocalSecurity
 from tests.e2e.conftest import Harness, paper
@@ -98,6 +99,29 @@ def test_route_api_is_authenticated_validates_bounds_and_has_no_model_calls(harn
         assert client.get(path, params={"limit_per_group": 0}).status_code == 422
         assert client.get("/api/topics/missing/reading-route").status_code == 404
     assert harness.llm_calls() == before
+
+
+def test_topic_lists_report_pdf_presence_independently_of_readable_text(harness: Harness):
+    ids = _prepare(harness)
+    for state in (
+        FullTextState(ids["Foundation"], "parsed", doc_key="web-text"),
+        FullTextState(ids["Latest"], "unavailable"),
+    ):
+        harness.ctx.store.papers.save_fulltext(state, harness.ctx.now_iso())
+
+    security = LocalSecurity(48133, launch_token="reading-route")
+    with TestClient(
+        create_app(harness.ctx, security, None), base_url="http://127.0.0.1:48133"
+    ) as client:
+        client.get("/launch", params={"token": "reading-route"})
+        path = "/api/topics/alpha-topic"
+        route = client.get(f"{path}/reading-route", params={"limit_per_group": 1}).json()
+        comparison = client.get(f"{path}/comparison-table").json()
+
+    expected = {"Review": True, "Foundation": False, "Representative": True, "Latest": False}
+    route_rows = [row for group in route["groups"] for row in group["papers"]] + route["ungrouped"]
+    assert {row["title"]: row["has_pdf"] for row in route_rows} == expected
+    assert {row["title"]: row["has_pdf"] for row in comparison["rows"]} == expected
 
 
 def test_changed_profile_does_not_reuse_old_triage_or_silently_rescreen(harness: Harness):

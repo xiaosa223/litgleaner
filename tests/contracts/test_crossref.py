@@ -9,7 +9,13 @@ from litgleaner.adapters.fulltext.crossref_tdm import CrossrefTdmFullText
 from litgleaner.adapters.sources.crossref import CrossrefSource
 from litgleaner.domain.errors import ConfigError, RateLimited, SchemaChanged
 from litgleaner.domain.identity import Alias
-from litgleaner.domain.query import AuthorWatch, IdentifierLookup, JournalWatch, KeywordSearch
+from litgleaner.domain.query import (
+    AuthorWatch,
+    HistoricalSearch,
+    IdentifierLookup,
+    JournalWatch,
+    KeywordSearch,
+)
 from litgleaner.ports.fulltext import FullTextRequest
 
 TODAY = date(2026, 11, 5)
@@ -28,9 +34,9 @@ def source(router: Router, **options) -> CrossrefSource:
     )
 
 
-def test_declares_journal_and_keyword_queries_only():
+def test_declares_supported_queries():
     capabilities = source(Router()).capabilities
-    assert {JournalWatch, KeywordSearch, IdentifierLookup} == set(capabilities)
+    assert {JournalWatch, KeywordSearch, IdentifierLookup, HistoricalSearch} == set(capabilities)
     with pytest.raises(ValueError, match="不支持"):
         source(Router()).fetch(AuthorWatch(names=("A",)), None)
 
@@ -168,3 +174,59 @@ def test_default_interval_is_one_request_per_second():
     """2026-11-15 实测：0.2 秒间隔被 Crossref 公共池 429。"""
     adapter = CrossrefSource("crossref", {}, contact_email=None)
     assert adapter._http.min_interval >= 1.0
+
+
+@pytest.mark.parametrize(
+    ("category", "ordered_dois"),
+    [
+        ("recent", ["10.1000/newer", "10.1000/match"]),
+        ("highly_cited", ["10.1000/match", "10.1000/newer"]),
+    ],
+)
+def test_historical_queries_use_publication_window_and_raw_budget(category, ordered_dois):
+    def item(title, doi, count, year=2026, day=5):
+        return {
+            "DOI": f"10.1000/{doi}",
+            "title": [title],
+            "published": {"date-parts": [[year, 1, day]]},
+            "type": "journal-article",
+            "is-referenced-by-count": count,
+        }
+
+    works = [
+        item("Vibration monitor by graph", "match", 12),
+        item("Vibration graph sensing", "newer", 9, day=6),
+        "malformed",
+        item("Vibration only", "offtopic", 99),
+        item("Vibration monitor by graph, excluded", "excluded", 28),
+        item("Vibration graph outside window", "old", 8, 2025),
+        item("Vibration graph and signals", "second", 15),
+    ]
+    router = Router().reply("/works", json_body={"message": {"items": works}})
+    result = source(router, max_records=6).fetch(
+        HistoricalSearch(
+            terms=("vibration",),
+            required=(("graph",),),
+            exclude=("excluded",),
+            since=date(2026, 1, 1),
+            until=TODAY,
+            category=category,
+            limit=10,
+        ),
+        "ignored-cursor",
+    )
+    assert router.params(0)["filter"] == "from-pub-date:2026-01-01,until-pub-date:2026-11-05"
+    assert router.params(0)["sort"] == "score"
+    assert "cursor" not in router.params(0)
+    assert [record.doi for record in result.records] == ordered_dois
+    record = next(record for record in result.records if record.doi == "10.1000/match")
+    assert record.citation_count == 12 and record.publication_types == ("journal-article",)
+    assert result.next_cursor is None and result.truncated and result.raw
+
+
+def test_crossref_does_not_treat_peer_review_records_as_review_articles():
+    router = Router()
+    result = source(router).fetch(
+        HistoricalSearch(terms=("vibration",), since=TODAY, until=TODAY, category="reviews"), None
+    )
+    assert not router.requests and not result.records and any("综述" in w for w in result.warnings)

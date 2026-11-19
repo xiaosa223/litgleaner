@@ -125,6 +125,7 @@ def comparison_row(
         provisional=current.provisional if current else None,
         goal_links=current.assessment.goal_links if current else (),
         goals={goal.id: goal.text for goal in topic.goals},
+        has_pdf=bool(state and state.pdf_sha256),
     )
 
 

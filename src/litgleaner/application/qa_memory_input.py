@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from litgleaner.application.context import AppContext
+from litgleaner.application.qa_bibliography import Bibliography, bibliography
 from litgleaner.application.qa_context import TOKEN_BUDGET, qa_token_count, validate_selection
 from litgleaner.application.qa_memory_retrieval import QARetrieval, collect
 from litgleaner.application.qa_schema import ANSWER_SCHEMA
@@ -62,6 +63,7 @@ class _Builder:
     relations: list[dict[str, Any]] = field(default_factory=list)
     backgrounds: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     history: list[dict[str, Any]] = field(default_factory=list)
+    paper_metadata: dict[str, Bibliography] = field(default_factory=dict)
 
     def data(
         self,
@@ -91,6 +93,8 @@ class _Builder:
             data["attachments"] = [attachment_dict(item) for item in self.question.attachments]
         if self.history:
             data["conversation_history"] = {"purpose": _HISTORY_PURPOSE, "turns": self.history}
+        if self.paper_metadata:
+            data["paper_metadata"] = self.paper_metadata
         return data
 
     def fits(
@@ -116,6 +120,12 @@ class _Builder:
         self.sources.append(source)
         return True
 
+    def add_bibliography(self, paper_id: str) -> None:
+        if record := bibliography(self.basis, paper_id):
+            self.paper_metadata[paper_id] = record
+            if not self.fits(self.sources, self.relations, self.backgrounds):
+                del self.paper_metadata[paper_id]
+
 
 def _main(builder: _Builder, found: QARetrieval) -> None:
     question, basis = builder.question, builder.basis
@@ -131,6 +141,7 @@ def _main(builder: _Builder, found: QARetrieval) -> None:
         )
         if not builder.add(source):
             raise InvalidRequest("问答输入过长，无法容纳选区，请缩小范围后重新提问")
+    builder.add_bibliography(question.paper_id)
     memory = found.relations or any(
         s.paper_id != question.paper_id or s.kind != "author" for s in found.sources
     )
@@ -159,12 +170,19 @@ def _memory(builder: _Builder, found: QARetrieval) -> None:
             builder.sources.extend(added)
             builder.relations = records
     candidates = sorted(
-        found.sources, key=lambda s: s.paper_id == builder.question.paper_id and s.kind == "author"
+        found.sources,
+        key=lambda s: (
+            s.paper_id == builder.question.paper_id and s.kind == "author",
+            s.kind == "question",
+        ),
     )
     for source in candidates:
         if not source.id.startswith("relation:"):
             builder.add(source)
     sent_ids = {source.paper_id for source in builder.sources}
+    for paper_id in dict.fromkeys(source.paper_id for source in builder.sources):
+        if paper_id != builder.question.paper_id:
+            builder.add_bibliography(paper_id)
     for id_, record in sorted(found.backgrounds.items()):
         if id_ in sent_ids:
             backgrounds = {**builder.backgrounds, id_: record}
@@ -280,6 +298,7 @@ def prepare(
         "relations": builder.relations,
         "backgrounds": builder.backgrounds,
         "papers": data["papers"],
+        "paper_metadata": builder.paper_metadata,
         "warnings": list(found.warnings),
     }
     if images:

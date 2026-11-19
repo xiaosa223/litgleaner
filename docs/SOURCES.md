@@ -1,6 +1,6 @@
 # 信号源与全文来源
 
-所有真实来源默认关闭，在 `config/sources.yaml` 和 `config/app.yaml` 里改成 `enabled: true` 后生效。
+信号源和全文提供方分别由 `config/sources.yaml` 和 `config/app.yaml` 的 `enabled` 控制。
 启用前先设置联系邮箱，所有来源共用：
 
 ```bash
@@ -116,7 +116,7 @@ CLI 契约核对版本：上游 `7a233a4df767c7fe64f03491ef1b6abe84d08c34`（MIT
 
 ## 显式历史检索
 
-`HistoricalSearch` 是课题调研使用的一次性查询协议，由 OpenAlex、Semantic Scholar、arXiv 和 Europe PMC 实现，已接入 [`topic survey`](SURVEY.md)。调用方必须给定 `terms`、`since`、`until`、`category`，可选 `exclude` 和 `limit`（1–1000）。查询不使用日常发现游标或 `lookback_days`，返回 `next_cursor=None`，不加入日常发现计划。
+`HistoricalSearch` 是课题调研使用的一次性查询协议，由 OpenAlex、Semantic Scholar、arXiv、Europe PMC 和 Crossref 实现，已接入 [`topic survey`](SURVEY.md)。调用方必须给定 `terms`、`since`、`until`、`category`，可选 `exclude` 和 `limit`（1–1000）。查询不使用日常发现游标或 `lookback_days`，返回 `next_cursor=None`，不加入日常发现计划。
 
 | 类别 | 检索依据 |
 |---|---|
@@ -128,13 +128,21 @@ CLI 契约核对版本：上游 `7a233a4df767c7fe64f03491ef1b6abe84d08c34`（MIT
 
 arXiv 按首次提交日期支持 `recent`；`reviews` 和 `highly_cited` 无官方数据，返回空结果与提示，不发请求。Europe PMC 按 `FIRST_PDATE` 使用显式出版日期窗口，支持三种类别，并读取来源的 `pubTypeList` 与 `citedByCount`。
 
-OpenAlex、Semantic Scholar 和 Europe PMC 保存实际 `publication_types` 和 `citation_count`。库内这些事实只首次补空，不覆盖旧值；总被引数仅是来源快照，阅读路线使用另外统计的课题内引用数。畸形可选字段会被忽略并提示，不丢弃其余有效元数据。
+Crossref 用出版日期筛选 `recent` 和 `highly_cited`。从同义词最少的必需词组按词分配请求额度，取相关度样本，在本地核对全部必需词组和排除词，再按出版日期或 Crossref 记录的被引数排列。回执标明截断和本地过滤。Crossref 的同行评议类型表示评审报告，因此综述类别返回覆盖提示。字段协议见 [Crossref REST API 仓库](https://github.com/CrossRef/rest-api-doc#works-field-queries)。
 
-参数依据：[OpenAlex 筛选](https://help.openalex.org/api/filtering.md)、[排序](https://help.openalex.org/api/sorting.md)、[文献类型](https://help.openalex.org/data/work-types.md)及 [Semantic Scholar Graph API](https://api.semanticscholar.org/api-docs/graph)。本次契约测试全部使用模拟响应，未请求真实来源 API。
+OpenAlex、Semantic Scholar、Europe PMC 和 Crossref 保存实际 `publication_types` 和 `citation_count`。库内这些字段只在为空时补全。总被引数来自来源快照，阅读路线使用单独统计的课题内引用数。有效字段会在其他可选字段格式错误时继续采集。
+
+参数依据：[OpenAlex 筛选](https://help.openalex.org/api/filtering.md)、[排序](https://help.openalex.org/api/sorting.md)、[文献类型](https://help.openalex.org/data/work-types.md)及 [Semantic Scholar Graph API](https://api.semanticscholar.org/api-docs/graph)。契约测试使用隔离的模拟响应。
 
 `HistoricalCitations` 由 OpenAlex 和 Semantic Scholar 实现，按明确的 `dois`、`since`、`until`、`limit` 读取历史被引论文，返回 `next_cursor=None`。调研对每个种子单独查询，按实际目标保存“引用方论文 → 种子”关系；读取上限按原始条目计算，坏条目和重复也占额度。日常 `CitationWatch` 不变。参考文献扩展继续使用 `ReferenceList`，其网络上限与采集后限额区别见[调研说明](SURVEY.md)。
 
 `TermCount` 只由 OpenAlex 实现：一个检索词连同同义词（最多 9 个）、排除词和日期闭区间，用与日常关键词检索相同的 `search.title_abstract_keywords`，`per_page=1`、只取 `id`，结果放在 `FetchResult.total`（`meta.count`），不返回论文。领读器“检索词”标签据此显示每个词近一年的篇数（[说明](TOPIC-DRAFT.md)）；每行一次检索请求，计入 OpenAlex 的用量。有多个来源支持时按名称排序取第一个。`fake_source` 只有在选项 `term_counts: true` 时才支持，演示配置里不开，篇数总是来自真实来源。
+
+## 上传 PDF 的书目识别
+
+添加论文和补 PDF 共用本机后端识别。先读 PDF 的 XMP（Dublin Core、PRISM DOI）和文档信息，再从首页正文范围查找 DOI 或 arXiv 编号。已有文库或已启用的学术来源须返回同一标识符才能确认书目。无法确认时保留 PDF、内嵌标题和作者，并标记“元数据待补”。没有内嵌标题时用文件名。PDF 创建时间不用于推断发表时间。
+
+冲突标识符需要人工核对。为已有论文补 PDF 时，冲突或与已知标识符不符的文件会被拒绝。上传过程中仅把待查询的标识符送至已启用的学术来源。读取依赖现有 [pypdf](https://github.com/py-pdf/pypdf)，识别路径参考 [Zotero PDF 元数据识别](https://github.com/zotero/zotero-docs/blob/main/content/retrieve_pdf_metadata.md) 和 [JabRef XMP 实例](https://devdocs.jabref.org/code-howtos/xmp-parsing.html)。
 
 ## 已知限制
 

@@ -1,6 +1,4 @@
-// 论文信息补全（ADR 0011）：上传的 PDF 认不出标识符时，标题是文件名。用户确认或修改后，
-// 只在界面和个人导出里覆盖显示，来源元数据保持不变。
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api } from "../api";
 import type { MetadataField, MetadataView } from "../guidance";
 import type { PaperView } from "../types";
@@ -13,10 +11,11 @@ const FIELDS: [MetadataField, string, string][] = [
   ["published_at", "年份", "例如 2016"],
 ];
 
-function Editor({ paper, initial, onClose, onSaved }: {
-  paper: PaperView; initial: Record<MetadataField, string>; onClose: () => void; onSaved: () => void;
+function Editor({ paper, initial, suggestedTitle, onClose, onSaved }: {
+  paper: PaperView; initial: Record<MetadataField, string>; suggestedTitle: boolean; onClose: () => void; onSaved: () => void;
 }) {
   const toast = useToast();
+  const id = useId();
   const [values, setValues] = useState(initial);
   const [saving, setSaving] = useState(false);
   const save = async () => {
@@ -37,11 +36,13 @@ function Editor({ paper, initial, onClose, onSaved }: {
     <Modal title="补全论文信息" onClose={onClose} width={480}>
       <p className="tag" style={{ marginTop: 0 }}>只改你看到的显示，不会改动从学术数据库查到的原始信息；清空某一项就恢复原样。</p>
       {FIELDS.map(([key, label, hint]) => (
-        <label key={key} className="meta-field">
-          <span>{label}</span>
-          <input className="field" value={values[key]} placeholder={hint}
+        <div key={key} className="meta-field">
+          <label htmlFor={`${id}-${key}`}>{label}</label>
+          <input id={`${id}-${key}`} className="field" value={values[key]} placeholder={hint}
+            aria-describedby={key === "title" && suggestedTitle ? `${id}-title-hint` : undefined}
             onChange={(e) => setValues({ ...values, [key]: e.target.value })} />
-        </label>
+          {key === "title" && suggestedTitle && <span id={`${id}-title-hint`} className="tag">标题按首页文字预填，可能带有作者名，请核对。</span>}
+        </div>
       ))}
       <div className="row" style={{ justifyContent: "flex-end" }}>
         <button className="ghost" onClick={onClose}>取消</button>
@@ -73,18 +74,26 @@ export function MetadataPrompt({ paper, onSaved, onlyWhenPending = false }: {
   if (onlyWhenPending && !needsTitle && !editing) return null;
   return (
     <>
-      {needsTitle ? (
+      {needsTitle && onlyWhenPending && (
+        <div className="reader-metadata" role="note">
+          <span>书目信息待核对</span>
+          <button className="ghost sm" onClick={() => setEditing(true)}>补全信息</button>
+        </div>
+      )}
+      {needsTitle && !onlyWhenPending && (
         <div className="meta-prompt" role="note">
-          <div>没查到这篇的信息，现在显示的是文件名。补上标题，首页和笔记里就能认出它。</div>
+          <div>学术来源尚未确认这篇论文的书目信息，请核对标题和作者。</div>
           <div className="row" style={{ marginTop: 6 }}>
             <button className="primary sm" onClick={() => setEditing(true)}>补全信息</button>
             {view.title_suggestion && <span className="tag">已按首页文字预填，可能连着作者名，请删掉多余部分</span>}
           </div>
         </div>
-      ) : (
+      )}
+      {!needsTitle && !onlyWhenPending && (
         <button className="link-btn" onClick={() => setEditing(true)}>编辑信息</button>
       )}
-      {editing && <Editor paper={paper} initial={initial} onClose={() => setEditing(false)} onSaved={done} />}
+      {editing && <Editor paper={paper} initial={initial} suggestedTitle={!!view?.title_suggestion && view.corrected.title == null}
+        onClose={() => setEditing(false)} onSaved={done} />}
     </>
   );
 }

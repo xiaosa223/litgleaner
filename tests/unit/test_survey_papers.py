@@ -85,11 +85,25 @@ def test_wait_attention_and_missing_only_after_acquisition_finishes():
     waiting = job("acquire", error="WaitingForWork: complete login", wait_source="campus")
     papers, fulltext, attention = summarize((fact(),), (waiting,), (), TopicQuery())
     assert papers[0].state == "waiting"
+    assert not papers[0].pdf_missing
     assert attention[0].provider == "campus" and attention[0].message == "complete login"
     assert attention[0].since == waiting.updated_at
     assert fulltext[-1].count == 0
-    _, counts, _ = summarize((fact(fulltext_status="unavailable"),), (), (), TopicQuery())
-    assert counts[-1].count == 1
+
+
+@pytest.mark.parametrize("status", ["unavailable", "parsed"])
+def test_pdf_missing_is_shared_by_each_row_and_the_summary(status):
+    papers, fulltext, _ = summarize(
+        (
+            fact("no-pdf", fulltext_status=status),
+            fact("pdf", fulltext_status="parsed", pdf_sha256="pdf"),
+        ),
+        (),
+        (),
+        TopicQuery(),
+    )
+    assert {row.paper_id: row.pdf_missing for row in papers} == {"no-pdf": True, "pdf": False}
+    assert fulltext[-1].count == 1
 
 
 def test_active_paper_is_running_and_other_papers_are_unchanged():

@@ -42,8 +42,15 @@ def titles(ctx: AppContext, paper_ids: Iterable[str]) -> dict[str, str]:
 
 
 def pending(ctx: AppContext, paper: Paper) -> bool:
-    """来源元数据待补：没有任何标识符，也没有作者。"""
-    return not ctx.store.papers.aliases_of(paper.id) and not paper.authors
+    if ctx.store.papers.aliases_of(paper.id):
+        return False
+    if not paper.authors:
+        return True
+    fulltext = ctx.store.papers.get_fulltext(paper.id)
+    if fulltext and fulltext.pdf_sha256:
+        item = ctx.store.inbox.completed_pdf(paper.id, fulltext.pdf_sha256)
+        return bool(item and item.error)
+    return False
 
 
 def _suggestion(ctx: AppContext, paper_id: str) -> str | None:

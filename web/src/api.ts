@@ -128,14 +128,12 @@ async function downloadGet(path: string): Promise<Blob> {
   return response.blob();
 }
 
-/** 上传文件：请求体就是文件本身；文件名和首页找到的标识符放在请求头里。 */
-async function upload<T>(path: string, file: File, identifier: string | null, contentType = "application/pdf"): Promise<T> {
+async function upload<T>(path: string, file: File, contentType = "application/pdf"): Promise<T> {
   const headers: Record<string, string> = {
     "X-CSRF-Token": await csrfToken(),
     "Content-Type": contentType,
     "X-File-Name": encodeURIComponent(file.name),
   };
-  if (identifier) headers["X-Identifier"] = identifier;
   const response = await fetch(path, { method: "POST", headers, credentials: "same-origin", body: file });
   return parse<T>(response);
 }
@@ -228,8 +226,8 @@ export const api = {
     send<void>("DELETE", `/api/annotations/${encodeURIComponent(annotationId)}`),
   /** 按 DOI、arXiv 编号或链接添加论文，返回论文编号。 */
   addPaper: (item: Identified) => send<AddedPaper>("POST", "/api/inbox/papers", { text: item.value }),
-  uploadPaper: (file: File, identifier: string | null, paperId?: string) =>
-    upload<AddedPaper>(paperId ? `/api/inbox/files?${new URLSearchParams({ paper_id: paperId })}` : "/api/inbox/files", file, identifier),
+  uploadPaper: (file: File, paperId?: string) =>
+    upload<AddedPaper>(paperId ? `/api/inbox/files?${new URLSearchParams({ paper_id: paperId })}` : "/api/inbox/files", file),
   qaThreads: (scope: QaScope) =>
     get<QaThread[]>(`/api/qa/threads?${new URLSearchParams(scope.scope === "paper" ? { scope: "paper", paper_id: scope.paperId } : { scope: "library" })}`),
   createQaThread: (scope: QaScope) =>
@@ -341,7 +339,7 @@ export const topicApi = {
   saveQuery: (id: string, body: QueryBody) => send<{ id: string; terms: number; status: TopicSummary["status"] }>("PUT", `${topicPath(id)}/query`, body),
   /** 上传任务书等文档，调用一次模型推断名称、背景、内容、目标；不写文件、不启用（ADR 0012） */
   profileFromDocument: (file: File) =>
-    upload<ProfileGuess>("/api/topics/profile-from-document", file, null, "application/octet-stream"),
+    upload<ProfileGuess>("/api/topics/profile-from-document", file, "application/octet-stream"),
   /** 只写课题定义，不启用、不调用模型 */
   create: (topic: { name: string; background: string; content: string; goals: string[] }) =>
     send<{ id: string }>("POST", "/api/topics", topic),

@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from litgleaner.adapters.sources.crossref import CrossrefSource
 from litgleaner.application.topics import pause_topic
 from litgleaner.cli import app
 from litgleaner.domain.citation import ReferenceRecord
@@ -19,6 +20,7 @@ from litgleaner.ports.store import JobSpec
 from litgleaner.server.app import create_app
 from litgleaner.server.security import LocalSecurity
 from tests.e2e.conftest import Harness
+from tests.helpers.http import Router
 
 TOPIC = "alpha-topic"
 BASE = f"/api/topics/{TOPIC}/survey"
@@ -89,6 +91,30 @@ def _preview(client, csrf):
 
 def _confirm(client, csrf, plan_id):
     return client.post(BASE, json={"plan_id": plan_id}, headers=csrf)
+
+
+def test_preview_uses_crossref_historical_works_and_archives_receipts(survey_ui):
+    harness, _, client, csrf = survey_ui
+    work = {
+        "DOI": "10.1000/crossref-alpha",
+        "title": ["Alpha methods"],
+        "published": {"date-parts": [[2026, 1, 5]]},
+        "type": "proceedings-article",
+        "is-referenced-by-count": 42,
+    }
+    router = Router().reply("/works", json_body={"message": {"items": [work], "total-results": 1}})
+    crossref = CrossrefSource("crossref", {}, contact_email=None, transport=router.transport)
+    harness.ctx = replace(harness.ctx, sources={crossref.name: crossref})
+    plan = _preview(client, csrf)
+    (candidate,) = plan["candidates"]
+    assert candidate["record"]["doi"] == "10.1000/crossref-alpha"
+    assert candidate["record"]["citation_count"] == 42
+    assert candidate["record"]["publication_types"] == ["proceedings-article"]
+    assert candidate["modes"] == ["highly_cited", "recent"]
+    receipts = {row["mode"]: row for row in plan["sources"]}
+    assert receipts["reviews"]["warnings"]
+    assert all(receipts[mode]["raw_key"] for mode in ("highly_cited", "recent"))
+    assert harness.ctx.store.stats()["paper"] == 0 and harness.llm_calls() == 0
 
 
 def test_preview_persists_bounded_source_receipts_without_models_papers_or_jobs(survey_ui):

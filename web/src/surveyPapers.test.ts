@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { fulltextSegments, paperFilters, providerLabel, shownPapers, stageTrail, type PaperProgress } from "./surveyPapers.ts";
 
 const paper = (id: string, stage: string, state: PaperProgress["state"], extra: Partial<PaperProgress> = {}): PaperProgress =>
-  ({ paper_id: id, title: id, stage, state, note: null, fulltext_source: null, score: null, ...extra });
+  ({ paper_id: id, title: id, stage, state, note: null, fulltext_source: null, score: null, pdf_missing: false, ...extra });
 
 test("正在处理和等待的论文排在最前，其余保持后端顺序", () => {
   const papers = [paper("a", "triage", "done"), paper("b", "acquire", "waiting"), paper("c", "parse", "running"), paper("d", "triage", "dropped")];
@@ -32,7 +32,7 @@ test("阶段轨迹：走过的阶段完成，当前阶段带状态，后面的�
 
 test("全文来源条按篇数排序，没有全文放最后，名称可读", () => {
   const segments = fulltextSegments([{ provider: "missing", count: 4 }, { provider: "instsci", count: 5 }, { provider: "unpaywall", count: 12 }]);
-  assert.deepEqual(segments.map((s) => [s.label, s.count]), [["开放获取（Unpaywall）", 12], ["InstSci", 5], ["无全文", 4]]);
+  assert.deepEqual(segments.map((s) => [s.label, s.count]), [["开放获取（Unpaywall）", 12], ["InstSci", 5], ["无 PDF", 4]]);
   assert.equal(segments.reduce((sum, s) => sum + s.share, 0), 1);
 });
 

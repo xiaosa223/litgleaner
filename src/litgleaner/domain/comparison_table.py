@@ -43,6 +43,7 @@ class ComparisonRow:
     provisional: bool | None
     goal_links: tuple[GoalLink, ...]
     goals: Mapping[str, str]
+    has_pdf: bool
 
 
 def _page(value: Any) -> str:

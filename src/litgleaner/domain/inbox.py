@@ -1,8 +1,4 @@
-"""添加论文（第 12.8 节）：认出用户贴进来的 DOI、arXiv 编号或链接，或从 PDF 首页文字里找标识符。
-
-只做格式识别，元数据由信号源给出，不经过模型（R16）。PDF 首页的做法参照文献管理工具和 pdf2doi：
-先找 DOI，再找 arXiv 编号；只看首页前段，免得把参考文献里的 DOI 当成本文的。
-"""
+"""用户添加论文时使用的标识符和 PDF 本地书目。"""
 
 import re
 from dataclasses import dataclass
@@ -26,11 +22,15 @@ _URL = re.compile(r"^https?://\S+$", re.IGNORECASE)
 # （doi.org 链接、DOI:、IEEE 的 Digital Object Identifier），如 Elsevier 首页底部、MDPI 页脚
 # “Sensors 2026, 26, 4045 https://doi.org/…”。参考文献标题之后、[n] 开头的条目不算。
 _DOI_LABELLED = re.compile(
-    r"(?:(?:https?://)?(?:dx\.)?doi\.org/|\bdoi:?\s*|digital object identifier:?\s*)"
-    r"(10\.\d{4,9}/\S+)\s*$",
+    r"(?:(?:^|\b(?:19|20)\d{2}[\d ,.:()\-]{0,40}\s)(?:https?://)?(?:dx\.)?doi\.org/"
+    r"|\bdoi(?:\s*:\s*|\s+)|digital object identifier:?\s*)"
+    r"[(\[]?(10\.\d{4,9}/\S+)\s*$",
     re.IGNORECASE,
 )
-_REFERENCES = re.compile(r"\s*(?:references|bibliography)\s*$", re.IGNORECASE)
+_REFERENCES = re.compile(
+    r"\s*(?:(?:\d+(?:\.\d+)*|[ivx]+)[.)]?\s+)?(?:references|bibliography|参考文献)\s*$",
+    re.IGNORECASE,
+)
 _CITATION = re.compile(r"\s*\[\d+\]")
 FIRST_PAGE_CHARS = 3000  # 首页前段：标题、作者、摘要、页眉页脚里的 DOI 和 arXiv 戳
 
@@ -39,6 +39,14 @@ FIRST_PAGE_CHARS = 3000  # 首页前段：标题、作者、摘要、页眉页�
 class Identified:
     kind: Kind
     value: str
+
+
+@dataclass(frozen=True)
+class PdfMetadata:
+    title: str | None = None
+    authors: tuple[str, ...] = ()
+    identifier: Identified | None = None
+    conflicting_identifiers: bool = False
 
 
 def _doi(text: str) -> Identified | None:
@@ -69,25 +77,26 @@ def identify(text: str) -> Identified | None:
     return Identified("url", stripped) if _URL.match(stripped) else None
 
 
-def _labelled_doi(first_page: str) -> Identified | None:
+def pdf_identifiers(first_page: str) -> tuple[Identified, ...]:
+    """从 PDF 首页识别本文标识符，保留同类冲突供导入路径处理。"""
+    lines = []
     for line in first_page.splitlines():
         if _REFERENCES.match(line):
-            return None
-        found = None if _CITATION.match(line) else _DOI_LABELLED.search(line)
-        if found and (doi := _doi(found.group(1))):
-            return doi
-    return None
-
-
-def find_identifier(first_page: str) -> Identified | None:
-    """从 PDF 首页文字里找本文的标识符。"""
-    head = first_page[:FIRST_PAGE_CHARS]
-    if doi := _doi(head):
-        return doi
-    if doi := _labelled_doi(first_page):
-        return doi
-    stamp = _ARXIV_STAMP.search(head) or _ARXIV_MARGIN.search(first_page)
-    return _arxiv(stamp.group(1)) if stamp else None
+            break
+        if not _CITATION.match(line):
+            lines.append(line.strip())
+    dois = {
+        doi
+        for line in lines
+        if (match := _DOI_LABELLED.search(line) or _DOI.fullmatch(line))
+        and (doi := _doi(match.group(1)))
+    }
+    if dois:
+        return tuple(sorted(dois, key=lambda item: item.value))
+    text = "\n".join(lines)
+    stamp = _ARXIV_MARGIN.search(text) or _ARXIV_STAMP.search(text[:FIRST_PAGE_CHARS])
+    arxiv = _arxiv(stamp.group(1)) if stamp else None
+    return (arxiv,) if arxiv else ()
 
 
 @dataclass(frozen=True)

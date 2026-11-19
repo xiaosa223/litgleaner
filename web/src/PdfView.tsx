@@ -24,7 +24,8 @@ export { hitBlock, isBody, type BlockAction, type Focus } from "./PdfPage";
 
 const MAX_PAGE_WIDTH = 900;
 const ACTS_GUTTER = 70; // 段落右侧“译 / 问 / 记”按钮的位置
-const GUTTER_STEP = 80;
+const VIEWPORT_GAP = 10;
+const GUTTER_STEP = 16;
 const RESIZE_SETTLE_MS = 300;
 
 export interface PdfZoom {
@@ -180,19 +181,19 @@ function useGutter(parallel: boolean): [number, (element: HTMLDivElement | null)
   const [width, setWidth] = useState(0);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    const parent = host?.parentElement;
-    if (!parallel || !parent) return;
+    if (!parallel || !host) return;
     let timer: number | undefined;
     const observer = new ResizeObserver(([entry]) => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => setWidth(Math.min(entry.contentRect.width, MAX_PAGE_WIDTH * 2 + COLUMN_GAP)), RESIZE_SETTLE_MS);
+      timer = window.setTimeout(() => setWidth(entry.contentRect.width), RESIZE_SETTLE_MS);
     });
-    observer.observe(parent);
-    setWidth(Math.min(parent.clientWidth, MAX_PAGE_WIDTH * 2 + COLUMN_GAP));
+    observer.observe(host);
+    setWidth(host.clientWidth);
     return () => { window.clearTimeout(timer); observer.disconnect(); };
   }, [parallel, host]);
   if (!parallel || width === 0) return [ACTS_GUTTER, setHost];
-  return [Math.round((width + COLUMN_GAP) / 2 / GUTTER_STEP) * GUTTER_STEP, setHost];
+  const pairedPageGutter = (width + COLUMN_GAP) / 2 - VIEWPORT_GAP;
+  return [Math.ceil(pairedPageGutter / GUTTER_STEP) * GUTTER_STEP, setHost];
 }
 
 export function PdfView(props: ViewProps) {
@@ -204,7 +205,7 @@ export function PdfView(props: ViewProps) {
     createPluginRegistration(DocumentManagerPluginPackage, {
       initialDocuments: [{ buffer: pdf.bytes.slice(0), documentId: DOC_ID, name: DOC_ID }],
     }),
-    createPluginRegistration(ViewportPluginPackage),
+    createPluginRegistration(ViewportPluginPackage, { viewportGap: VIEWPORT_GAP }),
     createPluginRegistration(ScrollPluginPackage, { defaultBufferSize: 2 }),
     createPluginRegistration(RenderPluginPackage),
     createPluginRegistration(TilingPluginPackage, { tileSize: 512 }),

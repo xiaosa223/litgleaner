@@ -22,6 +22,7 @@ class PaperProgress:
     note: str | None
     fulltext_source: str | None
     score: float | None
+    pdf_missing: bool
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,10 @@ def paper_progress(
         attention = None
     elif active:
         state, note, attention = "running", None, None
+    pdf_missing = not fact.pdf_sha256 and (
+        fact.fulltext_status is not None
+        or any(job_stage(job) == "acquire" and job.status in {"done", "dead"} for job in jobs)
+    )
     return PaperProgress(
         fact.paper_id,
         fact.title,
@@ -109,6 +114,7 @@ def paper_progress(
         note[:160] if note else None,
         fact.provider if fact.pdf_sha256 else None,
         fact.score,
+        pdf_missing,
     ), attention
 
 
@@ -153,9 +159,7 @@ def summarize(
         if fact.pdf_sha256:
             if fact.provider:
                 counts[fact.provider] += 1
-        elif fact.fulltext_status in {"unavailable", "failed"} or any(
-            job_stage(j) == "acquire" and j.status in {"done", "dead"} for j in paper_jobs
-        ):
+        elif row.pdf_missing:
             counts["missing"] += 1
     rows.sort(key=lambda item: (item[0], item[1]), reverse=True)
     fulltext = tuple(FulltextCount(p, n) for p, n in sorted(counts.items()) if p != "missing")
