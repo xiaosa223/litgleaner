@@ -59,13 +59,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 const modalStack: symbol[] = [];
 
-export function Modal({ children, onClose, width, title, top = false, bare = false }: {
+export function Modal({ children, onClose, width, title, top = false, bare = false, dismissible = true }: {
   children: ReactNode; onClose: () => void; width?: number; title?: string;
   top?: boolean;
   bare?: boolean;
+  dismissible?: boolean;
 }) {
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  onCloseRef.current = dismissible ? onClose : () => {};
   useEffect(() => {
     const id = Symbol("modal");
     modalStack.push(id);
@@ -83,16 +84,16 @@ export function Modal({ children, onClose, width, title, top = false, bare = fal
     };
   }, []);
   return (
-    <div className={`modal${top ? " top" : ""}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className={`modal${top ? " top" : ""}`} onClick={(e) => e.target === e.currentTarget && onCloseRef.current()}>
       <div className={`box${bare ? " palette" : ""}`} style={width ? { maxWidth: width } : undefined} role="dialog" aria-modal="true" aria-label={title}>
         {title && !bare && (
           <div className="dialog-head">
             <h3 className="dialog-title">{title}</h3>
-            <button className="iconx" aria-label="关闭" onClick={onClose}><X size={16} aria-hidden /></button>
+            {dismissible && <button className="iconx" aria-label="关闭" onClick={onClose}><X size={16} aria-hidden /></button>}
           </div>
         )}
         {children}
-        {!bare && !title && (
+        {!bare && !title && dismissible && (
           <div style={{ textAlign: "right", marginTop: 12 }}>
             <button className="ghost" onClick={onClose}>关闭</button>
           </div>

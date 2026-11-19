@@ -62,6 +62,7 @@ uv run litgleaner serve        # 只监听本机，打印启动链接并打开�
 | 备份数据库 | `serve` 每天自动备份；`backup` 手动备份，`db upgrade` 迁移前备份；默认保留 14 份，见 [docs/BACKUP.md](docs/BACKUP.md) |
 | 统一翻译里的术语译名 | 写 `config/topics/<主题 id>.glossary.yaml`：`terms: [{en: self-attention, zh: 自注意力}]`，`en` 可以是多个写法的列表 |
 | 阅读、批注、管理待读 | `serve` 后在浏览器里操作；链接每次启动都会变，只能在本机打开 |
+| 用学校订阅补 PDF | [在日常 Chrome 或 Edge 中安装拾穗扩展](docs/SOURCES.md#全文来源)，打开缺 PDF 的论文后选择「用当前浏览器下载」 |
 | 恢复演练 | `restore --check <快照>`：在临时目录还原并校验，不改动正在用的数据库 |
 
 ## 解析器
@@ -82,6 +83,8 @@ uv run mypy
 uv run lint-imports
 (cd web && pnpm lint && pnpm test)
 ```
+
+调研与阅读工作区回归覆盖真实扩展、未绑定端口、取消下载、入库提交点及模拟学校登录。构建前端并安装 Playwright 后，分别运行 `LITGLEANER_BROWSER=chrome node scripts/check_reading_workspace.cjs` 和 `LITGLEANER_BROWSER=msedge node scripts/check_reading_workspace.cjs`。测试只使用各浏览器的临时配置。
 
 ## 许可证
 

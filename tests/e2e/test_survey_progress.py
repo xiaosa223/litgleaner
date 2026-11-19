@@ -4,12 +4,14 @@ from dataclasses import replace
 
 from sqlalchemy import event
 
+from litgleaner.adapters.parsers.pdf_text import PdfTextParser
 from litgleaner.application.pipeline import run_on_demand
 from litgleaner.application.survey_ingest import prepare
 from litgleaner.domain.errors import WaitingForWork
 from litgleaner.domain.paper import SourceRecord
 from litgleaner.ports.store import FullTextState, JobSpec
 from tests.e2e.test_survey_server_cli import BASE, _confirm, _preview, survey_ui
+from tests.helpers.pdf import make_pdf
 
 __all__ = ["survey_ui"]
 
@@ -149,6 +151,36 @@ def test_fulltext_counts_exclude_unattempted_and_waiting_candidates(survey_ui):
         waiting: False,
         unattempted: False,
     }
+
+
+def test_survey_candidate_pdf_is_attached_and_parsed_without_a_duplicate(survey_ui):
+    harness, _, client, csrf = survey_ui
+    harness.ctx = replace(harness.ctx, parser=PdfTextParser())
+    work = _prepared_run(survey_ui, 1)
+    (paper_id,) = work.paper_ids
+    harness.ctx.store.papers.save_fulltext(
+        FullTextState(paper_id, "unavailable"), harness.ctx.now_iso()
+    )
+    progress_url = f"{BASE}/runs/{work.run_id}"
+    (row,) = client.get(progress_url).json()["progress"]["papers"]
+    assert row["paper_id"] == paper_id and row["pdf_missing"]
+    paper_url = f"/api/papers/{paper_id}"
+    assert client.get(paper_url).json()["doi"] == "10.1000/0"
+    reference_text = "We compared two measurement methods using the same test data."
+    pdf = make_pdf([["Alpha study 0", "DOI: 10.1000/0", reference_text]])
+    response = client.post(
+        "/api/inbox/files",
+        params={"paper_id": paper_id, "browser_doi": "10.1000/0"},
+        content=pdf,
+        headers={**csrf, "Content-Type": "application/pdf"},
+    )
+    assert response.status_code == 200 and response.json()["paper_id"] == paper_id
+    assert client.get(f"{paper_url}/pdf").content == pdf
+    (after,) = client.get(progress_url).json()["progress"]["papers"]
+    assert not after["pdf_missing"] and after["fulltext_source"] == "browser"
+    run_on_demand(harness.ctx)
+    assert reference_text in client.get(f"{paper_url}/document").text
+    assert harness.ctx.store.stats()["paper"] == 1
 
 
 def test_progress_query_count_is_constant_as_candidates_grow(survey_ui):

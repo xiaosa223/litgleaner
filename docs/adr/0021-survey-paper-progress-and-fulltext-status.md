@@ -1,7 +1,10 @@
 # ADR 0021：调研进度按论文呈现，并显示全文来源和 InstSci 等待状态
 
 - 状态：已接受（2026-11-16，用户要求“调研加入了 InstSci 的后端，怎么让前端交互更加灵动”，选定“逐篇论文追踪 + InstSci 实时状态”）
+
 - 修订：ADR 0016 后果中“舞台没有逐篇论文的标识，卡片不可点击”；ARCHITECTURE.md 第 7.5、12.8 节；docs/SURVEY.md 的 `progress` 字段
+
+现可用已登录的 Chrome 或 Edge 逐篇补 PDF，设置与验收见 [SOURCES.md](../SOURCES.md#全文来源)。本 ADR 的等待进度协议仍适用于后台全文提供方。
 
 ## 背景
 

@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { doiUrl } from "../identify";
 import { paths } from "../router";
 import { relationPhrase, type ReadingMemory, type ReadingRelation } from "../topicExport";
 import type { AssessmentEntry, PaperView } from "../types";
@@ -14,10 +15,6 @@ const READING_BADGE: Record<string, string> = {
   read: "已读",
   abandoned: "放弃",
 };
-
-function encodeDoiPath(doi: string): string {
-  return doi.split("/").map(encodeURIComponent).join("/");
-}
 
 function ScoreLine({ entry }: { entry: AssessmentEntry }) {
   const notes = [
@@ -118,7 +115,7 @@ export function GuideTab({ paper, guide, onJump, onJumpSection, onOpenCard, onCh
         </div>
         <div className="meta-links">
           {paper.doi && (
-            <a className="link" href={`https://doi.org/${encodeDoiPath(paper.doi)}`} target="_blank" rel="noopener noreferrer">doi:{paper.doi}</a>
+            <a className="link" href={doiUrl(paper.doi)} target="_blank" rel="noopener noreferrer">doi:{paper.doi}</a>
           )}
           {paper.source_format && (
             <span className="badge b-state" title="Agent 直接读取了原生结构化全文，无需经 PDF 视觉转换">

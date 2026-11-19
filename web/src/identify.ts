@@ -8,6 +8,10 @@ const DOI = /\b(10\.\d{4,9}\/[^\s"<>]+)/i;
 const ARXIV_URL = /arxiv\.org\/(?:abs|pdf)\/(\d{4}\.\d{4,5}(?:v\d+)?)/i;
 const ARXIV_ID = /^(?:arxiv:\s*)?(\d{4}\.\d{4,5}(?:v\d+)?)$/i;
 
+export function doiUrl(doi: string): string {
+  return `https://doi.org/${doi.split("/").map(encodeURIComponent).join("/")}`;
+}
+
 function cleanDoi(raw: string): string {
   let value = raw.replace(/[.,;:>]+$/, "");
   for (const [opening, closing] of [["(", ")"], ["[", "]"], ["{", "}"]]) {

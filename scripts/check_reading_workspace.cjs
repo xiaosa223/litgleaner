@@ -1,10 +1,16 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { chromium } = require("playwright");
 
 const root = process.argv[2] ?? path.resolve(__dirname, "../src/litgleaner/server/static");
-const origin = "https://workspace.test";
+const origin = "http://127.0.0.1:18765";
+const unpairedOrigin = "http://127.0.0.1:18766";
+const publisher = "https://ieeexplore.ieee.org";
+const articlePath = "/document/11689695";
+const articleDoi = "10.1000/Study(1)#abstract";
+const resolver = "https://doi.org/10.1000/Study(1)%23abstract";
 const topic = { id: "t", name: "阅读工作区走查", goals: [{ id: "g1", text: "比较方法" }, { id: "g2", text: "比较不同数据集里的特征提取方法及适用条件" }], terms: 2, status: "active" };
 const rows = Array.from({ length: 40 }, (_, i) => ({
   paper_id: "p" + i, title: "Methods and datasets for reproducible research on long document comparisons: study " + i,
@@ -45,7 +51,7 @@ const publication = {
   ],
 };
 const paper = {
-  ...rows[15], authors: [], identifiers: {}, annotations: [], assessments: {}, has_pdf: false,
+  ...rows[15], authors: [], doi: articleDoi, identifiers: { doi: articleDoi }, annotations: [], assessments: {}, has_pdf: false,
   has_document: false, reading: null, venue: "Test Journal", published_at: "2025-10-01", publication,
 };
 const readerPath = "/api/papers/reader-pdf";
@@ -101,12 +107,31 @@ const thread = { id: "previous", scope: "library", title: "正在进行的全库
 mocks["/api/qa/threads"] = [thread];
 let messages = [];
 let receivedPdf;
+let browserUploadHold;
+let stalledResource;
+let holdPublisherLoad = false;
 let receivedAsk;
 let releaseAsk;
 const holdAsk = new Promise(resolve => { releaseAsk = resolve; });
 
 async function intercept(route) {
   const url = new URL(route.request().url());
+  if (url.origin === unpairedOrigin) return url.pathname === "/api/papers/p15"
+    ? route.fulfill({ json: paper }) : route.fulfill({ contentType: "text/html", body: "Another local application" });
+  if (url.href === resolver) return route.fulfill({ contentType: "text/html", body: `<meta http-equiv="refresh" content="0; url=${publisher}${articlePath}">` });
+  if (url.origin === publisher) {
+    if (!(await route.request().headerValue("cookie"))?.includes("campus_session=authorized")) {
+      return url.pathname === articlePath
+        ? route.fulfill({ contentType: "text/html", body: "Institutional sign-in required" })
+        : route.fulfill({ status: 403 });
+    }
+    if (url.pathname === articlePath) return route.fulfill({ contentType: "text/html", body: `<div class="stats-document-abstract-doi"><a href="${resolver}">${articleDoi}</a></div><a href="/stamp/stamp.jsp?tp=&amp;arnumber=11689695">PDF</a><a href="/pdf">Download PDF</a>${holdPublisherLoad ? '<img src="/slow-image">' : ''}` });
+    if (url.pathname === "/slow-image") {
+      await new Promise(resolve => { stalledResource = resolve; });
+      return route.abort().catch(() => {});
+    }
+    if (url.pathname === "/pdf" || (url.pathname === "/stampPDF/getPDF.jsp" && url.searchParams.get("arnumber") === "11689695")) return route.fulfill({ contentType: "application/pdf", headers: { "Content-Disposition": 'attachment; filename="institutional.pdf"' }, body: readerPdf() });
+  }
   if (url.origin !== origin) return route.abort();
   if (url.pathname === readerPath + "/pdf") return route.fulfill({ body: readerPdf(), contentType: "application/pdf" });
   if (url.pathname === readerPath + "/metadata" && route.request().method() === "PUT") {
@@ -116,7 +141,9 @@ async function intercept(route) {
   }
   if (url.pathname === readerPath + "/reading") return route.fulfill({ status: 204 });
   if (url.pathname === "/api/inbox/files") {
-    receivedPdf = { id: url.searchParams.get("paper_id"), body: route.request().postDataBuffer() };
+    receivedPdf = { id: url.searchParams.get("paper_id"), doi: url.searchParams.get("browser_doi"), body: route.request().postDataBuffer() };
+    if (receivedPdf.doi && browserUploadHold) await browserUploadHold;
+    if (receivedPdf.doi) paper.has_pdf = true;
     return route.fulfill({ json: { paper_id: "p15" } });
   }
   if (url.pathname === "/api/library" && url.searchParams.get("limit") === "3") {
@@ -137,6 +164,25 @@ async function intercept(route) {
   }
   const file = url.pathname.startsWith("/assets/") ? path.join(root, url.pathname) : path.join(root, "index.html");
   return fs.existsSync(file) ? route.fulfill({ path: file }) : route.abort();
+}
+
+async function checkUnpairedOrigin(context) {
+  const other = await context.newPage();
+  try {
+    await other.goto(unpairedOrigin);
+    const result = await other.evaluate(() => new Promise((resolve) => {
+      const requestId = crypto.randomUUID();
+      window.addEventListener("message", (event) => {
+        if (event.data?.from === "litgleaner-extension" && event.data.requestId === requestId) resolve(event.data.type);
+      });
+      window.postMessage({ from: "litgleaner-app", type: "prepare", paperId: "p15", requestId }, location.origin);
+      setTimeout(() => resolve("no-response"), 3000);
+    }));
+    assert.equal(result, "prepare-failed", "未配对的本机端口不能创建出版社下载任务");
+    assert.equal(context.pages().length, 2, "未配对的本机端口不能打开出版社标签页");
+  } finally {
+    await other.close();
+  }
 }
 
 async function checkEntryPoints(page) {
@@ -187,7 +233,10 @@ async function checkRouteAndMapPdfStatus(page) {
   await page.getByRole("tab", { name: "阅读路线" }).click();
   const missing = page.locator(".route-item").filter({ hasText: rows[15].title });
   await missing.getByText("未找到 PDF 原文", { exact: true }).waitFor({ timeout: 2000 });
-  assert.equal(await page.locator(".route-item").filter({ hasText: rows[16].title }).getByText("未找到 PDF 原文").count(), 0);
+  assert.equal(await missing.getByRole("button", { name: "为这篇补 PDF" }).count(), 1);
+  const available = page.locator(".route-item").filter({ hasText: rows[16].title });
+  assert.equal(await available.getByText("未找到 PDF 原文").count(), 0);
+  assert.equal(await available.getByRole("button", { name: "为这篇补 PDF" }).count(), 0);
   const goal = missing.getByText("目标 2", { exact: true });
   assert.equal(await goal.getAttribute("title"), topic.goals[1].text);
   assert.equal(await missing.locator(".route-why .badge").count(), 0);
@@ -216,6 +265,89 @@ async function checkSurveyPdfStatus(page) {
   assert.equal(await paperRow.getAttribute("aria-expanded"), "false");
   const waiting = page.getByRole("button", { name: new RegExp(rows[16].title) });
   assert.equal(await waiting.getByText("未找到 PDF 原文").count(), 0);
+  await paperRow.click();
+  await page.context().addCookies([{ name: "campus_session", value: "authorized", url: publisher, httpOnly: true, secure: true, sameSite: "None" }]);
+  await page.getByRole("button", { name: "为这篇补 PDF" }).click();
+  const automatic = page.getByRole("dialog");
+  holdPublisherLoad = true;
+  let releaseBrowserUpload;
+  browserUploadHold = new Promise(resolve => { releaseBrowserUpload = resolve; });
+  try {
+    await Promise.all([
+      page.waitForRequest(request => request.method() === "POST" && request.url().includes("browser_doi="), { timeout: 8000 }),
+      automatic.getByRole("button", { name: "用当前浏览器下载" }).click(),
+    ]);
+    assert.equal(await automatic.getByRole("button", { name: "取消", exact: true }).count(), 0, "上传发出后不得再声称可取消");
+    assert.equal(await automatic.getByRole("button", { name: "关闭", exact: true }).count(), 0, "上传发出后不得通过关闭误以为撤销");
+    await page.keyboard.press("Escape");
+    assert.equal(await automatic.isVisible(), true);
+    releaseBrowserUpload();
+    await automatic.waitFor({ state: "hidden", timeout: 8000 }).catch(async error => {
+      throw new Error(`当前浏览器在出版社资源尚未加载完成时没有自动回传 PDF：${await automatic.getByRole("status").allTextContents()}`, { cause: error });
+    });
+    assert.equal(typeof stalledResource, "function", "测试必须实际拦住出版社资源加载");
+  } finally {
+    holdPublisherLoad = false;
+    releaseBrowserUpload();
+    browserUploadHold = undefined;
+    stalledResource?.();
+  }
+  assert.equal(receivedPdf.id, paper.paper_id);
+  assert.equal(receivedPdf.doi, articleDoi);
+  assert.deepEqual(receivedPdf.body, readerPdf());
+
+  paper.has_pdf = false;
+  receivedPdf = undefined;
+  await page.context().clearCookies({ name: "campus_session" });
+  await page.getByRole("button", { name: "为这篇补 PDF" }).click();
+  const [loginTab] = await Promise.all([
+    page.context().waitForEvent("page", { timeout: 5000 }),
+    automatic.getByRole("button", { name: "用当前浏览器下载" }).click(),
+  ]);
+  await loginTab.waitForURL(`${publisher}${articlePath}`);
+  await automatic.getByText(/完成登录后会自动继续/).waitFor();
+  assert.equal(receivedPdf, undefined);
+  await Promise.all([
+    loginTab.waitForEvent("close", { timeout: 3000 }),
+    automatic.getByRole("button", { name: "取消", exact: true }).click(),
+  ]);
+  assert.equal(receivedPdf, undefined, "取消后不得回传 PDF");
+
+  await page.getByRole("button", { name: "为这篇补 PDF" }).click();
+  const [retryTab] = await Promise.all([
+    page.context().waitForEvent("page", { timeout: 5000 }),
+    automatic.getByRole("button", { name: "用当前浏览器下载" }).click(),
+  ]);
+  await retryTab.waitForURL(`${publisher}${articlePath}`);
+  await automatic.getByText(/完成登录后会自动继续/).waitFor();
+  await page.context().addCookies([{ name: "campus_session", value: "authorized", url: publisher, httpOnly: true, secure: true, sameSite: "None" }]);
+  await retryTab.reload().catch(error => { if (!retryTab.isClosed()) throw error; });
+  await automatic.waitFor({ state: "hidden", timeout: 8000 });
+  assert.equal(receivedPdf.id, paper.paper_id);
+  assert.deepEqual(receivedPdf.body, readerPdf());
+
+  paper.has_pdf = false;
+  await page.getByRole("button", { name: "为这篇补 PDF" }).click();
+  const attach = page.getByRole("dialog");
+  const link = attach.getByRole("link", { name: "打开论文官网" });
+  assert.equal(await link.getAttribute("href"), resolver);
+  assert.equal(await link.getAttribute("target"), "_blank");
+  assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
+  const [article] = await Promise.all([page.context().waitForEvent("page", { timeout: 5000 }), link.click()]);
+  article.setDefaultTimeout(5000);
+  const downloadLink = article.getByRole("link", { name: "Download PDF" });
+  await downloadLink.waitFor();
+  const [download] = await Promise.all([article.waitForEvent("download"), downloadLink.click()]);
+  assert.equal(download.suggestedFilename(), "institutional.pdf");
+  await attach.locator("input[type=file]").setInputFiles({ name: download.suggestedFilename(), mimeType: "application/pdf", buffer: fs.readFileSync(await download.path()) });
+  await attach.getByRole("button", { name: "添加到这篇论文" }).click();
+  await attach.waitFor({ state: "hidden" });
+  assert.equal(receivedPdf.id, paper.paper_id);
+  assert.deepEqual(receivedPdf.body, readerPdf());
+  Object.assign(run.progress.papers[0], { pdf_missing: false, fulltext_source: "user", stage: "parse" });
+  await page.getByRole("link", { name: "打开阅读" }).waitFor({ timeout: 8000 });
+  assert.equal(await page.getByRole("button", { name: "为这篇补 PDF" }).count(), 0);
+  await article.close();
   await page.evaluate(() => localStorage.removeItem("survey-run:t"));
 }
 
@@ -301,13 +433,29 @@ async function checkPdfReader(page) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined });
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "litgleaner-browser-e2e-"));
+  let context;
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    context = await chromium.launchPersistentContext(profile, {
+      channel: process.env.LITGLEANER_BROWSER || "chrome",
+      executablePath: process.env.CHROME_BIN || undefined,
+      headless: false,
+      ignoreDefaultArgs: ["--disable-extensions"],
+      args: ["--enable-unsafe-extension-debugging"],
+      viewport: { width: 1440, height: 900 },
+      reducedMotion: "reduce",
+    });
+    const cdp = await context.browser().newBrowserCDPSession();
+    const { id: extensionId } = await cdp.send("Extensions.loadUnpacked", { path: path.resolve(__dirname, "../web/browser-extension") });
+    const extension = context.serviceWorkers().find(worker => worker.url().startsWith(`chrome-extension://${extensionId}/`))
+      || await context.waitForEvent("serviceworker", { predicate: worker => worker.url().startsWith(`chrome-extension://${extensionId}/`) });
+    const page = context.pages()[0];
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     page.setDefaultTimeout(5000);
-    await page.route("**/*", intercept);
+    await page.context().route("**/*", intercept);
+    await extension.evaluate(origin => chrome.storage.session.set({ "paired-app-origin": origin }), origin);
+    await checkUnpairedOrigin(context);
     await page.goto(origin + "/topics/t");
     await page.getByText("最近一轮去重候选").waitFor();
     await page.getByText("比较方法 · 尚无核验原文").waitFor();
@@ -349,9 +497,10 @@ async function checkPdfReader(page) {
     await checkPdfReader(page);
     console.log("PASS 待补标题时 PDF 并排等宽、同步滚动、补全标题、窄屏切回覆盖");
     await checkSurveyPdfStatus(page);
-    console.log("PASS 列表默认显示缺 PDF，调研等待状态不误报");
+    console.log("PASS 无需打开扩展，直接复用学校会话完成下载和回传；手动补入仍可用");
     assert.deepEqual(errors, []);
   } finally {
-    await browser.close();
+    await context?.close();
+    fs.rmSync(profile, { recursive: true, force: true });
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });

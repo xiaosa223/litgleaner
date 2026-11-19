@@ -8,7 +8,7 @@
     "build": "pnpm lint && tsc -b && vite build",
     "lint": "node --test \"src/**/*.lint.test.ts\"",
     "typecheck": "tsc -b",
-    "test": "node --test \"src/**/*.test.ts\""
+    "test": "node --test \"src/**/*.test.ts\" \"tests/**/*.test.mjs\""
   },
   "dependencies": {
     "@embedpdf/core": "2.14.4",

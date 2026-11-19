@@ -170,12 +170,19 @@ def _inbox_routes(app: FastAPI) -> None:
         ctx: Context,
         request: Request,
         paper_id: str | None = Query(default=None, min_length=1, max_length=200),
+        browser_doi: str | None = Query(default=None, min_length=1, max_length=300),
     ) -> InboxItem:
         if request.headers.get("content-type", "").split(";")[0].strip() != "application/pdf":
             raise InvalidRequest("请求体必须是 PDF 文件（Content-Type: application/pdf）")
         name = unquote(request.headers.get("x-file-name", ""))[:255] or "未命名论文.pdf"
         identifier = (request.headers.get("x-identifier") or "")[:300] or None
         content = await request.body()
+        if browser_doi is not None:
+            if paper_id is None:
+                raise InvalidRequest("请先在拾穗选择要补 PDF 的论文")
+            return await run_in_threadpool(
+                inbox.add_browser_pdf, ctx, paper_id, browser_doi, content
+            )
         return await run_in_threadpool(
             inbox.add_pdf, ctx, name, content, identifier, paper_id=paper_id
         )

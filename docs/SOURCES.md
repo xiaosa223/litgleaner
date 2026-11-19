@@ -75,23 +75,37 @@ ieee_alerts:
 | `semantic_scholar` | `openAccessPdf` | `open` | `SEMANTIC_SCHOLAR_API_KEY`（可选） |
 | `core` | CORE 收录的全文 | `open` | `CORE_API_KEY`（必需） |
 | `crossref_tdm` | 出版商在 Crossref 登记的文本挖掘链接 | 知识共享许可为 `open`，否则 `subscribed` | — |
-| `instsci` | InstSci 可见浏览器会话获取的论文 | `subscribed`（保守标记） | 本机安装 InstSci CLI |
+| `browser` | 用户逐篇选择，由当前 Chrome 或 Edge 下载 | `subscribed` | 本机拾穗扩展 |
+| `instsci` | 可选的独立浏览器适配器，不复用日常浏览器登录态 | `subscribed` | 本机从固定的上游提交安装 CLI |
 
 `subscribed` 和 `user_supplied` 的文件不会出现在公开渠道。
 
-**机构订阅**：`crossref_tdm` 不带任何出版商凭据。只有在校园网或学校 VPN 里运行时，出版商才会对订阅文章放行；被拒时返回“没有全文”，不会绕过访问控制。`instsci` 则委托给用户安装的 [InstSci](https://github.com/Rimagination/instsci)：用户在它打开的可见浏览器中按学校/出版商流程完成登录，工具再获取论文 PDF。InstSci 自己管理浏览器会话；论文工厂只传单篇 DOI、不读取或复制 Cookie/密码。它需要在有桌面会话的本机运行，不能指望无头服务器上的 `serve` 自动弹出可交互浏览器。
+**用当前 Chrome 或 Edge 下载**：不需要安装 InstSci、激活 CloakBrowser 或申请出版社 API。`crossref_tdm` 则是独立的后台来源，其授权取决于拾穗运行时的网络，不复用浏览器状态。
 
-使用步骤：
+1. 打开 `chrome://extensions` 或 `edge://extensions`，开启开发人员模式，在有学校登录态的浏览器里加载或重新加载 `web/browser-extension`（`0.3.0` 或更新），再刷新拾穗。在自己打开的拾穗页面中点击浏览器扩展，确认「绑定当前拾穗地址」。每个浏览器独立绑定；浏览器重启或拾穗端口变化后需重新绑定，不用逐篇确认。
+2. 在拾穗点「为这篇补 PDF」→「用当前浏览器下载」。扩展在该浏览器后台打开论文、下载并核对 PDF，再补回原论文。下载阶段可取消；显示「正在入库」后，请等待保存结果。IEEE Xplore 在安装时声明授权；如需其他出版社或学校 WebVPN，可在对应论文页打开扩展，对该站点授权一次，之后不用再逐篇点扩展。
+3. 如果需要学校登录或验证，点「打开原文标签页」并在该标签页完成。WebVPN 需在同一标签页走学校图书馆再到目标论文本页；保留原拾穗页面，回到论文页后自动继续。仅下载同站、可识别的原文 PDF（最多 20 MB），正文页与文件都须匹配 DOI。不导出 Cookie，不绕过验证，不自动购买。站点不支持时仍可手动补入。
 
-1. 按 [InstSci 官方安装说明](https://github.com/Rimagination/instsci)在运行论文工厂的 Mac 上安装并完成它要求的浏览器初始化；运行 `instsci --help` 确认 CLI 可用。
-2. 在 `config/app.yaml` 的 `fulltext` 中将 `adapter: instsci` 设为 `enabled: true`，填写 `options.institution` 为本人所属订阅机构。机构为空时任务等待配置，不会猜测学校或在后台等待终端输入。
-3. 启动本机论文工厂服务并调研一篇有订阅权限的论文；在 InstSci 可见浏览器中完成学校认证。下载成功后，PDF 进入现有解析、提取和评估流程。
+解析沿用当前配置。订阅条款不允许向第三方传输论文时，用本地 `pdf_text` 和本地模型。
 
-InstSci CLI 返回的 PDF 暂按 `subscribed` 保存，因为 CLI 的批处理产物不提供可核验的许可证分类；这会避免任何来源不明的文件进入公开渠道。将该来源放在 OA 提供器和 Crossref TDM 之后，减少不必要的浏览器打开。超时会交由任务调度重试；没有 DOI 的论文跳过此来源。
+**可选：安装独立 InstSci CLI**（macOS / Linux，从拾穗仓库根目录运行）：
 
-CLI 契约核对版本：上游 `7a233a4df767c7fe64f03491ef1b6abe84d08c34`（MIT），源码仅供核对，未复制进本项目。安装时可固定该版本：`uv tool install git+https://github.com/Rimagination/instsci.git@7a233a4df767c7fe64f03491ef1b6abe84d08c34`。当前提供器是对上游 CLI 的集成，未内置其浏览器依赖；`command` 可配置为独立环境中可执行文件的绝对路径。
+```bash
+uv venv --python 3.12 data/instsci/venv
+uv pip install --python data/instsci/venv/bin/python 'git+https://github.com/Rimagination/instsci.git@7a233a4df767c7fe64f03491ef1b6abe84d08c34'
+data/instsci/venv/bin/instsci papers --help
+```
 
-采纳合同：仅接收 `complete/manifest.json` 中 DOI 精确匹配、`status=success`、`verified_match=true` 且位于本次 `complete/pdfs/` 下的文件，再检查 PDF 文件头和字节上限。错误 DOI、未核验文件和附件不进入解析。登录未完成的退出码 2 进入等待；其他异常退出和超时可重试。回执留在 `runs_dir`（默认 `data/instsci/runs`，不入 Git），超时不删除仍被长驻 broker 使用的目录。该目录可能含私有论文和诊断，保留在本机。
+若当前 CloakBrowser 要求激活，用运行拾穗的系统账户完成上游要求的初始化：
+
+```bash
+data/instsci/venv/bin/cloakbrowser login
+data/instsci/venv/bin/cloakbrowser install
+```
+
+在 `config/app.yaml` 的 `fulltext` 中启用 `adapter: instsci`，填 `options.institution` 为本人所属订阅机构。`command` 可填 PATH 中的命令，或独立环境中可执行文件的绝对路径（Windows 使用 `Scripts/instsci.exe`）。启用后，此项按配置顺序参加全文回退；放在开放获取来源后，以免不必要地打开独立浏览器。按需在 InstSci 弹出的浏览器中登录，成功后 PDF 进入现有解析流程。只想使用日常浏览器扩展时无需启用。
+
+采纳合同：仅接收 `complete/manifest.json` 中 DOI 精确匹配、`status=success`、`verified_match=true` 且位于本次 `complete/pdfs/` 下的文件，再检查 PDF 文件头和字节上限。错误 DOI、未核验文件和附件不入库。回执留在 `runs_dir`（默认 `data/instsci/runs`，不入 Git）；浏览器会话由上游独立管理。超时不删除 broker 仍可能使用的目录。
 
 **HTTP 下载安全**：下列规则适用于内置 HTTP PDF 和结构化全文下载器；InstSci 浏览器网络由上游管理，采用上述清单与文件验收规则。
 - 只访问 http(s)，每一跳重定向都检查目标不是内网或本机。

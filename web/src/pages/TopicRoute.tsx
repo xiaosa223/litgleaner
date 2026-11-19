@@ -1,5 +1,6 @@
 // 阅读路线（零模型费用，docs/READING-ROUTE.md）和课题地图（先预览费用再生成，docs/TOPIC-MAP.md）。
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AttachPdf } from "../AddPaper";
 import { GoalLabel, GoalReuse } from "../GoalLabel";
 import { ApiError, api, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
@@ -57,6 +58,7 @@ function RouteItem({ paper, no, onReload, topicId }: { topicId: string; paper: R
       </div>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
         {paper.topic_citations > 0 && <span className="cited">课题内被引 {paper.topic_citations} 次</span>}
+        {!paper.has_pdf && <AttachPdf paper={{ id: paper.paper_id, title: paper.title }} onAdded={onReload} />}
         {!paper.reading_status && <button className="ghost sm" onClick={() => void queueLater()}>稍后读</button>}
       </div>
     </div>

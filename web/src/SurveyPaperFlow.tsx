@@ -1,5 +1,6 @@
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, Hourglass, LogIn, Minus } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { AttachPdf } from "./AddPaper";
 import { topicApi } from "./api";
 import { paperPageLink } from "./pageLink";
 import {
@@ -86,6 +87,7 @@ function PaperRow({ paper, open, onToggle }: { paper: PaperProgress; open: boole
             {paper.fulltext_source && <span className="tag">全文来自 {providerLabel(paper.fulltext_source)}</span>}
             {paper.score !== null && <span className="tag">阅读价值 {Math.round(paper.score)} / 100</span>}
             {paper.fulltext_source && <SpaLink href={paperPageLink(paper.paper_id, null)}>打开阅读<ArrowUpRight size={12} aria-hidden /></SpaLink>}
+            {paper.pdf_missing && paper.state !== "dropped" && <AttachPdf paper={{ id: paper.paper_id, title: paper.title }} />}
           </div>
         </div>
       )}

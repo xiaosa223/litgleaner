@@ -13,7 +13,7 @@ from litgleaner.application.memory_admission import register
 from litgleaner.application.source_fetch import fetch, scopes
 from litgleaner.application.stages.discover import resolve_record
 from litgleaner.domain.errors import InvalidRequest, LitGleanerError, NotFound
-from litgleaner.domain.identity import Alias, record_aliases
+from litgleaner.domain.identity import Alias, normalize_doi, record_aliases
 from litgleaner.domain.inbox import (
     ACCEPTED,
     Identified,
@@ -25,12 +25,13 @@ from litgleaner.domain.inbox import (
     lookup_query,
 )
 from litgleaner.domain.paper import SourceRecord
+from litgleaner.ports.fulltext import LicenseBasis
 from litgleaner.ports.store import Artifact, FullTextState
 
 logger = logging.getLogger(__name__)
 MAX_PDF_BYTES = 100 * 1024 * 1024
 USER_PROVIDER = "user"
-USER_LICENSE = "user_supplied"
+USER_LICENSE: LicenseBasis = "user_supplied"
 _PDF_MAGIC = b"%PDF-"
 
 
@@ -159,7 +160,15 @@ def _paper_for_pdf(
     return None, f"元数据待补：{reason}；{fallback}"
 
 
-def _store_pdf(ctx: AppContext, paper_id: str, content: bytes, sha256: str) -> None:
+def _store_pdf(
+    ctx: AppContext,
+    paper_id: str,
+    content: bytes,
+    sha256: str,
+    *,
+    provider: str = USER_PROVIDER,
+    license_basis: LicenseBasis = USER_LICENSE,
+) -> None:
     current = ctx.store.papers.get_fulltext(paper_id)
     if current and current.pdf_sha256:
         return
@@ -167,15 +176,15 @@ def _store_pdf(ctx: AppContext, paper_id: str, content: bytes, sha256: str) -> N
     key = pdf_key(sha256)
     ctx.blobs.put(key, content)
     ctx.store.papers.add_artifact(
-        Artifact(sha256, "pdf", key, len(content), USER_PROVIDER, USER_LICENSE), now
+        Artifact(sha256, "pdf", key, len(content), provider, license_basis), now
     )
     ctx.store.papers.save_fulltext(
         replace(
             current or FullTextState(paper_id, "available"),
             status="available",
             pdf_sha256=sha256,
-            provider=USER_PROVIDER,
-            license_basis=USER_LICENSE,
+            provider=provider,
+            license_basis=license_basis,
         ),
         now,
     )
@@ -209,6 +218,7 @@ def _attach_pdf(
     sha256: str,
     *,
     metadata: PdfMetadata,
+    from_browser: bool = False,
 ) -> InboxItem:
     with ctx.store.atomic():
         _check_target(ctx, paper_id, sha256, metadata)
@@ -216,7 +226,12 @@ def _attach_pdf(
             current = ctx.store.papers.get_fulltext(paper_id)
             if current and current.pdf_sha256 == sha256:
                 return existing
-        _store_pdf(ctx, paper_id, content, sha256)
+        if from_browser:
+            _store_pdf(
+                ctx, paper_id, content, sha256, provider="browser", license_basis="subscribed"
+            )
+        else:
+            _store_pdf(ctx, paper_id, content, sha256)
         item = InboxItem(
             str(ULID()),
             "pdf",
@@ -228,6 +243,30 @@ def _attach_pdf(
         )
         ctx.store.inbox.add(item)
         return item
+
+
+def add_browser_pdf(ctx: AppContext, paper_id: str, doi: str, content: bytes) -> InboxItem:
+    _check_pdf(content)
+    normalized = normalize_doi(doi)
+    if normalized is None:
+        raise InvalidRequest("浏览器没有识别到论文 DOI")
+    claimed = Identified("doi", normalized)
+    if ctx.store.papers.get(paper_id) is None:
+        raise NotFound("没有找到要补 PDF 的论文")
+    if Alias("doi", claimed.value) not in ctx.store.papers.aliases_of(paper_id):
+        raise InvalidRequest("浏览器页面的 DOI 与选中的论文不符")
+    metadata = ctx.documents.paper_metadata(content) if ctx.documents else PdfMetadata()
+    if metadata.identifier != claimed or metadata.conflicting_identifiers:
+        raise InvalidRequest("PDF 中没有可核对的相同 DOI，请确认后手动添加")
+    return _attach_pdf(
+        ctx,
+        paper_id,
+        f"{claimed.value.replace('/', '_')}.pdf",
+        content,
+        hashlib.sha256(content).hexdigest(),
+        metadata=metadata,
+        from_browser=True,
+    )
 
 
 def add_pdf(

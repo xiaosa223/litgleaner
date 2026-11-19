@@ -2,6 +2,13 @@
 
 从其他项目拷贝或移植的代码，逐项登记来源和许可（[ADR 0006](docs/adr/0006-platform-and-reader-reuse.md) 第 5 条）。
 
+## InstSci
+
+- 上游：[Rimagination/instsci](https://github.com/Rimagination/instsci)，提交 `7a233a4df767c7fe64f03491ef1b6abe84d08c34`。
+- MIT License，Copyright (c) 2025 InstSci contributors；见固定提交的 [LICENSE](https://github.com/Rimagination/instsci/blob/7a233a4df767c7fe64f03491ef1b6abe84d08c34/LICENSE)。
+- 拾穗不内置上游源码。可选的独立浏览器适配器调用外部安装的 `papers` CLI；Chrome/Edge 扩展不依赖该 CLI 或上游浏览器。
+- `web/browser-extension/capture.mjs` 参照上游 [`instsci/publisher_pdf_router.py`](https://github.com/Rimagination/instsci/blob/7a233a4df767c7fe64f03491ef1b6abe84d08c34/instsci/publisher_pdf_router.py) 的 IEEE Xplore PDF 路由，只在当前 DOI 匹配且页面提供对应的 PDF 入口时使用。
+
 ## Agentero
 
 - 上游：Agentero，MIT License，Copyright (c) 2026 poco-ai
