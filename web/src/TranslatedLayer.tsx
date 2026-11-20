@@ -1,9 +1,9 @@
 import { Copy, MessageSquare, NotebookPen, RotateCw } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { fitFontSize, overlayBaseSize } from "./fit";
+import { fitFontSize, overlayBaseSize, pageFontSize } from "./fit";
 import type { FlowTranslation } from "./FlowView";
 import { rich } from "./text";
-import { layoutTranslated, type LayoutItem } from "./transLayout";
+import { columnRights, layoutTranslated, type LayoutItem } from "./transLayout";
 import type { BBox, Block } from "./types";
 import { Wait } from "./Wait";
 
@@ -28,8 +28,8 @@ function shownBlocks(blocks: Block[], tr: FlowTranslation): Shown[] {
 
 const bboxOf = (element: HTMLElement) => JSON.parse(element.dataset.bbox ?? "[0,0,0,0]") as BBox;
 
-function pageFontSize(elements: HTMLElement[], base: number): number {
-  const sizes = elements.map((element) => {
+function fittedSizes(elements: HTMLElement[], base: number): number[] {
+  return elements.map((element) => {
     const [, y0, , y1] = bboxOf(element);
     element.style.height = pct(y1 - y0);
     const fits = (size: number) => {
@@ -38,12 +38,12 @@ function pageFontSize(elements: HTMLElement[], base: number): number {
     };
     return fitFontSize(fits, base, base * MIN_RATIO);
   });
-  return Math.min(base, ...sizes);
 }
 
 function arrange(root: HTMLElement, pageWidth: number, pageHeight: number, obstacles: BBox[]): void {
   const elements = [...root.querySelectorAll<HTMLElement>(".tl")];
-  const size = pageFontSize(elements, overlayBaseSize(pageWidth));
+  const base = overlayBaseSize(pageWidth);
+  const size = pageFontSize(fittedSizes(elements, base), base);
   const items: LayoutItem[] = elements.map((element) => {
     element.style.fontSize = `${size}px`;
     element.style.height = "auto";
@@ -88,6 +88,15 @@ export function TranslatedLayer({ blocks, obstacles, pageWidth, pageHeight, tr, 
   const root = useRef<HTMLDivElement>(null);
   const t = tr.translations;
   const shown = shownBlocks(blocks, tr);
+  const rights = columnRights(blocks.map((b) => ({ index: b.index, bbox: b.bbox!, need: 0 })));
+  const placedBox = (block: Block): BBox => {
+    const [x0, y0, x1, y1] = block.bbox!;
+    return [x0, y0, rights.get(block.index) ?? x1, y1];
+  };
+  const span = (block: Block) => {
+    const [x0, , x1] = placedBox(block);
+    return { left: pct(x0), width: pct(x1 - x0) };
+  };
   const signature = shown.map((s) => `${s.block.index}:${s.sentences.join("")}`).join("|");
   const obstacleKey = JSON.stringify(obstacles);
   useLayoutEffect(() => {
@@ -114,17 +123,17 @@ export function TranslatedLayer({ blocks, obstacles, pageWidth, pageHeight, tr, 
         </button>
       )}
       {shown.map(({ block }) => {
-        const [x0, y0, x1, y1] = block.bbox!;
+        const [, y0, , y1] = block.bbox!;
         return <div key={`m${block.index}`} className={`tl-mask${hovered === block.index ? " hov" : ""}`}
-          style={{ left: pct(x0), top: pct(y0), width: pct(x1 - x0), height: pct(y1 - y0) }} />;
+          style={{ ...span(block), top: pct(y0), height: pct(y1 - y0) }} />;
       })}
       {shown.map(({ block, sentences, warn }) => {
-        const [x0, y0, x1] = block.bbox!;
+        const [, y0] = block.bbox!;
         const cls = ["tl", warn ? "warn" : "", hovered === block.index ? "hov" : "", selected === block.index ? "sel" : "",
           t.live.has(block.index) ? "running" : ""].filter(Boolean).join(" ");
         return (
-          <div key={block.index} className={cls} data-i={block.index} data-bbox={JSON.stringify(block.bbox)}
-            style={{ left: pct(x0), top: pct(y0), width: pct(x1 - x0) }}
+          <div key={block.index} className={cls} data-i={block.index} data-bbox={JSON.stringify(placedBox(block))}
+            style={{ ...span(block), top: pct(y0) }}
             onMouseEnter={() => onHover(block.index)} onMouseLeave={() => onHover(null)}
             {...(variant === "parallel" ? {
               role: "button", tabIndex: 0, "aria-pressed": selected === block.index,

@@ -10,6 +10,7 @@ from litgleaner.domain.chunker import ChunkerConfig, chunk_document
 from litgleaner.domain.errors import PermanentError
 
 LONG = "This sentence is long enough to look like a normal line of body text in a paper."
+INDENTED = "Next paragraph starts here with an indent and keeps going on to"
 
 
 def parse(pages):
@@ -38,7 +39,7 @@ def test_extracts_headings_paragraphs_and_pages():
     headings = [b.text for b in document.blocks if b.kind == "heading"]
     assert headings == ["I. INTRODUCTION", "II. CONCLUSION", "REFERENCES"]
     assert {b.page for b in document.blocks} == {0, 1}
-    assert document.parser_id == "pdf_text@pypdf"
+    assert document.parser_id == "pdf_text@pypdf-layout"
     result = chunk_document(document, ChunkerConfig())
     types = {c.section_type for c in result.chunks}
     assert {"abstract", "introduction", "conclusion"} <= types
@@ -119,7 +120,7 @@ def test_blocks_carry_page_coordinates_for_the_original_view():
     assert 650 < px1 <= 1000
 
 
-def test_coordinates_do_not_change_block_text_or_segmentation():
+def test_lines_in_one_column_join_until_a_short_sentence_end():
     pages = [["1. Introduction", LONG, LONG, "End.", "2. Method", LONG]]
     document = parse(pages)
     assert [(b.kind, b.text) for b in document.blocks] == [
@@ -135,17 +136,6 @@ def test_right_column_paragraph_is_placed_in_the_right_column():
     heading, paragraph = document.blocks
     assert heading.bbox is not None and paragraph.bbox is not None
     assert _close(paragraph.bbox[0], 320 / 612 * 1000)
-
-
-def test_paragraph_continuing_into_next_column_keeps_the_longer_part():
-    """跨栏续写的段落只框住行数多的那一栏，不能框成横跨两栏的大方块。"""
-    left = [(LONG, 72, 110), LONG, LONG]
-    document = parse([[*left, (LONG, 320, 760), "Done."]])
-    (paragraph,) = document.blocks
-    assert paragraph.bbox is not None
-    x0, y0, _, y1 = paragraph.bbox
-    assert _close(x0, 72 / 612 * 1000)
-    assert y0 > 800 and y1 <= 1000
 
 
 def test_rotated_pages_have_no_coordinates():
@@ -171,3 +161,132 @@ def test_text_drawn_far_off_the_page_gets_no_coordinates():
     document = parse([[("1. Results", 5000, 700), ("2. Method", 0, 0, 1e6)]])
     assert [b.text for b in document.blocks] == ["1. Results", "2. Method"]
     assert all(block.bbox is None for block in document.blocks)
+
+
+def test_running_header_and_footer_are_dropped_like_mineru_page_furniture():
+    header = ("IEEE TRANSACTIONS ON THINGS, VOL. 1 12", 72, 760)
+    footer = ("Authorized licensed use limited to: Some Library.", 72, 16)
+    document = parse([[header, ("1. Results", 72, 690), LONG, "End.", footer]])
+    texts = [b.text for b in document.blocks]
+    assert texts == ["1. Results", f"{LONG} End."]
+
+
+def test_line_jumping_to_the_next_column_starts_a_new_block():
+    left = [(LONG, 72, 110), LONG, LONG]
+    document = parse([[*left, (LONG, 320, 760), "Done."]])
+    first, second = document.blocks
+    assert first.bbox is not None and second.bbox is not None
+    assert _close(first.bbox[0], 72 / 612 * 1000) and first.bbox[1] > 800
+    assert _close(second.bbox[0], 320 / 612 * 1000) and second.bbox[1] < 60
+
+
+def test_indented_line_after_a_sentence_end_starts_a_new_paragraph():
+    document = parse([[("1. Method", 72, 700), LONG, LONG, (INDENTED, 84, 664), LONG]])
+    texts = [b.text for b in document.blocks if b.kind == "text"]
+    assert texts == [f"{LONG} {LONG}", f"{INDENTED} {LONG}"]
+
+
+def test_vertical_gap_starts_a_new_block():
+    document = parse(
+        [
+            [
+                ("1. Method", 72, 700),
+                LONG,
+                ("Received 30 March 2025 and accepted later on", 72, 640),
+                LONG,
+            ]
+        ]
+    )
+    texts = [b.text for b in document.blocks if b.kind == "text"]
+    assert texts == [LONG, f"Received 30 March 2025 and accepted later on {LONG}"]
+
+
+def test_display_equation_lines_become_one_equation_block():
+    document = parse(
+        [
+            [
+                ("1. Method", 72, 700),
+                LONG,
+                ("T =", 200, 660),
+                ("1-e, if i = j (2)", 240, 668),
+                (LONG, 72, 640),
+            ]
+        ]
+    )
+    kinds = [(b.kind, b.text) for b in document.blocks]
+    assert kinds == [
+        ("heading", "1. Method"),
+        ("text", LONG),
+        ("equation", "T = 1-e, if i = j (2)"),
+        ("text", LONG),
+    ]
+    equation = document.blocks[2]
+    assert equation.bbox is not None and _close(equation.bbox[0], 200 / 612 * 1000)
+
+
+def test_drop_cap_letter_stays_in_the_paragraph():
+    document = parse(
+        [
+            [
+                ("1. Introduction", 72, 700),
+                ("A", 72, 680, 3),
+                ("S A vital tool of the things we study here", 100, 688),
+                LONG,
+            ]
+        ]
+    )
+    texts = [b.text for b in document.blocks if b.kind == "text"]
+    assert texts == [f"A S A vital tool of the things we study here {LONG}"]
+
+
+def test_small_print_at_the_bottom_moves_after_the_page_body():
+    """首页脚注夹在左栏和右栏之间会打断跨栏续写的段落，放到本页正文之后。"""
+    note = ("Received 30 March 2025; revised 26 May 2025 and accepted.", 72, 200, 0.8)
+    document = parse(
+        [
+            [
+                ("1. Introduction", 72, 700),
+                "Vital tools of the things are driving",
+                note,
+                ("the development of the economy.", 320, 700),
+            ]
+        ]
+    )
+    texts = [b.text for b in document.blocks if b.kind == "text"]
+    assert texts == [
+        "Vital tools of the things are driving",
+        "the development of the economy.",
+        note[0],
+    ]
+
+
+def test_short_last_word_of_a_paragraph_is_not_an_equation():
+    lines = [
+        ("1. Method", 72, 700),
+        "This sentence wraps so that its very last word is",
+        "the",
+        "End.",
+    ]
+    document = parse([lines])
+    assert [b.kind for b in document.blocks] == ["heading", "text"]
+
+
+def test_page_number_near_the_page_edge_is_dropped():
+    document = parse([[("1. Results", 72, 690), LONG, "End.", ("24", 300, 60)]])
+    assert [b.text for b in document.blocks] == ["1. Results", f"{LONG} End."]
+
+
+def test_short_condition_inside_an_equation_stays_in_the_equation():
+    lines = [
+        ("1. Method", 72, 700),
+        LONG,
+        ("T = 1-e, if i = j", 200, 660),
+        ("0, otherwise.", 200, 648),
+        ("(3)", 500, 654),
+        (LONG, 72, 620),
+    ]
+    document = parse([lines])
+    assert [(b.kind, b.text) for b in document.blocks][2] == (
+        "equation",
+        "T = 1-e, if i = j 0, otherwise. (3)",
+    )

@@ -11,8 +11,18 @@ import unicodedata
 
 from pypdf import PdfReader
 
-from litgleaner.adapters.parsers.pdf_layout import Box, block_bbox, page_lines
-from litgleaner.domain.document import DOCUMENT_SCHEMA_VERSION, Block, NormalizedDocument
+from litgleaner.adapters.parsers.pdf_layout import Box, block_bbox, page_lines, region_bbox
+from litgleaner.adapters.parsers.pdf_segment import (
+    Line,
+    Segment,
+    body_first,
+    drop_furniture,
+    is_fragment,
+    is_math,
+    math_continues,
+    starts_new_block,
+)
+from litgleaner.domain.document import DOCUMENT_SCHEMA_VERSION, Block, BlockKind, NormalizedDocument
 from litgleaner.domain.errors import PermanentError
 from litgleaner.ports.parser import ParseResult
 
@@ -94,32 +104,62 @@ def _join(lines: list[str]) -> str:
     return text
 
 
-def _page_blocks(lines: list[tuple[str, Box | None]], page: int) -> list[Block]:
-    typical = statistics.median(len(line) for line, _ in lines) if lines else 0
-    blocks: list[Block] = []
-    paragraph: list[str] = []
-    boxes: list[Box | None] = []
+def _line_kind(current: list[Line], kind: str, line: Line) -> str:
+    text = line[0]
+    if is_math(text):
+        return "equation"
+    inside = current and kind == "equation" and math_continues(current[-1][1], line)
+    return "equation" if inside and is_fragment(text) else "text"
+
+
+def _breaks(current: list[Line], kind: str, line: Line, line_kind: str) -> bool:
+    if kind != line_kind:
+        return True
+    if line_kind == "equation":
+        return not math_continues(current[-1][1], line)
+    return starts_new_block(current[-1], line) or bool(_RUN_IN_START.match(line[0]))
+
+
+def _segments(lines: list[Line]) -> list[Segment]:
+    typical = statistics.median(len(text) for text, _ in lines) if lines else 0
+    segments: list[Segment] = []
+    current: list[Line] = []
+    kind = "text"
 
     def flush() -> None:
-        if paragraph:
-            blocks.append(Block("text", _join(paragraph), page, block_bbox(boxes)))
-            paragraph.clear()
-            boxes.clear()
+        if current:
+            segments.append(Segment(kind, tuple(current)))
+            current.clear()
 
-    for line, box in lines:
-        if _is_heading(line):
+    for line in lines:
+        text = line[0]
+        if _is_heading(text):
             flush()
-            blocks.append(Block("heading", line, page, block_bbox([box])))
+            segments.append(Segment("heading", (line,)))
             continue
-        if _RUN_IN_START.match(line):
+        line_kind = _line_kind(current, kind, line)
+        if current and _breaks(current, kind, line, line_kind):
             flush()  # 摘要常和标题、作者挤在同一段，要单独成段才能被识别
-        paragraph.append(line)
-        boxes.append(box)
-        ends_sentence = line.endswith((".", "。", "?", "!", ":"))
-        if ends_sentence and len(line) < typical * _SHORT_LINE_RATIO:
+        kind = line_kind
+        current.append(line)
+        ends_sentence = text.endswith((".", "。", "?", "!", ":"))
+        if kind == "text" and ends_sentence and len(text) < typical * _SHORT_LINE_RATIO:
             flush()
     flush()
-    return blocks
+    return segments
+
+
+def _block(segment: Segment, page: int) -> Block:
+    texts = [text for text, _ in segment.lines]
+    boxes = [box for _, box in segment.lines]
+    if segment.kind == "equation":
+        return Block("equation", " ".join(texts), page, region_bbox(boxes))
+    kind: BlockKind = "heading" if segment.kind == "heading" else "text"
+    return Block(kind, _join(texts), page, block_bbox(boxes))
+
+
+def _page_blocks(lines: list[Line], page: int) -> list[Block]:
+    return [_block(segment, page) for segment in body_first(_segments(drop_furniture(lines)))]
 
 
 def _title(lines: list[tuple[str, Box | None]]) -> str | None:
@@ -144,7 +184,7 @@ def _title(lines: list[tuple[str, Box | None]]) -> str | None:
 
 
 class PdfTextParser:
-    parser_id = "pdf_text@pypdf"
+    parser_id = "pdf_text@pypdf-layout"
 
     def __init__(self, max_pages: int = DEFAULT_MAX_PAGES) -> None:
         self._max_pages = max_pages

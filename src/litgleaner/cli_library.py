@@ -13,7 +13,7 @@ from typing import Annotated, cast, get_args
 import typer
 
 from litgleaner.adapters.feishu.listener import answerers_from
-from litgleaner.application import embeddings, outline, reextract, relate_backfill
+from litgleaner.application import embeddings, outline, reextract, relate_backfill, reparse
 from litgleaner.application.context import AppContext
 from litgleaner.application.export import mine
 from litgleaner.application.inbound import apply_click
@@ -87,6 +87,21 @@ def reextract_command(
         typer.secho(str(error), fg="red", err=True)
         raise typer.Exit(2) from error
     echo(json.dumps(result, ensure_ascii=False))
+
+
+@friendly
+def reparse_command(
+    paper: Annotated[list[str] | None, typer.Option("--paper", help="限定论文 ID；可重复")] = None,
+    execute: Annotated[bool, typer.Option(help="确认预览，退回待解析")] = False,
+    config: ConfigOption = DEFAULT_CONFIG,
+) -> None:
+    """列出用旧版本解析器识别段落的论文；--execute 后由 serve 或 run --stage parse 重新解析。"""
+    ctx = context_or_exit(config)
+    items = reparse.outdated(ctx, tuple(paper or ()))
+    if execute:
+        with run_lock(load_or_exit(config)):
+            items = reparse.queue(ctx, items)
+    echo(json.dumps([asdict(item) for item in items], ensure_ascii=False))
 
 
 @memory_app.command("backfill")

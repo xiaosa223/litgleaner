@@ -159,10 +159,18 @@ def _main_column(boxes: Sequence[Box]) -> list[Box]:
     return max(runs, key=len)
 
 
+def _rounded(box: Box) -> tuple[int, int, int, int] | None:
+    x0, y0, x1, y1 = (min(_SCALE, max(0, round(v))) for v in box)
+    return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
+
+
 def block_bbox(boxes: Sequence[Box | None]) -> tuple[int, int, int, int] | None:
     """若干行的千分比位置合成块坐标，取整并限制在页面内。"""
     known = [b for b in boxes if b is not None]
-    if not known:
-        return None
-    x0, y0, x1, y1 = (min(_SCALE, max(0, round(v))) for v in _union(_main_column(known)))
-    return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
+    return _rounded(_union(_main_column(known))) if known else None
+
+
+def region_bbox(boxes: Sequence[Box | None]) -> tuple[int, int, int, int] | None:
+    """上下错落的几部分（如公式）合成一个区域，不按栏切开。"""
+    known = [b for b in boxes if b is not None]
+    return _rounded(_union(known)) if known else None

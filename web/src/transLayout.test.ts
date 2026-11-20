@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { columnsOf, layoutTranslated, type LayoutItem } from "./transLayout.ts";
+import { columnRights, columnsOf, layoutTranslated, type LayoutItem } from "./transLayout.ts";
 
 const item = (index: number, bbox: [number, number, number, number], need?: number): LayoutItem =>
   ({ index, bbox, need: need ?? bbox[3] - bbox[1] });
@@ -74,4 +74,22 @@ test("通栏的作者行不会把左侧栏和摘要并成一栏（真实论文�
   const columns = columnsOf(items).map((column) => column.map((x) => x.index));
   assert.deepEqual(columns, [[1, 2, 7, 8, 12], [10, 15]]);
   assert.equal(layoutTranslated(items, []).get(7)?.top, 365);
+});
+
+test("右边接近栏右缘的块对齐到栏右缘，盖住两端对齐时估算偏窄的原文", () => {
+  const items = [item(0, [80, 100, 491, 200]), item(1, [80, 220, 467, 260]), item(2, [526, 100, 910, 200]), item(3, [510, 220, 924, 300])];
+  const rights = columnRights(items);
+  assert.equal(rights.get(1), 491);
+  assert.equal(rights.get(2), 924);
+});
+
+test("明显比栏窄的块（居中的公式、短标题）保持原宽", () => {
+  const items = [item(0, [80, 100, 491, 200]), item(1, [256, 220, 379, 260])];
+  assert.equal(columnRights(items).get(1), 379);
+});
+
+test("同栏里横跨两栏的宽块（版权说明）不把栏右缘撑宽", () => {
+  const items = [item(0, [80, 240, 498, 541]), item(1, [80, 549, 467, 586]), item(2, [154, 928, 827, 949]),
+    item(3, [294, 950, 702, 960])];
+  assert.equal(columnRights(items).get(1), 498);
 });

@@ -27,6 +27,19 @@ export function columnsOf(items: LayoutItem[]): LayoutItem[][] {
   return columns.map((column) => [...column].sort((a, b) => a.bbox[1] - b.bbox[1]));
 }
 
+const SNAP = 40;
+
+const width = (it: LayoutItem) => it.bbox[2] - it.bbox[0];
+
+/** 每块的右边：接近所在栏右缘的对齐到栏右缘（文字层估算的右边在两端对齐时偏窄），明显更窄的保持原宽。只和左边对齐、宽度相近的块比，跨栏或居中的块（版权说明）不算栏。 */
+export function columnRights(items: LayoutItem[]): Map<number, number> {
+  return new Map(columnsOf(items).flatMap((column) => column.map((it): [number, number] => {
+    const peers = column.filter((m) => Math.abs(m.bbox[0] - it.bbox[0]) <= SNAP && width(m) <= width(it) + 2 * SNAP);
+    const edge = Math.max(...peers.map((m) => m.bbox[2]));
+    return [it.index, edge - it.bbox[2] <= SNAP ? edge : it.bbox[2]];
+  })));
+}
+
 function placeColumn(column: LayoutItem[], obstacles: BBox[], limit: number, gap: number): [number, Placed][] {
   const x0 = Math.min(...column.map((it) => it.bbox[0]));
   const x1 = Math.max(...column.map((it) => it.bbox[2]));

@@ -21,9 +21,17 @@ def _document_prefix(sha256: str) -> str:
     return f"doc/{sha256[:2]}/{sha256[2:4]}/{sha256}."
 
 
+def parser_slug(parser_id: str) -> str:
+    return _UNSAFE.sub("_", parser_id)
+
+
 def document_key(sha256: str, parser_id: str) -> str:
-    safe = _UNSAFE.sub("_", parser_id)
-    return f"{_document_prefix(sha256)}{safe}.json.zst"
+    return f"{_document_prefix(sha256)}{parser_slug(parser_id)}.json.zst"
+
+
+def document_parser_slug(doc_key: str) -> str:
+    """文档地址里的解析器标识（已转成文件名安全的写法）。"""
+    return doc_key.removesuffix(".json.zst").rsplit("/", 1)[-1].split(".", 1)[-1]
 
 
 def pdf_key(sha256: str) -> str:
@@ -100,7 +108,7 @@ def save_parser_raw(
     if raw is None:
         return None
     sha256 = document_digest(document, alignment_sha256)
-    safe = _UNSAFE.sub("_", document.parser_id)
+    safe = parser_slug(document.parser_id)
     key = f"parser_raw/{sha256[:2]}/{sha256[2:4]}/{sha256}.{safe}.zst"
     payload = compress(raw)
     ctx.blobs.put(key, payload)

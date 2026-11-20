@@ -61,6 +61,7 @@ for name, group in (
     app.add_typer(group, name=name)
 app.command("stale")(stale_command)
 app.command("reextract")(cli_library.reextract_command)
+app.command("reparse")(cli_library.reparse_command)
 topic_app.command("draft")(cli_shared.topic_draft_command)
 SinceOption = cli_shared.SinceOption
 

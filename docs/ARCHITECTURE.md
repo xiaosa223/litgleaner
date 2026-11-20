@@ -566,7 +566,7 @@ class NormalizedDocument:
 **解析策略：原生结构化格式优先，MinerU 兜底**（[ADR 0024](adr/0024-structured-fulltext-and-configurable-rubric.md)）：
 
 1. 若 `fulltext` 带有原生结构化源码（`html` 对应语义学术 HTML5、`jats_xml` 对应 NISO JATS 全文 XML），优先使用确定性的 `StructuredParser` 直接转换为 `NormalizedDocument`（完整保留章节层级、LaTeX/MathML 公式、HTML 表格与结构化参考文献，零额度且毫秒级完成）；若同时拥有 PDF，则在本地用 `pypdf` 文字行坐标将结构化块对齐回零基 `page` 与 `0–1000` `bbox` 供领读器原版视图跳页和高亮。
-2. **仅当没有可用的原生结构化源码，或结构化解析失败/为空时**，才使用 PDF 解析器转换 PDF：默认使用 MinerU 精准 API 的 `vlm` 模型（适配器 `mineru_cloud`）。不使用只返回 Markdown 的轻量接口，因为它没有页码、坐标和结构信息，生成不了上面的格式。不耗额度的备选是 `pdf_text`，英文论文效果接近，中文期刊明显较差（对比见 [parser-comparison](experiments/2026-11-05-parser-comparison.md)）。
+2. **仅当没有可用的原生结构化源码，或结构化解析失败/为空时**，才使用 PDF 解析器转换 PDF：默认使用 MinerU 精准 API 的 `vlm` 模型（适配器 `mineru_cloud`）。不使用只返回 Markdown 的轻量接口，因为它没有页码、坐标和结构信息，生成不了上面的格式。不耗额度的备选是 `pdf_text`，英文论文效果接近，中文期刊明显较差（对比见 [parser-comparison](experiments/2026-11-05-parser-comparison.md)）。`pdf_text` 按版面切分段落（换栏、行距、首行缩进、公式行），页眉页脚不输出，页脚注排到本页正文之后；解析器升级后，旧版本解析的论文用 `litgleaner reparse` 预览、`--execute` 确认后重新解析，不调用模型、不处理其他解析器的结果（[ADR 0029](adr/0029-pdf-text-layout-segmentation-and-reparse.md)）。
 
 **MinerU 字段映射**（`*_content_list.json`）：
 

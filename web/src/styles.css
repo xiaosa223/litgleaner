@@ -76,12 +76,12 @@ main.doc.pdf-mode { overflow: hidden; padding: 0; display: flex; flex-direction:
 .ppage { overflow: visible; }
 .ppage .pdf-base { pointer-events: none; }
 .tl-layer { position: absolute; inset: 0; }
-.tl { position: absolute; z-index: 2; overflow: hidden; background: #fff; color: #1a1a1a; font-family: var(--serif); line-height: 1.38; text-align: justify; box-shadow: 0 0 0 2px #fff; border-radius: 2px; transition: opacity .15s, box-shadow .15s; }
+.tl { position: absolute; z-index: 2; overflow: hidden; background: #fff; color: #1a1a1a; font-family: var(--sans); line-height: 1.5; text-align: start; overflow-wrap: anywhere; letter-spacing: 0; box-shadow: 0 0 0 2px #fff; border-radius: 2px; transition: opacity .15s, box-shadow .15s; }
 .tl-layer.overlay .tl { pointer-events: none; }
 .tl-layer.overlay .tl.hov:not(.clamped) { opacity: 0; }
 .tl-layer.parallel .tl { cursor: pointer; }
 .tl.hov, .tl.sel { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
-.tl.clamped::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.6em; background: linear-gradient(rgba(255, 255, 255, 0), #fff); }
+.tl.clamped::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: min(1.6em, 35%); background: linear-gradient(rgba(255, 255, 255, 0), #fff); }
 .tl.clamped.hov, .tl.clamped.sel { height: auto !important; overflow: visible; z-index: 6; box-shadow: 0 0 0 6px #fff, var(--shadow); }
 .tl.clamped.hov::after, .tl.clamped.sel::after { display: none; }
 .tl.warn { box-shadow: 0 0 0 2px #fff, -4px 0 0 -1px var(--result-bar); }
