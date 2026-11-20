@@ -8,7 +8,7 @@ import yaml
 from tests.e2e.conftest import _write_config
 
 from litgleaner.domain.errors import ConfigError, InvalidRequest
-from litgleaner.infra import model_settings
+from litgleaner.infra import atomic_file, model_settings
 from litgleaner.infra.config import load_config
 from litgleaner.infra.model_settings import ModelConfigFile, prepare
 from litgleaner.ports.model_settings import ModelDraft
@@ -101,14 +101,14 @@ def test_atomic_replace_failure_preserves_config_and_removes_new_secret(
     previous, original = file.path.read_bytes(), file.config
     previous_secrets = dict(file.secrets.values)
     candidate, name = prepare(file.config, draft(), PROTOCOLS)
-    actual_replace = model_settings.os.replace
+    actual_replace = atomic_file.os.replace
 
     def failed_replace(source, target):
         if target.name == failing_target:
             raise OSError(KEY)
         return actual_replace(source, target)
 
-    monkeypatch.setattr(model_settings.os, "replace", failed_replace)
+    monkeypatch.setattr(atomic_file.os, "replace", failed_replace)
     with pytest.raises(ConfigError, match=r"^model_settings_save_failed$") as caught:
         file.commit(candidate, name, KEY)
     assert file.path.read_bytes() == previous and file.config is original

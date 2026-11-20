@@ -29,8 +29,8 @@ def _legacy_version(question):
     return stable_hash(data)
 
 
-def _legacy_prepare(ctx, question):
-    manifest = prepare(ctx, question)
+def _legacy_prepare(ctx, question, images=()):
+    manifest = prepare(ctx, question, images=images)
     manifest["question_hash"] = _legacy_version(question)
     for source in manifest["sources"]:
         if source["kind"] == "question":
