@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拾穗 LitGleaner · StudyHack 新版</title>
+<style>
+:root{--blue:#2f6fed;--gray:#f5f6f8;--line:#e4e7ec;--ink:#23272f;--sub:#69707d;--warn:#8a6100;--warnbg:#fff3d9}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--gray)}
+button{font:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.shell{display:flex;min-height:100vh}
+nav{width:200px;flex:none;background:#fff;border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:4px}
+.brand{font-weight:700;font-size:17px;padding:0 8px 14px}.brand small{display:block;font-weight:400;color:var(--sub);font-size:12px}
+.nav-item{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:8px 10px;border:0;border-radius:8px;background:none;color:var(--ink);cursor:pointer;text-align:left}
+.nav-item:hover{background:var(--gray)}.nav-item.on{background:#eaf1ff;color:var(--blue);font-weight:600}
+.nav-sep{margin:10px 8px 4px;font-size:11px;color:var(--sub);letter-spacing:1px}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+header.top{background:#fff;border-bottom:1px solid var(--line);padding:14px 20px}
+header.top h1{font-size:17px}header.top p{color:var(--sub);font-size:12px}
+.wrap{flex:1;overflow:auto;padding:16px 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+.card h2{font-size:15px;margin-bottom:6px}.card h3{font-size:13px;margin:8px 0 4px}
+.sub{color:var(--sub);font-size:12px}
+.pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;background:#e2efff;color:#1d5fd0;margin-left:6px;vertical-align:2px}
+.pill.warn{background:var(--warnbg);color:var(--warn)}
+.bar{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
+.bar input,.bar select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;background:#fff}
+.bar input{flex:1;min-width:160px}
+.row{width:100%;display:flex;justify-content:space-between;gap:10px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:8px;cursor:pointer;text-align:left;align-items:center}
+.row:hover{border-color:var(--blue)}
+.row b{display:block;font-size:14px}
+.tag{flex:none;font-size:12px;padding:2px 9px;border-radius:99px;align-self:center}
+.t0{background:#eceef1;color:#5b616b}.t1{background:var(--warnbg);color:var(--warn)}.t2{background:#e2efff;color:#1d5fd0}
+.btn{padding:7px 14px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-size:13px}
+.btn:hover{border-color:var(--blue);color:var(--blue)}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.primary:hover{color:#fff;opacity:.9}
+.btn:disabled{opacity:.45;cursor:default;border-color:var(--line);color:var(--ink)}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+details.plan{border:1px solid var(--line);border-radius:8px;margin-bottom:6px;background:var(--gray)}
+details.plan summary{padding:8px 12px;cursor:pointer;font-weight:600;font-size:13px}
+details.plan div{padding:0 12px 10px;color:var(--sub);font-size:13px}
+.backdrop{display:flex;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.grid2{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.col{flex:1;min-width:280px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{padding:6px 12px;border:0;background:#fff;cursor:pointer;font-size:13px}
+.seg button.on{background:var(--blue);color:#fff}
+.para{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.para .ph{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:12px;color:var(--sub);margin-bottom:6px;flex-wrap:wrap}
+.para .orig{white-space:pre-wrap}
+.para .trans{color:#333}
+.gloss{display:flex;flex-wrap:wrap;gap:6px}
+.gloss button{padding:4px 10px;border:1px solid var(--line);border-radius:99px;background:#fff;cursor:pointer;font-size:12px}
+.gloss button:hover,.gloss button.on{border-color:var(--blue);color:var(--blue)}
+.gdef{margin-top:8px;background:var(--warnbg);border-radius:8px;padding:8px 10px;font-size:13px}
+.qa-q{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.qa-q.sel{border-color:var(--blue);box-shadow:0 0 0 2px #d7e3ff}
+.stmt{border-left:3px solid var(--line);padding:6px 10px;margin:8px 0;font-size:13px}
+.stmt.inf{border-left-color:#c9a227}
+.stmt .kind{font-size:11px;color:var(--sub)}
+.cite{display:block;width:100%;text-align:left;margin:4px 0;padding:6px 10px;border:1px dashed var(--line);border-radius:8px;background:var(--gray);cursor:pointer;font-size:12px;color:var(--ink)}
+.cite:hover{border-color:var(--blue);color:var(--blue)}
+.note{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:8px 10px;font-size:12px;margin:8px 0}
+textarea{width:100%;height:110px;border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit;resize:vertical}
+.empty{color:var(--sub);text-align:center;padding:40px 0}
+@keyframes flash{0%{box-shadow:0 0 0 3px #ffd77a}100%{box-shadow:none}}
+.flash{animation:flash 1.4s ease-out}
+@media (max-width:760px){.shell{flex-direction:column}nav{width:auto;flex-direction:row;align-items:center;overflow-x:auto;padding:8px}.brand{padding:0 10px;white-space:nowrap}.main{width:100%}.wrap{padding:12px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<nav aria-label="主导航">
+  <div class="brand">拾穗 LitGleaner<small>StudyHack · 本机版公开演示</small></div>
+  <div class="nav-sep">三步流程</div>
+  <button type="button" class="nav-item on" data-step="research" aria-current="page"><span>① 课题调研</span></button>
+  <button type="button" class="nav-item" data-step="reader"><span>② 论文精读</span></button>
+  <button type="button" class="nav-item" data-step="qa"><span>③ Agent 问答回放</span></button>
+  <div class="nav-sep">其他</div>
+  <button type="button" class="nav-item" data-step="local"><span>本机版功能</span></button>
+</nav>
+<div class="main">
+<header class="top">
+  <h1 id="hd-title">课题：高效 Transformer 长文本建模</h1>
+  <p id="hd-sub">预置调研案例 · 内置 4 篇已核实公开论文 · 数据仅保存在本机浏览器</p>
+</header>
+<main class="wrap" id="view" tabindex="-1"></main>
+</div>
+</div>
+<script src="./evidence.js"></script>
+<script>
+"use strict";
+const EV=window.studyhackEvidence;
+const ST={todo:["待读","t0"],doing:["在读","t1"],done:["已读","t2"]};
+const KEY="litgleaner.v2";
+const PAPERS=[
+{id:"1706.03762",year:2017,title:"Attention Is All You Need",authors:"Ashish Vaswani 等",summary:"提出仅用注意力机制构建 Transformer，并验证机器翻译效果。",kws:["注意力","Transformer","机器翻译"],url:"https://arxiv.org/abs/1706.03762",pdf:"https://arxiv.org/pdf/1706.03762",score:88,cover:"课题目标覆盖：提供标准自注意力基线；未覆盖长序列的线性化计算，属对照起点。",method:"精读法：重点读注意力机制与复杂度分析相关章节，其余部分可略读。",featured:true},
+{id:"2004.05150",year:2020,title:"Longformer: The Long-Document Transformer",authors:"Iz Beltagy、Matthew E. Peters、Arman Cohan",summary:"局部滑窗结合任务相关的全局注意力，可用于长文档。",kws:["稀疏注意力","长文档","滑窗"],url:"https://arxiv.org/abs/2004.05150",pdf:"https://arxiv.org/pdf/2004.05150",score:92,cover:"课题目标覆盖：直接针对长文档建模，与本课题高度相关，建议列为核心参考文献。",method:"精读法：细读滑动窗口与全局 token 设计及其长文档任务实验。"},
+{id:"2007.14062",year:2020,title:"Big Bird: Transformers for Longer Sequences",authors:"Manzil Zaheer 等",summary:"用稀疏注意力减少长序列全注意力的二次依赖，评估包括问答和摘要。",kws:["稀疏注意力","长序列","问答","摘要"],url:"https://arxiv.org/abs/2007.14062",pdf:"https://arxiv.org/pdf/2007.14062",score:90,cover:"课题目标覆盖：论文分析了稀疏注意力模型的通用逼近能力，可与 Longformer 对照，覆盖长序列扩展目标。",method:"对比阅读法：与 Longformer 逐一比较随机 token、窗口、全局 token 设计与下游任务表现。"},
+{id:"2205.14135",year:2022,title:"FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",authors:"Tri Dao 等",summary:"分块减少 GPU HBM 与片上 SRAM 间的读写，实现精确注意力。",kws:["IO 感知","分块","GPU","精确注意力"],url:"https://arxiv.org/abs/2205.14135",pdf:"https://arxiv.org/pdf/2205.14135",score:85,cover:"课题目标覆盖：从硬件 IO 角度加速精确注意力，覆盖效率目标而非近似建模方向。",method:"略读+复现法：先读分块注意力的伪代码理解 IO 感知思想，再跑官方仓库基准脚本。"}];
+
+let state={step:"research",sel:PAPERS[0].id,status:{},notes:{},fav:{},mode:"both",resultShown:false,gloss:-1,qaSel:EV.qa[0].id,qaShown:{},linkback:null};
+try{const s=JSON.parse(localStorage.getItem(KEY))||JSON.parse(localStorage.getItem("litgleaner.v1"));if(s&&typeof s==="object"){state.status=s.status||{};state.notes=s.notes||{};state.fav=s.fav||{};if(PAPERS.some(p=>p.id===s.sel))state.sel=s.sel;}}catch(e){}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify({status:state.status,notes:state.notes,fav:state.fav,sel:state.sel}));return true;}catch(e){return false;}}
+function stOf(id){return state.status[id]||"todo";}
+function paper(id){return PAPERS.find(p=>p.id===id);}
+
+function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
+function h2(t,c){return el("h2",t,c);}
+function para(t,c){return el("p",t,c);}
+function btn(label,fn,cls){const b=el("button",label,cls||"btn");b.type="button";b.addEventListener("click",fn);return b;}
+function link(href,text){const a=el("a",text);a.href=href;a.target="_blank";a.rel="noopener noreferrer";return a;}
+function secBtns(parent){const d=el("div","","btns");parent.appendChild(d);return d;}
+function extCard(titleText,url,pdfUrl){
+  const c=el("div","",'card');c.appendChild(h2(titleText));
+  const d=el("div","","sub");d.append(link(url,url));c.appendChild(d);
+  if(pdfUrl){const d2=el("div","",'sub');d2.append(link(pdfUrl,"打开 arXiv PDF 原始页"));c.appendChild(d2);}
+  return c;}
+
+function goStep(step,linkback){
+  state.step=step;state.linkback=linkback||null;
+  if(state.linkback)state.mode="both";
+  document.querySelectorAll(".nav-item[data-step]").forEach(n=>{
+    const on=n.dataset.step===step;n.classList.toggle("on",on);
+    if(on)n.setAttribute("aria-current","page");else n.removeAttribute("aria-current");});
+  render();
+  document.getElementById("view").focus({preventScroll:true});
+}
+
+/* ---------- Step 1: 课题调研 ---------- */
+function visibleResearch(){
+  const kwEl=document.getElementById("kw"),fsEl=document.getElementById("fs");
+  const kw=kwEl?kwEl.value.trim().toLowerCase():"",fs=fsEl?fsEl.value:"";
+  return PAPERS.filter(p=>{
+    if(fs&&stOf(p.id)!==fs)return false;
+    if(kw&&!`${p.title} ${p.authors} ${p.summary} ${p.kws.join(" ")}`.toLowerCase().includes(kw))return false;
+    return true;});}
+function renderResearchRow(p){
+  const b=el("div","","row");
+  const l=el("span"),t=el("b",p.title),m=el("span",`${p.year} · ${p.authors} · ${p.kws.join(" / ")}`,"meta");
+  l.append(t,m);
+  const act=p.featured?btn("精读",()=>{state.sel=p.id;persist();goStep("reader");},"btn primary"):btn("详情",()=>{state.sel=p.id;persist();render();});
+  act.style.flex="none";
+  const g=el("span",ST[stOf(p.id)][0],"tag "+ST[stOf(p.id)][1]);
+  b.append(l,act,g);
+  if(p.id===state.sel)b.style.borderColor="var(--blue)";
+  return b;}
+function renderResearch(){
+  const v=document.getElementById("view");v.textContent="";
+  document.getElementById("hd-title").textContent="课题：高效 Transformer 长文本建模";
+  document.getElementById("hd-sub").textContent="第 ① 步 · 预置调研案例，不运行实时搜索 · 分数为演示用样例评分，非真实评测结果";
+
+  const goal=el("div","","card");
+  goal.appendChild(h2("研究目标"));
+  goal.appendChild(para("围绕“高效 Transformer 长文本建模”梳理代表性公开文献：以标准自注意力为对照起点，覆盖稀疏注意力长序列扩展（Longformer、Big Bird）与 IO 感知的精确注意力加速（FlashAttention），形成后续精读与问答的基础文献池。"));
+  v.appendChild(goal);
+
+  const plan=el("div","","card");
+  plan.appendChild(h2("调研计划（点击展开各阶段）"));
+  [["阶段一：检索与初筛","在 arXiv 公开库中按“Transformer + long sequence / efficient attention”主题词初筛，保留高引用、方向互补的代表性论文。"],
+   ["阶段二：评分与覆盖分析","按课题目标覆盖度给出演示用样例评分（非真实评测），标注每篇覆盖与未覆盖的目标维度。"],
+   ["阶段三：入选与读法建议","确定 4 篇进入精读清单，并为每篇指定精读/对比/略读+复现的建议读法。"]].forEach(([s,body])=>{
+    const d=document.createElement("details");d.className="plan";
+    const sm=document.createElement("summary");sm.textContent=s;d.appendChild(sm);
+    d.appendChild(para(body));plan.appendChild(d);});
+  v.appendChild(plan);
+
+  const resBtn=btn(state.resultShown?"收起调研结果":"查看调研结果",()=>{state.resultShown=!state.resultShown;render();},"btn primary");
+  v.appendChild(resBtn);
+
+  if(!state.resultShown)return;
+
+  const rc=el("div","","card");
+  rc.appendChild(h2("调研结果：4 篇真实公开论文与选择理由"));
+  rc.appendChild(para("以下为预置调研案例中的真实公开论文（arXiv），选择理由针对本课题目标撰写；并非本次运行时联网搜索的结果。","sub"));
+  const flt=el("div","","bar");
+  const kw=el("input");kw.type="search";kw.id="kw";kw.placeholder="按标题、作者或关键词筛选…";kw.setAttribute("aria-label","关键词筛选");
+  const fs=document.createElement("select");fs.id="fs";fs.setAttribute("aria-label","阅读状态筛选");
+  [["","全部状态"],["todo","待读"],["doing","在读"],["done","已读"]].forEach(([val,name])=>{const o=document.createElement("option");o.value=val;o.textContent=name;fs.appendChild(o);});
+  kw.addEventListener("input",renderResList);fs.addEventListener("change",renderResList);
+  flt.append(kw,fs);rc.appendChild(flt);
+  const listWrap=el("div","","reslist");rc.appendChild(listWrap);
+  v.appendChild(rc);
+
+  function renderResList(){
+    listWrap.textContent="";
+    const rows=visibleResearch();
+    if(!rows.length)listWrap.appendChild(para("没有符合条件的论文","empty"));
+    rows.forEach(p=>{
+      const sel=p.id===state.sel;
+      listWrap.appendChild(renderResearchRow(p));
+      if(sel){
+        const box=el("div","","card");box.style.marginLeft="12px";
+        box.appendChild(h2("已选："+p.title));
+        box.appendChild(para(p.cover));box.appendChild(para("建议读法："+p.method,"sub"));
+        const sv=el("div","示例分数（演示用）："+p.score+" / 100","sub");box.appendChild(sv);
+        if(p.featured){
+          box.appendChild(btn("打开《Attention Is All You Need》精读",()=>{state.sel=p.id;persist();goStep("reader");},"btn primary"));
+        }else{
+          box.appendChild(para("该篇不在本次精读节选案例内，可访问原始出处阅读。","sub"));
+          const d=secBtns(box);d.appendChild(link(p.url,"在 arXiv 查看该文"));
+        }
+      }
+    });}
+  renderResList();}
+
+/* ---------- Step 2: 论文精读 ---------- */
+function modeLabel(m){return m==="orig"?"原文":m==="trans"?"译文":"对照";}
+function renderReader(){
+  const v=document.getElementById("view");v.textContent="";
+  document.getElementById("hd-title").textContent="精读："+EV.paper.title;
+  document.getElementById("hd-sub").textContent="第 ② 步 · 章节段落节选自论文真实原文，译文为项目先前留存的逐段译文（非本页实时调用模型） · 笔记与状态仅存本机浏览器";
+
+  const back=el("div","","backdrop");
+  back.appendChild(btn("← 返回课题调研",()=>goStep("research")));
+  const other=el("select");other.setAttribute("aria-label","切换精读/查看的论文");
+  PAPERS.forEach(p=>{const o=document.createElement("option");o.value=p.id;o.textContent=p.title+(p.featured?"（精读案例）":"（仅出处链接）");if(p.id===state.sel)o.selected=true;other.appendChild(o);});
+  other.addEventListener("change",()=>{state.sel=other.value;persist();render();});
+  back.appendChild(other);
+  back.appendChild(btn(stOf(state.sel)==="done"?"标记为待读":"标记为已读",()=>{state.status[state.sel]=stOf(state.sel)==="done"?"todo":"done";persist();render();}));
+  v.appendChild(back);
+
+  const cur=paper(state.sel);
+  if(!cur.featured){
+    v.appendChild(extCard("《"+cur.title+"》不在精读节选案例内",cur.url,cur.pdf));
+    v.appendChild(para("首发版仅为《Attention Is All You Need》准备了演示用的逐段译文；此篇可在上方下拉切回，或直接前往原始出处。","sub"));
+    return;}
+
+  const head=el("div","","card");
+  head.appendChild(h2(EV.paper.title));
+  const sub=para("arXiv 1706.03762 · 精读节选共 "+EV.reader.length+" 段","sub");head.appendChild(sub);
+  const bs=secBtns(head);
+  bs.appendChild(link(EV.paper.arxiv,"直达原始论文页（arXiv）"));
+  bs.appendChild(link(EV.paper.pdf,"直达原始 PDF"));
+  const fb=btn(state.fav[cur.id]?"★ 已收藏":"☆ 收藏",()=>{state.fav[cur.id]=!state.fav[cur.id];persist();render();});
+  bs.appendChild(fb);
+  const stw=el("span","阅读状态：","sub");head.appendChild(stw);
+  const sb=secBtns(head);
+  Object.entries(ST).forEach(([k,[name]])=>{const b=btn(name,()=>{state.status[cur.id]=k;persist();render();});b.disabled=stOf(cur.id)===k;sb.appendChild(b);});
+  v.appendChild(head);
+
+  const glossCard=el("div","","card");
+  glossCard.appendChild(h2("知识术语（来自核对过的术语表）"));
+  const gl=el("div","","gloss");
+  EV.glossary.forEach((g,i)=>{const b=btn(g.zh,()=>{state.gloss=state.gloss===i?-1:i;render();});if(state.gloss===i)b.classList.add("on");gl.appendChild(b);});
+  glossCard.appendChild(gl);
+  if(state.gloss>=0)glossCard.appendChild(para("释义："+EV.glossary[state.gloss].def,"gdef"));
+  v.appendChild(glossCard);
+
+  const tools=el("div","","card");
+  const seg=el("div","","seg");seg.setAttribute("role","group");seg.setAttribute("aria-label","显示模式切换");
+  [["orig","原文"],["trans","译文"],["both","对照"]].forEach(([m,label])=>{
+    const b=btn(label,()=>{state.mode=m;render();});if(state.mode===m)b.classList.add("on");seg.appendChild(b);});
+  tools.appendChild(seg);
+  tools.appendChild(para("当前显示："+modeLabel(state.mode),"sub"));
+  v.appendChild(tools);
+
+  EV.reader.forEach(sec=>{
+    const p=el("article","","para");p.id="rd-"+sec.id;
+    const ph=el("div","","ph");
+    ph.appendChild(el("span","节选段落 "+sec.id+" · 论文第 "+sec.page+" 页"));
+    const pdfLink=link(EV.paper.pdf+"#page="+sec.page,"查看 PDF 第 "+sec.page+" 页");
+    ph.appendChild(pdfLink);
+    p.appendChild(ph);
+    if(state.mode!=="trans")p.appendChild(para(sec.original,"orig"));
+    if(state.mode!=="orig")p.appendChild(para(sec.translation,"trans"));
+    v.appendChild(p);});
+
+  const note=el("div","","card");
+  note.appendChild(h2("我的笔记（仅保存在当前浏览器，不上传）"));
+  const ta=document.createElement("textarea");ta.value=state.notes[cur.id]||"";ta.placeholder="写下你的阅读笔记…";ta.setAttribute("aria-label","对《"+cur.title+"》的阅读笔记");
+  const sv=btn("保存笔记",()=>{state.notes[cur.id]=ta.value;const ok=persist();sv.textContent=ok?"已保存 ✓":"保存失败";setTimeout(()=>{sv.textContent="保存笔记";},1200);},"btn primary");
+  note.append(ta,sv);
+  v.appendChild(note);
+
+  if(state.linkback){
+    const lb=state.linkback;
+    const jump=el("div","","card");jump.id="rd-jump";
+    jump.appendChild(h2("来自问答回放的原文依据定位"));
+    const hit=findReaderByQuote(lb.quote);
+    if(hit&&hit.page===lb.page){
+      jump.appendChild(para(`目标引文位于下方节选段落 ${hit.id}（论文第 ${lb.page} 页），已切换为对照显示并高亮定位。`,"sub"));
+      const q=para("“"+lb.quote+"”","orig");q.style.marginTop="6px";jump.appendChild(q);
+    }else{
+      jump.appendChild(para("以下为目标引文原文（单列依据，不在本页节选段落内）：","sub"));
+      const q=para("“"+lb.quote+"”","orig");q.style.marginTop="6px";jump.appendChild(q);
+      const tr=EV.reader.find(s=>s.translation.includes(lb.quote));
+      if(tr)jump.appendChild(para("对应演示译文：“"+tr.translation+"”","trans"));
+    }
+    jump.appendChild(el("div","目标页码：论文第 "+lb.page+" 页","sub"));
+    const jb=secBtns(jump);
+    jb.appendChild(link(EV.paper.pdf+"#page="+lb.page,"打开 PDF 第 "+lb.page+" 页"));
+    jb.appendChild(btn("清除定位",()=>{state.linkback=null;render();}));
+    v.insertBefore(jump,v.children[1]);
+    state.linkback=null;
+    requestAnimationFrame(()=>{const t=hit?document.getElementById("rd-"+hit.id):jump;if(t){t.scrollIntoView({behavior:"smooth",block:"center"});t.classList.add("flash");}});}
+}
+function findReaderByQuote(quote){
+  return EV.reader.find(s=>s.original.includes(quote)||s.translation.includes(quote));}
+
+/* ---------- Step 3: Agent 问答回放 ---------- */
+function renderQA(){
+  const v=document.getElementById("view");v.textContent="";
+  document.getElementById("hd-title").textContent="Agent 问答：真实历史回放";
+  document.getElementById("hd-sub").textContent="第 ③ 步 · 回放内容来自拾穗实际模型 API 的真实问答记录（2026-11-12 验收），本站未接入在线模型、未调用新的 Agent";
+
+  const back=el("div","","backdrop");
+  back.appendChild(btn("← 返回课题调研",()=>goStep("research")));
+  back.appendChild(btn("前往论文精读",()=>goStep("reader")));
+  v.appendChild(back);
+
+  v.appendChild(para("本页仅回放两个已核对的真实历史问题；这不是实时提问，点击“回放回答”才会展示对应的历史回答内容。","note"));
+
+  EV.qa.forEach(q=>{
+    const c=el("div","","qa-q"+(state.qaSel===q.id?" sel":""));
+    const head=el("h2","历史问题（"+q.scope+"）");c.appendChild(head);
+    c.appendChild(para(q.text));
+    const bb=secBtns(c);
+    bb.appendChild(btn(state.qaShown[q.id]?"收起回放":"回放回答",()=>{state.qaShown[q.id]=!state.qaShown[q.id];render();},"btn primary"));
+    bb.appendChild(link(EV.paper.pdf,"arXiv PDF 页"));
+    if(state.qaShown[q.id]){
+      c.appendChild(para("以下为 2026-11-12 拾穗模型 API 问答的验收留存记录回放：","sub"));
+      q.statements.forEach(s=>{
+        const st=el("div","","stmt"+(s.inference?" inf":""));
+        st.appendChild(para(s.text));
+        st.appendChild(el("div",s.inference?"模型推断（非原文陈述）":"作者原文陈述","kind"));
+        s.citations.forEach(ct=>{
+          const cb=btn("回到原文依据 · 第 "+ct.page+" 页：“"+ct.quote.slice(0,60)+"…”",()=>{
+            state.linkback={page:ct.page,quote:ct.quote};goStep("reader",state.linkback);},"cite");
+          st.appendChild(cb);});
+        c.appendChild(st);});
+    }
+    v.appendChild(c);});
+}
+
+/* ---------- 本机版功能 ---------- */
+function renderLocal(){
+  const v=document.getElementById("view");v.textContent="";
+  document.getElementById("hd-title").textContent="本机版功能一览";
+  document.getElementById("hd-sub").textContent="说明性入口 · 以下能力均在本机版中实现或规划于本机流程，此处仅作介绍，不提供操作按钮";
+  const items=[
+  ["文献发现与评分","按课题关键词从公开文献源（arXiv）发现候选论文，并给出面向课题目标覆盖度的样例评分；本演示站内的评分为预置案例，非真实评测。"],
+  ["全文入库","将选中论文全文（含 PDF 定位信息）下载到本机工作目录，供离线精读与逐段解析使用；本站证据数据即由真实原文解析而来。"],
+  ["Zotero 集成","把文献元数据导出/同步到本机 Zotero 书库，便于长期管理与引用（本演示站不执行同步，仅说明该能力为本机版功能）。"],
+  ["飞书推送","支持将调研摘要、论文卡片等文献消息推送到飞书，并可按本机配置一键加入 Zotero；属于本机版能力说明。"],
+  ["对比表与综述提纲","基于已入库文献自动生成方法对比表和综述提纲草稿，供人工修订；本演示站未包含生成器界面。"],
+  ["本地存储与隐私","所有笔记、收藏、阅读状态仅写入当前浏览器 localStorage，不发送任何访客数据，无后台服务、无公共数据库。"]];
+  items.forEach(([t,d])=>{
+    const c=el("div","","card");c.appendChild(h2(t));c.appendChild(para(d));v.appendChild(c);});
+  v.appendChild(para("本页为纯说明，不含操作按钮；如需操作请使用顶部三步流程。","sub"));
+}
+
+/* ---------- 路由 ---------- */
+function render(){
+  if(state.step==="research")renderResearch();
+  else if(state.step==="reader")renderReader();
+  else if(state.step==="qa")renderQA();
+  else renderLocal();}
+document.querySelectorAll(".nav-item[data-step]").forEach(n=>n.addEventListener("click",()=>goStep(n.dataset.step)));
+if(!EV||!EV.reader||!EV.qa||!EV.glossary){
+  document.getElementById("view").appendChild(para("未能加载 evidence.js，请确认 ./evidence.js 与本页面同目录。","note"));}
+render();
+</script>
+</body>
+</html>

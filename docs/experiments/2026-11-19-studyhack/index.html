@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拾穗 LitGleaner</title>
+<style>
+:root{--blue:#2f6fed;--gray:#f5f6f8;--line:#e4e7ec;--ink:#23272f;--sub:#69707d}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--gray)}
+.shell{display:flex;min-height:100vh}
+nav{width:184px;flex:none;background:#fff;border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:4px}
+.brand{font-weight:700;font-size:17px;padding:0 8px 14px}.brand small{display:block;font-weight:400;color:var(--sub);font-size:12px}
+.nav-item{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border:0;border-radius:8px;background:none;font-size:14px;color:var(--ink);cursor:pointer;text-align:left}
+.nav-item:hover{background:var(--gray)}.nav-item.on{background:#eaf1ff;color:var(--blue);font-weight:600}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+header{background:#fff;border-bottom:1px solid var(--line);padding:14px 20px}
+header h1{font-size:17px}header p{color:var(--sub);font-size:12px}
+.bar{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
+.bar input,.bar select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;background:#fff}
+.bar input{flex:1;min-width:160px}
+.work{flex:1;display:flex;min-height:0}
+.list{flex:1;overflow:auto;padding:14px 20px;min-width:0}
+.row{width:100%;display:flex;justify-content:space-between;gap:10px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:8px;cursor:pointer;text-align:left;font:inherit;align-items:center}
+.row:hover{border-color:var(--blue)}.row.sel{border-color:var(--blue);box-shadow:0 0 0 2px #d7e3ff}
+.row b{display:block;font-size:14px}.row .meta{color:var(--sub);font-size:12px}
+.tag{flex:none;font-size:12px;padding:2px 9px;border-radius:99px;align-self:center}
+.t0{background:#eceef1;color:#5b616b}.t1{background:#fff3d9;color:#8a6100}.t2{background:#e2efff;color:#1d5fd0}
+.detail{width:390px;flex:none;background:#fff;border-left:1px solid var(--line);overflow:auto;padding:18px}
+.detail h2{font-size:16px;margin-bottom:2px}.detail .sub{color:var(--sub);font-size:12px;margin-bottom:12px}
+.sec{margin-bottom:14px}.sec h3{font-size:12px;color:var(--sub);letter-spacing:1px;margin-bottom:4px}
+.score{font-size:13px;background:var(--gray);border-radius:8px;padding:8px 10px}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.btns button{padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-size:12px}
+.btns button:hover{border-color:var(--blue);color:var(--blue)}
+textarea{width:100%;height:120px;border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit;resize:vertical}
+.save{margin-top:8px;padding:8px 16px;border:0;border-radius:8px;background:var(--blue);color:#fff;cursor:pointer;font-size:13px}
+.src a{color:var(--blue);word-break:break-all}
+.empty{color:var(--sub);text-align:center;padding:60px 0}
+@media (max-width:760px){.shell{flex-direction:column}nav{width:auto;flex-direction:row;align-items:center;overflow-x:auto;padding:8px}.brand{padding:0 10px;white-space:nowrap}.main{width:100%}.detail{position:fixed;inset:0;width:auto;z-index:9;display:none}.detail.open{display:block}.close{display:inline-block!important}}
+.close{display:none;margin-bottom:10px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="shell">
+<nav aria-label="主导航">
+  <div class="brand">拾穗<small>LitGleaner · 公开演示</small></div>
+  <button class="nav-item on" data-nav="all" aria-current="page">全部文献<span id="c-all">0</span></button>
+  <button class="nav-item" data-nav="todo">待读<span id="c-todo">0</span></button>
+  <button class="nav-item" data-nav="doing">在读<span id="c-doing">0</span></button>
+  <button class="nav-item" data-nav="done">已读<span id="c-done">0</span></button>
+</nav>
+<div class="main">
+<header>
+  <h1>课题：高效 Transformer 长文本建模</h1>
+  <p>精简工作台示例 · 内置 4 篇已核实 arXiv 论文 · 分数为演示用样例评分，非真实评测结果</p>
+  <div class="bar">
+    <input id="kw" type="search" placeholder="按标题、作者或关键词筛选…" aria-label="关键词筛选">
+    <select id="fs" aria-label="阅读状态筛选">
+      <option value="">全部状态</option><option value="todo">待读</option><option value="doing">在读</option><option value="done">已读</option>
+    </select>
+  </div>
+</header>
+<div class="work">
+  <div class="list" id="list"></div>
+  <aside class="detail" id="detail" aria-label="论文详情"></aside>
+</div>
+</div>
+</div>
+<script>
+"use strict";
+const PAPERS=[
+{id:"1706.03762",year:2017,title:"Attention Is All You Need",authors:"Ashish Vaswani 等",summary:"提出仅用注意力机制构建 Transformer，并验证机器翻译效果。",kws:["注意力","Transformer","机器翻译"],url:"https://arxiv.org/abs/1706.03762",score:88,cover:"课题目标覆盖：提供标准自注意力基线；未覆盖长序列的线性化计算，属对照起点。",method:"精读法：重点读注意力机制与复杂度分析相关章节，其余部分可略读。"},
+{id:"2004.05150",year:2020,title:"Longformer: The Long-Document Transformer",authors:"Iz Beltagy、Matthew E. Peters、Arman Cohan",summary:"局部滑窗结合任务相关的全局注意力，可用于长文档。",kws:["稀疏注意力","长文档","滑窗"],url:"https://arxiv.org/abs/2004.05150",score:92,cover:"课题目标覆盖：直接针对长文档建模，与本课题高度相关，建议列为核心参考文献。",method:"精读法：细读滑动窗口与全局 token 设计及其长文档任务实验。"},
+{id:"2007.14062",year:2020,title:"Big Bird: Transformers for Longer Sequences",authors:"Manzil Zaheer 等",summary:"用稀疏注意力减少长序列全注意力的二次依赖，评估包括问答和摘要。",kws:["稀疏注意力","长序列","问答","摘要"],url:"https://arxiv.org/abs/2007.14062",score:90,cover:"课题目标覆盖：论文分析了稀疏注意力模型的通用逼近能力，可与 Longformer 对照，覆盖长序列扩展目标。",method:"对比阅读法：与 Longformer 逐一比较随机 token、窗口、全局 token 设计与下游任务表现。"},
+{id:"2205.14135",year:2022,title:"FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",authors:"Tri Dao 等",summary:"分块减少 GPU HBM 与片上 SRAM 间的读写，实现精确注意力。",kws:["IO 感知","分块","GPU","精确注意力"],url:"https://arxiv.org/abs/2205.14135",score:85,cover:"课题目标覆盖：从硬件 IO 角度加速精确注意力，覆盖效率目标而非近似建模方向。",method:"略读+复现法：先读分块注意力的伪代码理解 IO 感知思想，再跑官方仓库基准脚本。"}];
+const ST={todo:["待读","t0"],doing:["在读","t1"],done:["已读","t2"]};
+const KEY="litgleaner.v1";let state={sel:PAPERS[0].id,status:{},notes:{}};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&typeof s==="object"){state.status=s.status||{};state.notes=s.notes||{};if(PAPERS.some(p=>p.id===s.sel))state.sel=s.sel;}}catch(e){}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(state));return true;}catch(e){return false;}}
+function stOf(id){return state.status[id]||"todo";}
+function visible(){
+  const kw=document.getElementById("kw").value.trim().toLowerCase(),fs=document.getElementById("fs").value,nv=document.querySelector(".nav-item.on").dataset.nav;
+  return PAPERS.filter(p=>{
+    if(nv!=="all"&&stOf(p.id)!==nv)return false;
+    if(fs&&stOf(p.id)!==fs)return false;
+    if(kw&&!`${p.title} ${p.authors} ${p.summary} ${p.kws.join(" ")}`.toLowerCase().includes(kw))return false;
+    return true;});}
+function renderList(){
+  const list=document.getElementById("list");list.textContent="";
+  const rows=visible();
+  if(!rows.length){const d=document.createElement("div");d.className="empty";d.textContent="没有符合条件的论文";list.appendChild(d);}
+  rows.forEach(p=>{
+    const b=document.createElement("button");b.type="button";b.className="row"+(p.id===state.sel?" sel":"");b.dataset.id=p.id;
+    const l=document.createElement("span"),t=document.createElement("b"),m=document.createElement("span");
+    t.textContent=p.title;m.className="meta";m.textContent=`${p.year} · ${p.authors} · ${p.kws.join(" / ")}`;l.append(t,m);
+    const g=document.createElement("span");g.className="tag "+ST[stOf(p.id)][1];g.textContent=ST[stOf(p.id)][0];
+    b.append(l,g);list.appendChild(b);});
+  Object.keys(ST).forEach(k=>document.getElementById("c-"+k).textContent=PAPERS.filter(p=>stOf(p.id)===k).length);
+  document.getElementById("c-all").textContent=PAPERS.length;}
+function sec(title,text){const d=document.createElement("div");d.className="sec";const h=document.createElement("h3");h.textContent=title;d.append(h);
+  if(text){const p=document.createElement("p");p.textContent=text;d.append(p);}return d;}
+function renderDetail(){
+  const d=document.getElementById("detail"),p=PAPERS.find(x=>x.id===state.sel);
+  d.textContent="";d.classList.remove("open");
+  if(!p)return;
+  const cb=document.createElement("button");cb.className="close";cb.type="button";cb.textContent="← 返回列表";cb.onclick=()=>d.classList.remove("open");
+  const h=document.createElement("h2");h.textContent=p.title;
+  const sub=document.createElement("p");sub.className="sub";sub.textContent=`${p.authors} · ${p.year} · ${p.summary}`;
+  const sc=sec("示例分数（演示用，非真实评测）");const sv=document.createElement("div");sv.className="score";sv.textContent=p.score+" / 100";sc.appendChild(sv);
+  d.append(cb,h,sub,sc,sec("目标覆盖",p.cover),sec("建议读法",p.method));
+  const bs=sec("切换阅读状态"),bw=document.createElement("div");bw.className="btns";
+  Object.entries(ST).forEach(([k,[name]])=>{const bt=document.createElement("button");bt.type="button";bt.textContent=name;bt.disabled=stOf(p.id)===k;
+    bt.onclick=()=>{state.status[p.id]=k;persist();renderAll();d.classList.add("open");};bw.appendChild(bt);});
+  bs.appendChild(bw);d.appendChild(bs);
+  const nt=sec("我的笔记（仅保存在当前浏览器）"),ta=document.createElement("textarea");ta.value=state.notes[p.id]||"";ta.placeholder="写下你的阅读笔记…";ta.setAttribute("aria-label","对《"+p.title+"》的阅读笔记");
+  const sv2=document.createElement("button");sv2.className="save";sv2.type="button";sv2.textContent="保存笔记";
+  sv2.onclick=()=>{state.notes[p.id]=ta.value;const ok=persist();sv2.textContent=ok?"已保存 ✓":"保存失败";setTimeout(()=>sv2.textContent="保存笔记",1200);};
+  nt.append(ta,sv2);d.appendChild(nt);
+  const sr=sec("原始出处"),a=document.createElement("a");a.href=p.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent=p.url;
+  sr.className="sec src";sr.appendChild(a);d.appendChild(sr);}
+function renderAll(){renderList();renderDetail();}
+document.getElementById("list").addEventListener("click",e=>{const r=e.target.closest(".row");if(r){state.sel=r.dataset.id;persist();renderAll();document.getElementById("detail").classList.add("open");}});
+document.querySelectorAll(".nav-item").forEach(n=>n.addEventListener("click",()=>{document.querySelectorAll(".nav-item").forEach(x=>{x.classList.toggle("on",x===n);if(x===n)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current");});renderAll();}));
+document.getElementById("kw").addEventListener("input",renderList);
+document.getElementById("fs").addEventListener("change",renderList);
+renderAll();
+</script>
+</body>
+</html>
