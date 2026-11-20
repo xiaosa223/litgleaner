@@ -51,7 +51,7 @@ fulltext:
   - adapter: instsci
     enabled: false
     options:
-      command: instsci
+      command: data/instsci/venv/bin/instsci
       institution: ""
       runs_dir: data/instsci/runs
       timeout_seconds: 900

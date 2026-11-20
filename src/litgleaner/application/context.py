@@ -82,6 +82,7 @@ class AppContext:
     journal_sets: Mapping[str, tuple[str, ...]]
     rubrics: Mapping[str, Rubric]
     routes: tuple[Route, ...]
+    institutional_fulltext: FullTextProvider | None = None
     library: ReferenceLibrary | None = None
     embedder: Embedder | None = None
     documents: DocumentText | None = None  # 上传文档的文字抽取（ADR 0012）

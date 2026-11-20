@@ -5,6 +5,7 @@ import { BrowserBatch, type BatchResult } from "./BrowserBatch";
 import type { BatchPaper } from "./browserBatchQueue";
 import { attentionText, INSTALL_HINT, isLocalApp, onExtensionMessage, PAIRING_HINT, postToExtension, watchBrowserAccess, type BrowserAccess } from "./browserBridge";
 import { doiUrl, identify } from "./identify";
+import { InstitutionalFulltext } from "./InstitutionalFulltext";
 import { navigate, paths } from "./router";
 import { Modal, useToast } from "./ui";
 import { useAsync } from "./useAsync";
@@ -222,6 +223,7 @@ export function AddPaper({ onClose, attachment }: {
     <Modal onClose={dismiss} dismissible={!committing} title={attachment ? "为这篇补 PDF" : "添加论文"} width={520}>
       {attachment && <p>{attachment.paper.title}</p>}
       {attachment && !file && <BrowserFulltext paper={attachment.paper} onAdded={attached} beginCommit={beginCommit} endCommit={endCommit} />}
+      {attachment && !file && !committing && <InstitutionalFulltext paperId={attachment.paper.id} onAdded={attached} />}
       {!committing && <div className={`drop${over ? " over" : ""}`} {...drag}>
         {file
           ? <><b>{file.name}</b> · {(file.size / 1024 / 1024).toFixed(1)} MB <button className="linkbtn" onClick={() => setFile(null)}>换一个</button></>

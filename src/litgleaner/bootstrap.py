@@ -108,7 +108,7 @@ SOURCES: Mapping[str, Callable[[BuildArgs], Source]] = {
 FULLTEXT: Mapping[str, Callable[[BuildArgs], FullTextProvider]] = {
     "fake_fulltext": lambda _: FakeFullText(),
     "crossref_tdm": lambda a: CrossrefTdmFullText(a.options, contact_email=a.contact),
-    "instsci": lambda a: InstSciFullText(a.options_with_paths("runs_dir")),
+    "instsci": lambda a: InstSciFullText(a.options_with_paths("runs_dir", commands=("command",))),
     "arxiv": lambda a: ArxivFullText(a.options, contact_email=a.contact),
     "europe_pmc": lambda a: EuropePmcFullText(a.options, contact_email=a.contact),
     "unpaywall": lambda a: UnpaywallFullText(a.options, contact_email=a.contact),
@@ -356,6 +356,10 @@ def build_context(
     store = SqlStore(config.database_url)
     blobs = LocalBlobStore(config.path(config.app.blob_root))
     sources, capture, settings = build_sources_bundle(config, store, blobs, now)
+    fulltext, institutional = bootstrap_args.fulltext_bindings(
+        config.app.fulltext,
+        lambda entry: _build(FULLTEXT, "全文", entry.adapter, entry, config.root),
+    )
     parser = (
         PdfTextParser()
         if bootstrap_args.should_fallback_parser(config.app.parser)
@@ -364,9 +368,8 @@ def build_context(
     return AppContext(
         store=store,
         sources=sources,
-        fulltext=bootstrap_args.enabled_providers(
-            config.app.fulltext, lambda e: _build(FULLTEXT, "全文", e.adapter, e, config.root)
-        ),
+        fulltext=fulltext,
+        institutional_fulltext=institutional,
         parser=parser,
         structured_parsers=STRUCTURED_PARSERS,
         llm=build_llm(config, store, now, allow_missing_keys=allow_missing_llm_keys),

@@ -76,7 +76,7 @@ ieee_alerts:
 | `core` | CORE 收录的全文 | `open` | `CORE_API_KEY`（必需） |
 | `crossref_tdm` | 出版商在 Crossref 登记的文本挖掘链接 | 知识共享许可为 `open`，否则 `subscribed` | — |
 | `browser` | 用户逐篇选择，由当前 Chrome 或 Edge 下载 | `subscribed` | 本机拾穗扩展 |
-| `instsci` | 可选的独立浏览器适配器，不复用日常浏览器登录态 | `subscribed` | 本机从固定的上游提交安装 CLI |
+| `instsci` | 用户逐篇选择，由独立浏览器用学校订阅下载，不复用日常浏览器登录态 | `subscribed` | 本机从固定的上游提交安装 CLI |
 
 `subscribed` 和 `user_supplied` 的文件不会出现在公开渠道。
 
@@ -107,7 +107,7 @@ data/instsci/venv/bin/cloakbrowser login
 data/instsci/venv/bin/cloakbrowser install
 ```
 
-在 `config/app.yaml` 的 `fulltext` 中启用 `adapter: instsci`，填 `options.institution` 为本人所属订阅机构。`command` 可填 PATH 中的命令，或独立环境中可执行文件的绝对路径（Windows 使用 `Scripts/instsci.exe`）。启用后，此项按配置顺序参加全文回退；放在开放获取来源后，以免不必要地打开独立浏览器。按需在 InstSci 弹出的浏览器中登录，成功后 PDF 进入现有解析流程。只想使用日常浏览器扩展时无需启用。
+在 `config/app.yaml` 的 `fulltext` 中启用 `adapter: instsci`，填 `options.institution` 为本人所属订阅机构。`command` 可填 PATH 中的命令名，或可执行文件路径（相对路径按拾穗仓库根目录解析，默认 `data/instsci/venv/bin/instsci`；Windows 使用 `Scripts/instsci.exe`）。启用后它不参加后台全文回退：在拾穗点「为这篇补 PDF」→「用学校订阅下载（InstSci）」才会运行，一次只处理这一篇。需要时在 InstSci 弹出的浏览器中登录；失败时对话框显示原因，可重试。成功后 PDF 进入现有解析流程。常驻服务（`litgleaner serve`）运行时才会执行下载。只想使用日常浏览器扩展时无需启用。InstSci 子进程只继承路径、临时目录、语言、代理和证书相关的环境变量，`HOME` 指向 `runs_dir/session`，拾穗的密钥不会传给它（[ADR 0028](adr/0028-instsci-on-demand.md)）。
 
 采纳合同：仅接收 `complete/manifest.json` 中 DOI 精确匹配、`status=success`、`verified_match=true` 且位于本次 `complete/pdfs/` 下的文件，再检查 PDF 文件头和字节上限。错误 DOI、未核验文件和附件不入库。回执留在 `runs_dir`（默认 `data/instsci/runs`，不入 Git）；浏览器会话由上游独立管理。超时不删除 broker 仍可能使用的目录。
 

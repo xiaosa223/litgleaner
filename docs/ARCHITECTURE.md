@@ -286,7 +286,7 @@ sources:
 - 游标统一是 ISO 日期，每次与上次窗口重叠几天以接住晚入库的记录（`adapters/common/window.py`）。Zotero 例外：本地模式用加入时间，Web 模式用库版本号。
 - 联系邮箱从 `LITGLEANER_CONTACT_EMAIL` 读取，所有来源共用；可选 key 在配置里用 `optional_env` 声明，缺失时 `doctor` 只警告。
 - 同一个 API 的元数据发现和全文获取是两个独立适配器，分别实现 `Source` 和 `FullTextProvider`。
-- 当前浏览器下载由用户在拾穗发起（单篇或批量），不参加后台全文回退。Chrome 和 Edge 共用 Manifest V3 扩展：绑定的是拾穗数据目录的随机身份（经本地安全检查的只读接口提供），存在扩展本地存储，同一身份的本机页面在浏览器重启或端口变化后自动恢复；只在为该请求创建的标签页抓取。站点权限可逐站授予，也可一次授予全部 HTTPS 站点。正文页 DOI 匹配后取 PDF：同站直接读取，跨站或重定向时在后台标签页导航到 PDF 地址并在落地页内同站读取，WebVPN 页面取与 `citation_pdf_url` 路径一致的已改写同站链接；送回发起请求的原文档。入库沿用上传接口的会话和 CSRF 检查：PDF 内标识符须等于 DOI，没有标识符时首页须含规范化后的论文标题；保存为 `browser`、`subscribed`。批量逐篇执行、间隔至少 5 秒、单批至多 20 篇，遇登录暂停（[ADR 0026](adr/0026-venue-metrics-browser-fulltext-and-workspace.md)）。可选的 InstSci CLI 适配器仍按配置使用独立会话。
+- 当前浏览器下载由用户在拾穗发起（单篇或批量），不参加后台全文回退。Chrome 和 Edge 共用 Manifest V3 扩展：绑定的是拾穗数据目录的随机身份（经本地安全检查的只读接口提供），存在扩展本地存储，同一身份的本机页面在浏览器重启或端口变化后自动恢复；只在为该请求创建的标签页抓取。站点权限可逐站授予，也可一次授予全部 HTTPS 站点。正文页 DOI 匹配后取 PDF：同站直接读取，跨站或重定向时在后台标签页导航到 PDF 地址并在落地页内同站读取，WebVPN 页面取与 `citation_pdf_url` 路径一致的已改写同站链接；送回发起请求的原文档。入库沿用上传接口的会话和 CSRF 检查：PDF 内标识符须等于 DOI，没有标识符时首页须含规范化后的论文标题；保存为 `browser`、`subscribed`。批量逐篇执行、间隔至少 5 秒、单批至多 20 篇，遇登录暂停（[ADR 0026](adr/0026-venue-metrics-browser-fulltext-and-workspace.md)）。可选的 InstSci CLI 同样只由用户逐篇发起，使用独立浏览器会话，不参加后台全文回退；常驻服务用单独的线程和锁执行，失败把原因交还给用户（[ADR 0028](adr/0028-instsci-on-demand.md)）。
 - 各来源的能力和已知限制见 [SOURCES.md](SOURCES.md)。
 
 原始输入留档与离线重放的执行合同：

@@ -54,10 +54,21 @@ def try_interactive_lock(config: LoadedConfig) -> Iterator[bool]:
 
 
 @contextmanager
+def try_institutional_pdf_lock(config: LoadedConfig) -> Iterator[bool]:
+    path = config.path(config.app.database).with_suffix(".institutional-pdf.lock")
+    with _try_lock_path(path) as acquired:
+        yield acquired
+
+
+@contextmanager
 def try_all_run_locks(config: LoadedConfig) -> Iterator[bool]:
     with try_run_lock(config) as main_ok:
         if not main_ok:
             yield False
             return
         with try_interactive_lock(config) as interactive_ok:
-            yield interactive_ok
+            if not interactive_ok:
+                yield False
+                return
+            with try_institutional_pdf_lock(config) as institutional_ok:
+                yield institutional_ok

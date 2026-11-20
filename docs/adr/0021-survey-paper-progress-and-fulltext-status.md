@@ -4,7 +4,7 @@
 
 - 修订：ADR 0016 后果中“舞台没有逐篇论文的标识，卡片不可点击”；ARCHITECTURE.md 第 7.5、12.8 节；docs/SURVEY.md 的 `progress` 字段
 
-现可用已登录的 Chrome 或 Edge 逐篇补 PDF，设置与验收见 [SOURCES.md](../SOURCES.md#全文来源)。本 ADR 的等待进度协议仍适用于后台全文提供方。
+现可用已登录的 Chrome 或 Edge 逐篇补 PDF，设置与验收见 [SOURCES.md](../SOURCES.md#全文来源)。本 ADR 的等待进度协议仍适用于后台全文提供方；InstSci 已改为逐篇请求，不再进入后台等待（[ADR 0028](0028-instsci-on-demand.md)）。
 
 ## 背景
 

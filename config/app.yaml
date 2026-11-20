@@ -36,7 +36,7 @@ backup:
   dir: data/backups
   keep: 14
 # 全文来源按顺序尝试，第一个拿到 PDF 的生效。公开免密钥来源默认开启，需凭据或本地软件的按需开启。
-# 顺序建议：自己的库 → 预印本 → 开放获取聚合 → Crossref TDM → InstSci 可见浏览器机构会话。
+# 后台顺序：自己的库 → 预印本 → 开放获取聚合 → Crossref TDM。InstSci 只在用户逐篇请求时运行。
 fulltext:
   - { adapter: zotero, optional_env: [ZOTERO_API_KEY] }  # 你 Zotero 里已有的 PDF
   - { adapter: arxiv }
@@ -46,10 +46,10 @@ fulltext:
   - { adapter: semantic_scholar, optional_env: [SEMANTIC_SCHOLAR_API_KEY] }
   - { adapter: core, enabled: false, credentials_env: [CORE_API_KEY] }
   - { adapter: crossref_tdm }       # 出版商登记的文本挖掘链接，订阅文章需机构网络
-  - adapter: instsci                  # 本机需安装 InstSci；启用后可见浏览器完成学校认证
+  - adapter: instsci                  # 可选外部 CLI；只处理主动选择的 DOI
     enabled: false
     options:
-      command: instsci
+      command: data/instsci/venv/bin/instsci
       institution: ""                 # 启用前填写本人所属订阅机构
       runs_dir: data/instsci/runs       # 留存清单与诊断，本地且不入 Git
       timeout_seconds: 900

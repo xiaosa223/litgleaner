@@ -17,6 +17,7 @@ from litgleaner.domain.embedding import EmbeddingSettings
 from litgleaner.domain.errors import ConfigError
 from litgleaner.domain.hashing import stable_hash
 from litgleaner.infra.config import AdapterConfig, LoadedConfig
+from litgleaner.ports.fulltext import FullTextProvider
 from litgleaner.ports.secrets import SecretStore
 from litgleaner.ports.source_capture import SourceRecipe
 
@@ -54,12 +55,16 @@ class BuildArgs:
         self.seen[env_name] = bool(value)
         return value
 
-    def options_with_paths(self, *keys: str) -> dict[str, Any]:
-        """把配置里的相对路径换成项目根目录下的绝对路径。"""
+    def options_with_paths(self, *keys: str, commands: tuple[str, ...] = ()) -> dict[str, Any]:
+        """把配置里的相对路径换成项目根目录下的绝对路径；命令只有写成路径时才换。"""
         resolved = dict(self.options)
         for key in keys:
             if key in resolved:
                 resolved[key] = str(self.root / str(resolved[key]))
+        for key in commands:
+            command = str(resolved.get(key, ""))
+            if "/" in command or "\\" in command:
+                resolved[key] = str(self.root / command)
         return resolved
 
     @property
@@ -80,19 +85,27 @@ def source_recipe(source: object, adapter: str, args: BuildArgs) -> SourceRecipe
     return SourceRecipe(adapter, options, fields, dict(args.seen), args.contact)
 
 
-def enabled_providers[T](
-    entries: Iterable[AdapterConfig], build: Callable[[AdapterConfig], T]
-) -> tuple[T, ...]:
-    items: list[T] = []
+def fulltext_bindings(
+    entries: Iterable[AdapterConfig], build: Callable[[AdapterConfig], FullTextProvider]
+) -> tuple[tuple[FullTextProvider, ...], FullTextProvider | None]:
+    automatic: list[FullTextProvider] = []
+    institutional = None
     for entry in entries:
         if not entry.enabled:
             continue
         try:
-            items.append(build(entry))
+            provider = build(entry)
         except ConfigError as error:
             if not can_skip_auto_zotero(entry, error):
                 raise
-    return tuple(items)
+            continue
+        if entry.adapter == "instsci":
+            if institutional is not None:
+                raise ConfigError("机构下载仅支持一个 InstSci 会话配置")
+            institutional = provider
+        else:
+            automatic.append(provider)
+    return tuple(automatic), institutional
 
 
 def _llm_key(args: BuildArgs) -> str | None:

@@ -1,6 +1,7 @@
 """通过 InstSci 的可见浏览器工作流获取机构订阅论文全文。"""
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -19,6 +20,37 @@ from litgleaner.ports.fulltext import FullText, FullTextRequest
 
 _RUN_LOCK = threading.Lock()
 _PDF_MAGIC = b"%PDF-"
+_BROWSER_ENV = frozenset(
+    {
+        "PATH",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "SYSTEMROOT",
+        "WINDIR",
+        "COMSPEC",
+        "LANG",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "REQUESTS_CA_BUNDLE",
+    }
+)
+
+
+def _browser_env(runs: Path) -> dict[str, str]:
+    home = (runs / "session").resolve()
+    home.mkdir(mode=0o700, exist_ok=True)
+    env = {key: value for key, value in os.environ.items() if key.upper() in _BROWSER_ENV}
+    return {
+        **env,
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "CLOAKBROWSER_CACHE_DIR": str(home / "cloakbrowser"),
+    }
 
 
 class InstSciOptions(FullTextOptions):
@@ -46,7 +78,7 @@ class InstSciFullText:
         if command is None:
             raise ConfigError(
                 f"已启用 InstSci 全文来源，但找不到命令 {self._options.command!r}；"
-                "请按 docs/SOURCES.md 安装 InstSci CLI"
+                "请按 docs/SOURCES.md 安装独立的 InstSci CLI"
             )
         # InstSci 维护单一的持久浏览器会话；串行运行，避免并发任务互相抢占登录窗口。
         with _RUN_LOCK:
@@ -75,6 +107,7 @@ class InstSciFullText:
         try:
             completed = subprocess.run(
                 args,
+                env=_browser_env(root.parent),
                 stdin=subprocess.DEVNULL,
                 check=False,
                 timeout=self._options.timeout_seconds,

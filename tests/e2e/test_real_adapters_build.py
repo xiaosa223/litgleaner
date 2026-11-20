@@ -84,8 +84,8 @@ def test_every_template_entry_builds(config: Path):
         "semantic_scholar",
         "core",
         "crossref_tdm",
-        "instsci",
     ]
+    assert ctx.institutional_fulltext and ctx.institutional_fulltext.name == "instsci"
 
 
 def test_template_covers_every_registered_real_adapter(config: Path):

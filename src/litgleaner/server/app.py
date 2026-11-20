@@ -9,8 +9,17 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
-from litgleaner.application import catalog, inbox, reader, search, translation, translation_plan
+from litgleaner.application import (
+    catalog,
+    inbox,
+    institutional_pdf,
+    reader,
+    search,
+    translation,
+    translation_plan,
+)
 from litgleaner.application.context import AppContext
+from litgleaner.application.institutional_pdf import InstitutionalPdf
 from litgleaner.domain.errors import (
     BudgetExceeded,
     ConfigError,
@@ -96,6 +105,16 @@ def _recommendation_routes(app: FastAPI) -> None:
         offset: int = Query(0, ge=0),
     ) -> reader.RecommendationPage:
         return reader.recommendation_page(ctx, topic_id, fresh_only, limit, offset)
+
+
+def _institutional_pdf_routes(app: FastAPI) -> None:
+    @app.get("/api/papers/{paper_id}/institutional-pdf")
+    def institutional_pdf_status(ctx: Context, paper_id: str) -> InstitutionalPdf:
+        return institutional_pdf.status(ctx, paper_id)
+
+    @app.post("/api/papers/{paper_id}/institutional-pdf", status_code=202)
+    def institutional_pdf_queue(ctx: Context, paper_id: str) -> InstitutionalPdf:
+        return institutional_pdf.queue(ctx, paper_id)
 
 
 def _paper_routes(app: FastAPI) -> None:
@@ -286,6 +305,7 @@ def _install_routes(
     _session_routes(app, security)
     _recommendation_routes(app)
     _paper_routes(app)
+    _institutional_pdf_routes(app)
     _user_routes(app)
     _inbox_routes(app)
     install_model_routes(app)

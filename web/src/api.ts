@@ -5,6 +5,7 @@ import type {
   ConceptState, Grouping, MyConceptsPage, PaperConceptState, PendingPage, PersonalDetail, RecallView, ReviewSession, ReviewSummary, Stance, StatusFilter,
 } from "./knowledgeBase";
 import type { Identified } from "./identify";
+import type { InstitutionalPdf } from "./institutionalPdf";
 import type { CatalogBody, CatalogResult, ModelBody, ModelSettingsView, ProbeResult } from "./modelForm";
 import type { AgentProbeResult, AgentSettingsBody, AgentSettingsView } from "./localAgents";
 import type { CodexModel, CodexSnapshot, CodexTurnBody } from "./chat/codexTypes";
@@ -217,6 +218,8 @@ export const api = {
   translateMany: (id: string, indices: number[], handlers: TranslationHandlers) =>
     streamTranslation(`${paperPath(id)}/translate`, { indices }, handlers),
   paper: (id: string) => get<PaperView>(paperPath(id)),
+  institutionalPdf: (id: string) => get<InstitutionalPdf>(`${paperPath(id)}/institutional-pdf`),
+  requestInstitutionalPdf: (id: string) => send<InstitutionalPdf>("POST", `${paperPath(id)}/institutional-pdf`),
   openPaper: (id: string) => send<NonNullable<PaperView["reading"]>>("POST", `${paperPath(id)}/open`),
   document: (id: string) => get<DocumentView>(`${paperPath(id)}/document`),
   pdfUrl: (id: string) => `${paperPath(id)}/pdf`,

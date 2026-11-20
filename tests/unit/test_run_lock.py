@@ -112,7 +112,12 @@ def test_windows_flush_failure_is_not_mistaken_for_contention(monkeypatch):
 
 @pytest.mark.parametrize(
     ("owner", "expected_locks"),
-    [(shared.run_lock, 2), (shared.try_run_lock, 1), (lock_mod.try_interactive_lock, 1)],
+    [
+        (shared.run_lock, 3),
+        (shared.try_run_lock, 1),
+        (lock_mod.try_interactive_lock, 1),
+        (lock_mod.try_institutional_pdf_lock, 1),
+    ],
 )
 def test_windows_public_context_closes_handle_after_body_error(
     tmp_path, monkeypatch, owner, expected_locks
@@ -131,6 +136,7 @@ def test_windows_public_context_closes_handle_after_body_error(
     if owner is shared.run_lock:
         assert (tmp_path / "data.lock").read_bytes() == b"\0"
         assert (tmp_path / "data.interactive.lock").read_bytes() == b"\0"
+        assert (tmp_path / "data.institutional-pdf.lock").read_bytes() == b"\0"
 
 
 @pytest.mark.parametrize(

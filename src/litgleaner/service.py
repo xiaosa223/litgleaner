@@ -24,6 +24,7 @@ from litgleaner.adapters.llm.local_agent import close_local_agents
 from litgleaner.adapters.secrets import SystemSecretStore
 from litgleaner.application.context import AppContext
 from litgleaner.application.inbound import apply_click
+from litgleaner.application.institutional_pdf import InstitutionalPdfStage
 from litgleaner.application.pipeline import (
     RunReport,
     has_batch_on_demand_work,
@@ -33,6 +34,7 @@ from litgleaner.application.pipeline import (
     run_batch_on_demand,
     run_interactive,
     run_scheduled_pipeline,
+    run_stage,
 )
 from litgleaner.application.venue_sync import sync_if_due as sync_venues_if_due
 from litgleaner.bootstrap import build_feishu_listener
@@ -42,7 +44,7 @@ from litgleaner.domain.errors import (
 from litgleaner.infra.config import LoadedConfig
 from litgleaner.infra.db.backup import ensure_daily_snapshot
 from litgleaner.infra.instance_identity import load_instance_id
-from litgleaner.infra.run_lock import try_interactive_lock, try_run_lock
+from litgleaner.infra.run_lock import try_institutional_pdf_lock, try_interactive_lock, try_run_lock
 from litgleaner.ports.inbound import CardClick
 from litgleaner.ports.secrets import SecretStore
 from litgleaner.server.app import create_app
@@ -172,6 +174,7 @@ class Service:
         self._spawn("litgleaner-http", lambda: server.run(sockets=[sock]))
         self._spawn("litgleaner-scheduler", self._schedule)
         self._spawn("litgleaner-interactive", self._serve_interactive)
+        self._spawn("litgleaner-institutional-pdf", self._serve_institutional_pdf)
         self._wait_until_listening()
         self._spawn("litgleaner-channel", self._listen)
 
@@ -292,6 +295,21 @@ class Service:
                 )
         except Exception:
             logger.exception("期刊开放指标同步失败，将在后续调度重试")
+
+    def _serve_institutional_pdf(self) -> None:
+        stage = InstitutionalPdfStage()
+        while not self._stop.wait(ON_DEMAND_TICK_SECONDS):
+            try:
+                ctx = self._models.snapshot()
+                if ctx.institutional_fulltext is None or not ctx.store.jobs.due(
+                    stage.name, ctx.now_iso()
+                ):
+                    continue
+                with try_institutional_pdf_lock(self._config) as acquired:
+                    if acquired:
+                        run_stage(ctx, stage)
+            except Exception:
+                logger.exception("处理机构 PDF 下载任务时出错")
 
     def _serve_on_demand(self, seconds: float) -> None:
         ticks = max(1, int(seconds // ON_DEMAND_TICK_SECONDS))
