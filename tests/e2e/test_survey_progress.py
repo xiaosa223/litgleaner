@@ -9,6 +9,7 @@ from litgleaner.application.pipeline import run_on_demand
 from litgleaner.application.survey_ingest import prepare
 from litgleaner.domain.errors import WaitingForWork
 from litgleaner.domain.paper import SourceRecord
+from litgleaner.domain.venues import VenueCatalog, VenueEntry
 from litgleaner.ports.store import FullTextState, JobSpec
 from tests.e2e.test_survey_server_cli import BASE, _confirm, _preview, survey_ui
 from tests.helpers.pdf import make_pdf
@@ -57,6 +58,9 @@ def test_provider_wait_is_visible_in_paper_and_attention_without_new_model_calls
         "fulltext_source",
         "score",
         "pdf_missing",
+        "venue",
+        "issn",
+        "publication",
     }
     assert paper["title"] == "Alpha methods"
     assert paper["stage"] == "acquire" and paper["state"] == "waiting"
@@ -213,3 +217,49 @@ def test_progress_survives_removed_topic_and_rubric_configuration(survey_ui):
     response = client.get(f"{BASE}/runs/{work.run_id}")
     assert response.status_code == 200
     assert len(response.json()["progress"]["papers"]) == 1
+
+
+def test_progress_groups_candidates_by_venue_with_metric_and_preprint_counts(survey_ui):
+    harness, source, client, csrf = survey_ui
+    known = VenueEntry(name="Known Journal", issn="2041-1723", tier="Q1", impact_factor=3.5)
+    harness.ctx = replace(harness.ctx, venue_catalog=VenueCatalog(entries=(known,)))
+    source.records = (
+        SourceRecord(title="By issn", abstract="alpha", doi="10.1000/a", issn="20411723"),
+        SourceRecord(title="By name", abstract="alpha", doi="10.1000/b", venue="known journal"),
+        SourceRecord(title="Preprint", abstract="alpha", doi="10.1000/d", arxiv_id="2601.00001"),
+        SourceRecord(title="Other", abstract="alpha", doi="10.1000/c", venue="Other Venue"),
+    )
+    plan = _preview(client, csrf)
+    run_id = _confirm(client, csrf, plan["id"]).json()["run_id"]
+    prepare(harness.ctx, harness.ctx.store.surveys.preview(plan["id"]), run_id, 1)
+    progress = client.get(f"{BASE}/runs/{run_id}").json()["progress"]
+    rows = {row["title"]: row for row in progress["papers"]}
+    assert rows["By issn"]["issn"] == "20411723"
+    assert rows["By issn"]["publication"] == {
+        "tier": "Q1",
+        "has_impact_factor": True,
+        "preprint": False,
+    }
+    assert rows["By name"]["venue"] == "known journal"
+    assert rows["Preprint"]["publication"] == {
+        "tier": None,
+        "has_impact_factor": False,
+        "preprint": True,
+    }
+    assert progress["venues"] == {
+        "total": 4,
+        "with_metrics": 2,
+        "preprints": 1,
+        "items": [
+            {"name": "Known Journal", "count": 2, "tier": "Q1", "preprint": False},
+            {"name": "Other Venue", "count": 1, "tier": None, "preprint": False},
+            {"name": None, "count": 1, "tier": None, "preprint": True},
+        ],
+    }
+
+
+def test_uncollected_progress_has_empty_venue_summary(survey_ui):
+    _, _, client, csrf = survey_ui
+    plan = _preview(client, csrf)
+    progress = _confirm(client, csrf, plan["id"]).json()["progress"]
+    assert progress["venues"] == {"total": 0, "with_metrics": 0, "preprints": 0, "items": []}

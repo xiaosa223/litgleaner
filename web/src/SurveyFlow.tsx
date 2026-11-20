@@ -85,7 +85,7 @@ const TITLES: Record<SurveyFlowState["kind"], string> = { searching: "正在检�
 
 export function SurveyFlow({ state, topicId }: { state: SurveyFlowState; topicId: string }) {
   const [layout, setLayout] = useState<StageLayout>({ compact: false, failure: null, columnPx: null });
-  const [filter, setFilter] = useQueryField<PaperFilter>("stage", "all");
+  const [filter, setFilter] = useQueryField<PaperFilter>("stage", "all", undefined, "push");
   const progress = state.kind === "running" ? state.run?.progress ?? null : null;
   const candidates = state.kind === "previewed" ? state.candidates : null;
   const view = useMemo(() => describe(state), [state.kind, progress, candidates]);

@@ -4,9 +4,9 @@ import { parseChanged, parseNote, PARSE_POLL_LIMIT, PARSE_POLL_MS } from "./pars
 import { api } from "./api";
 import { FlowView, type FlowTranslation } from "./FlowView";
 import { MetadataPrompt } from "./panel/Metadata";
-import { Panel, type Tab } from "./panel/Panel";
+import { Panel, PANEL_TABS, type Tab } from "./panel/Panel";
 import { pageFromSearch, paperPageLink } from "./pageLink";
-import { navigate } from "./router";
+import { navigate, updateQuery, useQueryField } from "./router";
 import { selectForQa, type QaSelection } from "./qa";
 import { AttachPdf } from "./AddPaper";
 import { usePdf } from "./pdf";
@@ -88,7 +88,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [costState, reloadCosts] = useAsync(() => api.costs(paperId), [paperId]);
   const [preferred, setPreferred] = usePref<View>("view", "pdf");
   const [facets, setFacets] = usePref<boolean>("facets", false);
-  const [tab, setTab] = useState<Tab>("guide");
+  const [tab, setTab] = useQueryField<Tab>("side", "guide", PANEL_TABS);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const [focus, setFocus] = useState<(Focus & { quote: string | null }) | null>(null);
   const [selection, setSelection] = useState<TextSelection | null>(null);
@@ -145,11 +145,11 @@ export function Reader({ paperId }: { paperId: string }) {
   // 目录在 1180 像素以上停靠在左侧，侧栏在 820 像素以上停靠在右侧；更窄时是浮层，默认收起
   const tocDocked = useMedia("(min-width: 1180px)");
   const toc = useColumn("toc", { docked: tocDocked, autoOpen: useMedia("(min-width: 1440px)"), yielding: showBilingual || showParallel });
-  const panel = useColumn("panel", { docked: useMedia("(min-width: 820px)"), autoOpen: useMedia("(min-width: 1024px)"), yielding: showBilingual || showParallel });
+  const panel = useColumn("assistant", { docked: useMedia("(min-width: 820px)"), autoOpen: useMedia("(min-width: 1024px)"), yielding: showBilingual || showParallel });
   const ask = (quote: string | null, page: number | null = null) => {
     try { setAskQuote(selectForQa(quote, page)); }
     catch (cause) { toast(cause instanceof Error ? cause.message : "无法引用这段选区"); return; }
-    setTab("qa");
+    updateQuery({ side: "qa", ask: null });
     panel.show();
   };
 

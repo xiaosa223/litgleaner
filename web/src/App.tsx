@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { GoalProfiles } from "./GoalLabel";
 import { AddPaper } from "./AddPaper";
 import { api } from "./api";
-import { ChatPage } from "./pages/Chat";
 import { LibraryChatProvider } from "./chat/LibraryAssistant";
 import { Knowledge } from "./pages/Knowledge";
 import { Library } from "./pages/Library";
@@ -72,7 +71,6 @@ export function App() {
           {route.name === "topic" && <TopicPage key={route.topicId} topicId={route.topicId} inbox={inbox} reload={reload} />}
           {route.name === "library" && <Library onAdd={add} />}
           {route.name === "knowledge" && <Knowledge />}
-          {route.name === "chat" && <ChatPage />}
           {route.name === "settings" && <Settings />}
         </Shell>
       )}

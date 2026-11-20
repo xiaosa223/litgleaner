@@ -20,6 +20,7 @@ from litgleaner.application.inbound import apply_click
 from litgleaner.application.library import find_paper, record_action, require_library
 from litgleaner.application.pipeline import run_pipeline
 from litgleaner.application.stale import report as stale_report
+from litgleaner.application.survey_plan import require_topic
 from litgleaner.application.topic_export import (
     ReferenceFormat,
     TableFormat,
@@ -244,7 +245,8 @@ def export_outline(
     ctx = context_or_exit(config)
     try:
         if result is not None:
-            typer.echo(render_outline(outline.result(ctx, topic, result)), nl=False)
+            saved = outline.result(ctx, topic, result)
+            typer.echo(render_outline(saved, require_topic(ctx, topic).goals), nl=False)
         elif execute:
             with run_lock(load_or_exit(config)):
                 status = outline.queue(ctx, topic, plan or "")

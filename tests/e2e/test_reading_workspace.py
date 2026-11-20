@@ -41,12 +41,16 @@ def test_ranking_preview_compares_same_papers_without_writes_or_model_calls(harn
             (row["title"], row["before_rank"], row["after_rank"]) for row in preview["rows"]
         ] == [("Novelty", 2, 1), ("Relevance", 1, 2)]
         assert len(preview["rows"][0]["changed_levels"]) == 2
+        assert preview["changed_total"] == 2
+        assert sum(item["after"] for item in preview["tier_counts"]) == 2
         body["dimensions"][0]["question"] += " 有哪些证据？"
         assert client.post(f"{RUBRIC}/preview", json=body).json() == {
             "state": "reassessment_required",
             "comparable": 0,
             "missing": 2,
             "rows": [],
+            "changed_total": 0,
+            "tier_counts": [],
         }
         assert client.get(RUBRIC).json() == baseline
         coverage = client.get(f"/api/topics/{TOPIC}/survey/goals")
@@ -79,6 +83,7 @@ def test_publication_import_groups_issn_and_preserves_metrics_across_imports(har
             assert response.status_code == 200, response.text
         catalog = client.get(VENUES).json()
         (entry,) = catalog["entries"]
+        shown = {**entry, "open": None}
         assert entry["publisher"] == "Publisher" and entry["indexes"] == ["SCIE"]
         assert [(m["year"], m["system"], m["tier"], m["source"]) for m in entry["metrics"]] == [
             (2025, "CAS", "2区", "Archive"),
@@ -86,8 +91,8 @@ def test_publication_import_groups_issn_and_preserves_metrics_across_imports(har
             (2024, "JCR", "Q2", "Institution"),
         ]
         for slug, expected in (
-            ("known-venue", entry),
-            ("legacy-venue-name", entry),
+            ("known-venue", shown),
+            ("legacy-venue-name", shown),
             ("namesake", None),
         ):
             (key,) = harness.ctx.store.papers.find_ids_by_aliases(
@@ -98,7 +103,7 @@ def test_publication_import_groups_issn_and_preserves_metrics_across_imports(har
             harness.ctx.store.reader.set_state(key, "queued", None, harness.ctx.now_iso())
         library = client.get("/api/library").json()
         assert {item["title"]: item["publication"] for item in library["items"]} == {
-            "Known venue": entry,
-            "Legacy venue name": entry,
+            "Known venue": shown,
+            "Legacy venue name": shown,
             "Namesake": None,
         }

@@ -19,8 +19,10 @@ from litgleaner.application.survey import (
 from litgleaner.application.survey_active import ActiveSurvey, active_surveys
 from litgleaner.application.survey_plan import require_topic
 from litgleaner.application.survey_results import goal_coverage
+from litgleaner.application.survey_venues import VenueSummary
 from litgleaner.application.topic_profile import ProfileGuess, infer_profile
 from litgleaner.application.topic_setup import MAX_GOALS, MAX_NAME, TopicSummary, topic_summaries
+from litgleaner.application.topic_venues import topic_venues
 from litgleaner.domain.errors import ConfigError, InvalidRequest
 from litgleaner.domain.survey import SurveyPreview, SurveyRound
 from litgleaner.ports.topic_settings import TopicFields, TopicSettings
@@ -97,6 +99,10 @@ def _install_survey_results(app: FastAPI) -> None:
     ) -> tuple[SurveyRound, ...]:
         require_topic(ctx, topic_id)
         return ctx.store.surveys.rounds(topic_id, limit=limit)
+
+    @app.get("/api/topics/{topic_id}/survey/venues")
+    def survey_venues(ctx: Context, topic_id: str) -> VenueSummary:
+        return topic_venues(ctx, topic_id)
 
     @app.get("/api/topics/{topic_id}/survey/goals")
     def survey_goals(ctx: Context, topic_id: str) -> dict[str, int]:

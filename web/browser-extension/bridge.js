@@ -1,6 +1,17 @@
 (() => {
   const notify = (type, fields = {}) => window.postMessage({ from: "litgleaner-extension", type, ...fields }, location.origin);
   let active = null;
+  let identity = null;
+
+  async function appIdentity() {
+    identity ??= fetch("/api/instance", { redirect: "error" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => (typeof body?.instance_id === "string" ? body.instance_id : null))
+      .catch(() => null);
+    const value = await identity;
+    if (value === null) identity = null;
+    return value;
+  }
 
   function cancel(request) {
     active = null;
@@ -39,12 +50,12 @@
     }
     if (type === "probe") {
       try {
-        const version = await chrome.runtime.sendMessage({ type: "version" });
+        const version = await chrome.runtime.sendMessage({ type: "version", identity: await appIdentity() });
         if (version) notify("available", { automatic: version.automatic === true });
       } catch { return; }
     } else if (type === "focus" && typeof requestId === "string") {
       try {
-        const response = await chrome.runtime.sendMessage({ type, requestId });
+        const response = await chrome.runtime.sendMessage({ type, requestId, identity: await appIdentity() });
         if (!response?.ok) notify("browser-attention", { requestId, reason: "closed" });
       } catch {
         notify("browser-attention", { requestId, reason: "closed" });
@@ -65,7 +76,7 @@
         const paper = await response.json();
         if (active !== request) return;
         if (!paper.doi || paper.has_pdf) throw new Error();
-        const prepared = await chrome.runtime.sendMessage({ type, paperId, requestId, doi: paper.doi });
+        const prepared = await chrome.runtime.sendMessage({ type, paperId, requestId, doi: paper.doi, identity: await appIdentity() });
         if (active !== request) return;
         if (!prepared?.ok) throw new Error();
         notify("prepared", { requestId });
@@ -78,6 +89,10 @@
   });
 
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (sender.id === chrome.runtime.id && !sender.tab && message.type === "identity") {
+      void appIdentity().then((value) => reply({ identity: value, origin: location.origin }), () => reply({ identity: null }));
+      return true;
+    }
     if (sender.id !== chrome.runtime.id || !active || active.requestId !== message.requestId) return;
     if (message.type === "browser-attention") {
       notify(message.type, { requestId: message.requestId, reason: message.reason });

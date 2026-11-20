@@ -63,6 +63,7 @@ class LocalDocumentText:
             authors=xmp_authors or info_authors,
             identifier=None if conflict else next(iter(dois or arxiv), None),
             conflicting_identifiers=conflict,
+            first_page=first_page,
         )
 
     def extract(self, name: str, content: bytes) -> str:

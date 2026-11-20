@@ -7,6 +7,8 @@ import { jobText, money } from "../topicView";
 import { MissingPdf, Modal, SpaLink, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { Wait } from "../Wait";
+import { GoalLabel } from "../GoalLabel";
+import { AttachPdf } from "../AddPaper";
 
 const POLL_MS = 3000;
 
@@ -25,7 +27,7 @@ function OutlineCards({ result }: { result: TopicOutline }) {
         <div key={group.name} className="pcard" style={{ cursor: "default" }}>
           <div className="pcard-top">
             <h3>{group.name}</h3>
-            {group.goal_ids.map((g) => <span key={g} className="badge b-state">{g}</span>)}
+            <span className="goal-refs">{group.goal_ids.map((g) => <GoalLabel key={g} id={g} topicId={result.topic_id} />)}</span>
           </div>
           <p className="pcard-sum">{group.description}</p>
           <ul className="list" style={{ marginTop: 8 }}>
@@ -163,7 +165,7 @@ function OutlineSection({ topicId }: { topicId: string }) {
   );
 }
 
-function PaperComparison({ row }: { row: ComparisonRow }) {
+function PaperComparison({ row, onChange }: { row: ComparisonRow; onChange: () => void }) {
   const ref = useRef<HTMLTableRowElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [clipped, setClipped] = useState(false);
@@ -179,7 +181,7 @@ function PaperComparison({ row }: { row: ComparisonRow }) {
   return (
     <tr ref={ref} data-workspace-anchor={row.paper_id} className={expanded ? "expanded" : undefined}>
       <td><SpaLink className="link" href={paths.paper(row.paper_id)}>{row.title}</SpaLink>
-        {!row.has_pdf && <> <MissingPdf /></>}
+        {!row.has_pdf && <> <MissingPdf /> <AttachPdf paper={{ id: row.paper_id, title: row.title }} onAdded={onChange} /></>}
         {(row.extraction_stale || row.score_stale) && <small className="tag"> · 旧版本</small>}
         {(clipped || expanded) && <button className="linkbtn cmp-toggle" aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}>{expanded ? "收起详情" : "展开详情"}</button>}
@@ -193,7 +195,7 @@ function PaperComparison({ row }: { row: ComparisonRow }) {
 function ComparisonSection({ topicId, onDownload }: {
   topicId: string; onDownload: (task: () => Promise<Blob>, filename: string) => void;
 }) {
-  const [tableState] = useAsync(() => topicApi.comparison(topicId), [topicId]);
+  const [tableState, reloadTable] = useAsync(() => topicApi.comparison(topicId), [topicId]);
   return (
     <section style={{ marginBottom: 28 }}>
       <div className="route-head">
@@ -214,7 +216,7 @@ function ComparisonSection({ topicId, onDownload }: {
               <table className="comparison-table">
                 <colgroup><col className="cmp-title" /><col className="cmp-score" /><col /><col /><col /></colgroup>
                 <thead><tr>{["论文", "分数", "方法", "数据集", "关键结果"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-                <tbody>{tableState.data.rows.map(row => <PaperComparison key={row.paper_id} row={row} />)}</tbody>
+                <tbody>{tableState.data.rows.map(row => <PaperComparison key={row.paper_id} row={row} onChange={reloadTable} />)}</tbody>
               </table>
             </div>
           )
@@ -227,7 +229,7 @@ function ReferencesSection({ topicId, onDownload }: {
   topicId: string; onDownload: (task: () => Promise<Blob>, filename: string) => void;
 }) {
   const toast = useToast();
-  const [refs, setRefs] = useQueryField("refs", "all", ["all", "read"] as const);
+  const [refs, setRefs] = useQueryField("refs", "all", ["all", "read"] as const, "push");
   const onlyRead = refs === "read";
   const [refsState] = useAsync(() => topicApi.references(topicId, onlyRead), [topicId, onlyRead]);
   return (

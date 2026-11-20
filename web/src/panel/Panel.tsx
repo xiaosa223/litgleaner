@@ -10,8 +10,24 @@ import { useGuide } from "../useGuide";
 import { useIndicator } from "../useMotion";
 import type { QaCitation, QaScope, QaSelection } from "../qa";
 import { useMemo } from "react";
+import { useQueryField } from "../router";
 
-export type Tab = "guide" | "qa" | "notes" | "card" | "library";
+const ASK_SCOPES = ["paper", "library"] as const;
+type AskScope = typeof ASK_SCOPES[number];
+
+function ScopeSwitch({ value, onChange, canAsk }: { value: AskScope; onChange: (next: AskScope) => void; canAsk: boolean }) {
+  if (!canAsk) return <span className="tag">全库</span>;
+  return (
+    <div className="seg" role="group" aria-label="问答范围">
+      {([["paper", "本篇"], ["library", "全库"]] as const).map(([key, label]) => (
+        <button key={key} aria-pressed={value === key} onClick={() => onChange(key)}>{label}</button>
+      ))}
+    </div>
+  );
+}
+
+export const PANEL_TABS = ["guide", "qa", "notes", "card"] as const;
+export type Tab = typeof PANEL_TABS[number];
 
 export function Panel(props: {
   open: boolean; tab: Tab; onTab: (tab: Tab) => void; paper: PaperView; canAsk: boolean;
@@ -24,15 +40,17 @@ export function Panel(props: {
   const { open, tab, onTab, paper, canAsk, askQuote, onAskQuote, onChange, onJumpNote, onStatus, onJumpCitation, onJumpSection, onAnswered } = props;
   const tabs: [Tab, string][] = [
     ["guide", "导读"],
-    ...(canAsk ? [["qa", "问答"] as [Tab, string]] : []),
+    ["qa", "问答"],
     ["notes", `笔记${paper.annotations.length > 0 ? ` ${paper.annotations.length}` : ""}`],
     ["card", "读后"],
-    ["library", "全库问答"],
   ];
   const current = tabs.some(([key]) => key === tab) ? tab : "guide";
   const guide = useGuide(paper.paper_id);
   const scope = useMemo<QaScope>(() => ({ scope: "paper", paperId: paper.paper_id }), [paper.paper_id]);
   const threads = useThreads(scope);
+  const [chosenScope, setAskScope] = useQueryField<AskScope>("ask", "paper", ASK_SCOPES);
+  const askScope: AskScope = canAsk ? chosenScope : "library";
+  const scopeSwitch = <ScopeSwitch value={askScope} onChange={setAskScope} canAsk={canAsk} />;
   const tabsRef = useIndicator<HTMLDivElement>();
   const jump = (quote: { page: number; quote: string }) => onJumpCitation({ paper_id: paper.paper_id, ...quote });
   return (
@@ -40,13 +58,13 @@ export function Panel(props: {
       <div className="tabs" role="tablist" ref={tabsRef}>
         {tabs.map(([key, label]) => <button key={key} role="tab" aria-selected={current === key} onClick={() => onTab(key)}>{label}</button>)}
       </div>
-      {canAsk && <div className="qa-panel" hidden={current !== "qa"}>
-        <ChatView scope={scope} threads={threads} quote={askQuote} onClearQuote={() => onAskQuote(null)} onJump={onJumpCitation}
+      {canAsk && <div className="qa-panel" hidden={current !== "qa" || askScope !== "paper"}>
+        <ChatView scope={scope} threads={threads} scopeSwitch={scopeSwitch} quote={askQuote} onClearQuote={() => onAskQuote(null)} onJump={onJumpCitation}
           onAnswered={onAnswered} onSaved={onChange} showThreads
           savedQuestions={paper.annotations.flatMap((note) => note.qa_question_id ? [note.qa_question_id] : [])} />
       </div>}
-      {current === "library" && <LibraryAssistant />}
-      {current !== "qa" && current !== "library" && (
+      {current === "qa" && askScope === "library" && <LibraryAssistant scopeSwitch={scopeSwitch} />}
+      {current !== "qa" && (
           <div className="tabbody">
             {current === "guide" && <GuideTab paper={paper} guide={guide} onJump={jump} onJumpSection={onJumpSection} onOpenCard={() => onTab("card")} onChange={onChange} />}
             {current === "notes" && <NotesTab paperId={paper.paper_id} annotations={paper.annotations} onChange={onChange} onJump={onJumpNote} />}

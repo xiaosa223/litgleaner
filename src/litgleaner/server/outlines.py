@@ -60,7 +60,7 @@ def _install_download(app: FastAPI) -> None:
     def download(ctx: Context, topic_id: str, result_id: str = Query(min_length=1)) -> Response:
         saved = outline.result(ctx, topic_id, result_id)
         return Response(
-            render_outline(saved),
+            render_outline(saved, require_topic(ctx, topic_id).goals),
             media_type="text/markdown",
             headers={
                 "Content-Disposition": 'attachment; filename="litgleaner-outline.md"',

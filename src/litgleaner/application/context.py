@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from litgleaner.application.activity import ActivityBoard
 from litgleaner.application.llm_gateway import LLMGateway
 from litgleaner.application.qa_live import QALive
+from litgleaner.application.venue_board import VenueSyncBoard
 from litgleaner.domain.chunker import ChunkerConfig
 from litgleaner.domain.embedding import EmbeddingSettings
 from litgleaner.domain.glossary import Glossary
@@ -33,6 +34,7 @@ from litgleaner.ports.source import Source
 from litgleaner.ports.source_capture import SourceCapture
 from litgleaner.ports.store import Store
 from litgleaner.ports.topic_draft import TopicDraftStore
+from litgleaner.ports.venues import VenueDirectory
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,8 @@ class AppContext:
     structured_parsers: Mapping[StructuredFormat, StructuredParser] = field(default_factory=dict)
 
     venue_catalog: VenueCatalog = field(default_factory=VenueCatalog)
+    venue_directory: VenueDirectory | None = None
+    venue_sync: VenueSyncBoard = field(default_factory=VenueSyncBoard)
     preprint_alias: Callable[[Alias], bool] = field(
         default=lambda alias: alias.scheme == "preprint"
     )

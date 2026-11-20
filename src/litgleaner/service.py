@@ -20,6 +20,7 @@ from pathlib import Path
 import uvicorn
 
 from litgleaner.adapters.feishu.listener import FeishuListener
+from litgleaner.adapters.llm.local_agent import close_local_agents
 from litgleaner.adapters.secrets import SystemSecretStore
 from litgleaner.application.context import AppContext
 from litgleaner.application.inbound import apply_click
@@ -33,16 +34,19 @@ from litgleaner.application.pipeline import (
     run_interactive,
     run_scheduled_pipeline,
 )
+from litgleaner.application.venue_sync import sync_if_due as sync_venues_if_due
 from litgleaner.bootstrap import build_feishu_listener
 from litgleaner.domain.errors import (
     ConfigError,
 )
 from litgleaner.infra.config import LoadedConfig
 from litgleaner.infra.db.backup import ensure_daily_snapshot
+from litgleaner.infra.instance_identity import load_instance_id
 from litgleaner.infra.run_lock import try_interactive_lock, try_run_lock
 from litgleaner.ports.inbound import CardClick
 from litgleaner.ports.secrets import SecretStore
 from litgleaner.server.app import create_app
+from litgleaner.server.codex_workspace import CodexWorkspace
 from litgleaner.server.security import LocalSecurity
 from litgleaner.service_models import ModelRuntime
 
@@ -109,6 +113,7 @@ class Service:
         self._interactive_ready = threading.Event()
         self._threads: list[threading.Thread] = []
         self._server: uvicorn.Server | None = None
+        self._codex_workspace: CodexWorkspace | None = None
         self._security: LocalSecurity | None = None
         self._backup_day: date | None = None
         self._backup_path: Path | None = None
@@ -137,7 +142,10 @@ class Service:
         else:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", self._port))
-        self._security = LocalSecurity(port=sock.getsockname()[1])
+        self._security = LocalSecurity(
+            port=sock.getsockname()[1],
+            instance_id=load_instance_id(self._config.database_path.parent),
+        )
         app = create_app(
             self._ctx,
             self._security,
@@ -148,7 +156,9 @@ class Service:
             system_settings=self._models,
             rubric_settings=self._models.rubric_settings,
             wake_interactive=self._interactive_ready.set,
+            agent_directory=self._config.database_path.parent / "agent-workspaces",
         )
+        self._codex_workspace = app.state.codex_workspace
         settings = uvicorn.Config(
             app,
             log_level="warning",
@@ -220,6 +230,7 @@ class Service:
     def _schedule(self) -> None:
         while not self._stop.is_set():
             self._backup_if_due()
+            self._sync_venues_if_due()
             try:
                 self._drain_clicks()
                 self._models.reload_topics()
@@ -271,6 +282,17 @@ class Service:
         except Exception:
             logger.exception("每日备份失败，将在后续调度重试")
 
+    def _sync_venues_if_due(self) -> None:
+        """期刊开放指标每 30 天刷新、新出现的 ISSN 次日补齐；失败保留旧值，次日再试。"""
+        try:
+            summary = sync_venues_if_due(self._models.snapshot())
+            if summary is not None:
+                logger.info(
+                    "期刊开放指标已同步：更新 %d，失败 %d", summary.updated, len(summary.failed)
+                )
+        except Exception:
+            logger.exception("期刊开放指标同步失败，将在后续调度重试")
+
     def _serve_on_demand(self, seconds: float) -> None:
         ticks = max(1, int(seconds // ON_DEMAND_TICK_SECONDS))
         for _ in range(ticks):
@@ -305,6 +327,9 @@ class Service:
         for thread in self._threads:
             thread.join(_JOIN_TIMEOUT_SECONDS)
         self._threads.clear()
+        if self._codex_workspace is not None:
+            self._codex_workspace.shutdown()
+        close_local_agents()
 
     def wait(self) -> None:
         """阻塞到 Ctrl-C。"""

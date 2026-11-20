@@ -7,6 +7,7 @@ import type {
 import type { Identified } from "./identify";
 import type { CatalogBody, CatalogResult, ModelBody, ModelSettingsView, ProbeResult } from "./modelForm";
 import type { AgentProbeResult, AgentSettingsBody, AgentSettingsView } from "./localAgents";
+import type { CodexModel, CodexSnapshot, CodexTurnBody } from "./chat/codexTypes";
 import type { QaScope, QaSubmission, QaThread, QaView } from "./qa";
 import type { DraftPreview, DraftStatus, DraftView, QueryBody } from "./topicQuery";
 import type { BackfillPlan, ProfileBody, TopicDetail } from "./topicSettings";
@@ -39,6 +40,9 @@ import type {
   SearchHit,
   TranslationPlan,
   AddedPaper,
+  VenueSummaryView,
+  VenueSyncRun,
+  VenueSyncStatus,
 } from "./types";
 
 export class ApiError extends Error {
@@ -288,6 +292,14 @@ export const api = {
   evaluateRecall: (cardId: string) =>
     send<RecallView>("POST", `/api/knowledge/recalls/${encodeURIComponent(cardId)}/evaluate`),
   models: () => get<ModelSettingsView>("/api/settings/models"),
+  codexModels: () => get<CodexModel[]>("/api/agent/models"),
+  createCodexSession: () => send<{ id: string }>("POST", "/api/agent/sessions"),
+  codexSession: (id: string, signal?: AbortSignal) => get<CodexSnapshot>(`/api/agent/sessions/${encodeURIComponent(id)}`, signal),
+  startCodexTurn: (body: CodexTurnBody) => send<CodexSnapshot>("POST", "/api/agent/turn", body),
+  stopCodexTurn: (id: string) => send<void>("POST", `/api/agent/sessions/${encodeURIComponent(id)}/stop`),
+  steerCodexTurn: (id: string, text: string) => send<void>("POST", `/api/agent/sessions/${encodeURIComponent(id)}/steer`, { text }),
+  decideCodexApproval: (id: string, key: string, accept: boolean) =>
+    send<void>("POST", `/api/agent/sessions/${encodeURIComponent(id)}/approvals/${encodeURIComponent(key)}`, { accept }),
   agents: (refresh = false) => get<AgentSettingsView>(`/api/settings/agents${refresh ? "?refresh=true" : ""}`),
   saveAgents: (body: AgentSettingsBody) => send<AgentSettingsView>("PUT", "/api/settings/agents", body),
   testAgent: (agent: string) => send<AgentProbeResult>("POST", "/api/settings/agents/test", { agent }),
@@ -310,6 +322,8 @@ export const api = {
   }>("/api/settings/embeddings"),
   reembed: () => send<{ created: number; reused: number; skipped: number }>("POST", "/api/settings/embeddings/reembed", {}),
   venues: () => get<VenueCatalogView>("/api/settings/venues"),
+  venueSync: () => get<VenueSyncStatus>("/api/venues/sync"),
+  syncVenues: () => send<VenueSyncRun>("POST", "/api/venues/sync"),
   importVenues: (csvText: string, mode: "merge" | "replace") =>
     send<VenueImportResult>("POST", "/api/settings/venues/import", { csv_text: csvText, mode }),
   rubricCatalog: () => get<RubricCatalogView>("/api/rubrics/catalog"),
@@ -375,6 +389,7 @@ export const topicApi = {
     downloadGet(`${topicPath(id)}/exports/outline?result_id=${encodeURIComponent(resultId)}`),
   rubric: (id: string) => get<TopicRubricView>(`${topicPath(id)}/rubric`),
   surveyGoals: (id: string) => get<Record<string, number>>(`${topicPath(id)}/survey/goals`),
+  surveyVenues: (id: string) => get<VenueSummaryView>(`${topicPath(id)}/survey/venues`),
   previewRubric: (id: string, body: RubricUpdateBody) => send<RankingPreview>("POST", `${topicPath(id)}/rubric/preview`, body),
   saveRubric: (id: string, body: RubricUpdateBody) => send<SavedTopicRubric>("PUT", `${topicPath(id)}/rubric`, body),
   reassessRubric: (id: string) => send<{ queued: number }>("POST", `${topicPath(id)}/rubric/reassess`, {}),

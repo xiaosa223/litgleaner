@@ -3,10 +3,8 @@
 import os
 import plistlib
 import shutil
-import subprocess
 import tempfile
-import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,19 +18,12 @@ from litgleaner.adapters.llm.local_agent_args import (
     AgentId,
     _launch_prefix,
     agent_defaults,
-    build_args,
 )
-from litgleaner.adapters.llm.local_agent_events import AgentEvents
-from litgleaner.adapters.llm.local_agent_output import (
-    _claude_reply,
-    _codex_reply,
-    _Reply,
-)
-from litgleaner.adapters.llm.local_agent_process import (
-    _kill_tree,
-    _run,
-    _run_lines,
-)
+from litgleaner.adapters.llm.local_agent_codex import CodexAppServer
+from litgleaner.adapters.llm.local_agent_output import _Reply
+from litgleaner.adapters.llm.local_agent_process import _run
+from litgleaner.adapters.llm.local_agent_standby import Standby, cli_turn
+from litgleaner.adapters.llm.local_agent_warm import WARM
 from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.errors import LitGleanerError, ModelUsage, PermanentError, TransientError
 from litgleaner.ports.llm import (
@@ -175,27 +166,40 @@ def discover_agents() -> tuple[LocalAgentInfo, ...]:
 
 class LocalAgentOptions(FrozenModel):
     agent: AgentId
-    reasoning_effort: Literal["low", "medium", "high", "xhigh"] | None = None
+    reasoning_effort: Literal["low", "medium", "high", "xhigh"] = "low"
     timeout_seconds: float = Field(default=180, gt=0, le=1800)
     max_output_bytes: int = Field(default=2_000_000, ge=4096, le=10_000_000)
+    idle_seconds: float = Field(default=600, gt=0, le=86400)
+
+
+def close_local_agents() -> None:
+    WARM.close_all()
 
 
 class LocalAgentLLM:
-    """一次请求一个临时会话；连续对话由领读器显式提供经过筛选的历史。"""
+    """每题一个临时会话；预热进程只省启动，连续对话仍由领读器显式提供筛选后的历史。"""
 
     def __init__(self, name: str, options: Mapping[str, Any], api_key: str | None = None) -> None:
         self.name = name
         self._options = parse_options(LocalAgentOptions, options, name)
-        self._active: set[subprocess.Popen[bytes]] = set()
-        self._lock = threading.Lock()
+        self._codex = CodexAppServer(
+            idle_seconds=self._options.idle_seconds, line_limit=self._options.max_output_bytes
+        )
+        self._standby = Standby(
+            idle_seconds=self._options.idle_seconds, limit=self._options.max_output_bytes
+        )
+        WARM.recycle_all()
 
     def price(self, model: str) -> None:
         return None
 
+    def recycle(self) -> None:
+        self._codex.recycle()
+        self._standby.recycle()
+
     def close(self) -> None:
-        with self._lock:
-            for process in self._active:
-                _kill_tree(process)
+        self._codex.close()
+        self._standby.close()
 
     def _executable(self, request: LLMRequest | TextRequest) -> str:
         if request.task != "ask":
@@ -205,44 +209,31 @@ class LocalAgentLLM:
             raise PermanentError("没有找到本机 Agent，请安装后重新检测，或切换为 API 模型")
         return executable
 
-    def _input(self, request: LLMRequest | TextRequest) -> str:
-        if self._options.agent == "qoder":
-            return f"论文问答输入：\n{request.user}"
-        return request.user
+    def _turn(self, request: LLMRequest | TextRequest) -> Generator[str, None, _Reply]:
+        executable = self._executable(request)
+        effort, timeout = self._options.reasoning_effort, self._options.timeout_seconds
+        agent = self._options.agent
+        try:
+            if agent == "codex":
+                return (
+                    yield from self._codex.turn(executable, request, effort=effort, timeout=timeout)
+                )
+            return (
+                yield from cli_turn(
+                    self._standby, executable, agent, request, effort=effort, timeout=timeout
+                )
+            )
+        except OSError:
+            raise PermanentError("无法启动本机 Agent，请在终端检查安装后重新检测") from None
 
     def _reply(self, request: LLMRequest | TextRequest) -> _Reply:
-        executable = self._executable(request)
-        with tempfile.TemporaryDirectory(prefix="litgleaner-agent-") as temporary:
-            directory = Path(temporary)
-            args = build_args(
-                executable,
-                self._options.agent,
-                directory,
-                request,
-                reasoning_effort=self._options.reasoning_effort,
-            )
+        turn = self._turn(request)
+        while True:
             try:
-                code, output, _ = _run(
-                    args,
-                    cwd=directory,
-                    text=self._input(request),
-                    timeout=self._options.timeout_seconds,
-                    limit=self._options.max_output_bytes,
-                    active=self._active,
-                    lock=self._lock,
-                )
-            except OSError:
-                raise PermanentError("无法启动本机 Agent，请在终端检查安装后重新检测") from None
-            if code != 0:
-                raise PermanentError("Agent 连接失败，请在终端检查登录和模型设置后重试")
-            if self._options.agent == "qoder":
-                state = AgentEvents("qoder", request)
-                for line in output.splitlines():
-                    state.accept(line)
-                return state.finish()
-            if self._options.agent == "codex":
-                return _codex_reply(output, request)
-            return _claude_reply(output, request)
+                next(turn)
+            except StopIteration as done:
+                reply: _Reply = done.value
+                return reply
 
     def _response(self, reply: _Reply) -> LLMResponse:
         try:
@@ -261,7 +252,6 @@ class LocalAgentLLM:
         return self._response(self._reply(request))
 
     def stream(self, request: TextRequest) -> Iterator[StreamEvent]:
-        # CLI 一次产出经过协议检查的完整回答，不能将思考/工具事件误当成正文。
         yield Thinking()
         try:
             reply = self._reply(request)
@@ -275,41 +265,16 @@ class LocalAgentLLM:
 
     def complete_stream(self, request: LLMRequest) -> Iterator[StructuredEvent]:
         yield Thinking()
+        turn = self._turn(request)
         try:
-            yield from self._structured_stream(request)
+            while True:
+                try:
+                    delta = next(turn)
+                except StopIteration as done:
+                    yield StructuredDone(self._response(done.value))
+                    return
+                yield TextDelta(delta)
         except (PermanentError, TransientError) as error:
             yield StructuredDone(error=error)
-
-    def _structured_stream(self, request: LLMRequest) -> Iterator[StructuredEvent]:
-        executable = self._executable(request)
-        state = AgentEvents(self._options.agent, request)
-        with tempfile.TemporaryDirectory(prefix="litgleaner-agent-") as temporary:
-            directory = Path(temporary)
-            args = build_args(
-                executable,
-                self._options.agent,
-                directory,
-                request,
-                streaming=True,
-                reasoning_effort=self._options.reasoning_effort,
-            )
-            lines = _run_lines(
-                args,
-                cwd=directory,
-                text=self._input(request),
-                timeout=self._options.timeout_seconds,
-                limit=self._options.max_output_bytes,
-                active=self._active,
-                lock=self._lock,
-            )
-            try:
-                for line in lines:
-                    if delta := state.accept(line):
-                        yield TextDelta(delta)
-                    if state.agent == "codex" and state.reply is not None:
-                        break
-            except OSError:
-                raise PermanentError("无法启动本机 Agent，请在终端检查安装后重新检测") from None
-            finally:
-                lines.close()
-        yield StructuredDone(self._response(state.finish()))
+        finally:
+            turn.close()

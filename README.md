@@ -74,6 +74,10 @@ uv run litgleaner serve        # 只监听本机，打印启动链接并打开�
 
 对比数据见 [docs/experiments/2026-11-05-parser-comparison.md](docs/experiments/2026-11-05-parser-comparison.md)。
 
+## 原生 Codex 侧栏
+
+本机安装并启用 Codex 后，可在阅读器的「问答」或全库助手中切换到「Codex」。在底部添加附件、选模型和思考强度。当前论文和选区随回合提供，Codex 也可以按需检索文库。执行中可以追加文字或停止，刷新后可继续原会话。模型调用使用本机 Codex 配置的账户或提供方。详见 [原生 Codex 阅读侧栏](docs/adr/0027-native-codex-sidebar.md)。
+
 ## 开发检查
 
 ```bash
@@ -84,7 +88,7 @@ uv run lint-imports
 (cd web && pnpm lint && pnpm test)
 ```
 
-调研与阅读工作区回归覆盖真实扩展、未绑定端口、取消下载、入库提交点及模拟学校登录。构建前端并安装 Playwright 后，分别运行 `LITGLEANER_BROWSER=chrome node scripts/check_reading_workspace.cjs` 和 `LITGLEANER_BROWSER=msedge node scripts/check_reading_workspace.cjs`。测试只使用各浏览器的临时配置。
+调研与阅读工作区回归覆盖真实扩展、未绑定端口、取消下载、入库提交点及模拟学校登录。构建前端并安装 Playwright 后，分别运行 `LITGLEANER_BROWSER=chrome node scripts/check_reading_workspace.cjs` 和 `LITGLEANER_BROWSER=msedge node scripts/check_reading_workspace.cjs`。测试只使用各浏览器的临时配置。只检查 Codex 侧栏时，可在同一命令末尾加上 `--codex-only`。
 
 ## 许可证
 

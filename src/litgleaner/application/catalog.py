@@ -4,7 +4,12 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 
 from litgleaner.application.context import AppContext
-from litgleaner.application.reader import InboxItem, TopicProfile, library_item
+from litgleaner.application.reader import (
+    InboxItem,
+    TopicProfile,
+    library_item,
+    with_open_metrics,
+)
 from litgleaner.domain.errors import InvalidRequest
 from litgleaner.ports.catalog import CatalogEntry, CatalogQuery
 
@@ -39,8 +44,9 @@ def library(ctx: AppContext, query: CatalogQuery = _DEFAULT_QUERY) -> LibraryPag
         raise InvalidRequest("阅读状态无效")
     result = ctx.store.catalog.page(query)
     topics = tuple(TopicProfile(t.id, t.name, t.goals) for t in ctx.topics.values())
+    items = tuple(_item(ctx, entry, query.topic_id) for entry in result.entries)
     return LibraryPage(
-        tuple(_item(ctx, entry, query.topic_id) for entry in result.entries),
+        with_open_metrics(ctx, (items,))[0],
         result.total,
         result.counts,
         topics,

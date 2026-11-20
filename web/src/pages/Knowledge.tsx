@@ -59,14 +59,14 @@ function Notes() {
 }
 
 export function Knowledge() {
-  const [tab, setTab] = useQueryField<Tab>("tab", "concepts", TAB_ORDER);
+  const [tab, setTab] = useQueryField<Tab>("tab", "concepts", TAB_ORDER, "push");
   const [version, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);
   const tabsRef = useIndicator<HTMLDivElement>();
   const panesRef = usePaneSlide<HTMLDivElement>(TAB_ORDER, tab);
   const tabs: [Tab, string][] = [["concepts", "概念"], ["notes", "笔记"]];
   return (
-    <div className="screen-in wide">
+    <div className="screen-in">
       <div className="screen-head">
         <h1>知识库</h1><span className="sub">你在学的概念、写过的话和笔记</span>
         <SpaLink className="ghost head-action" href={`${paths.settings}#export`}>导出 Markdown</SpaLink>

@@ -16,6 +16,8 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 SESSION_COOKIE = "litgleaner_session"
 CSRF_HEADER = "x-csrf-token"
 LAUNCH_PATH = "/launch"
+AGENT_KNOWLEDGE_PATH = "/api/agent/knowledge"
+AGENT_TURN_PATH = "/api/agent/turn"
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _LOOPBACK_NAMES = ("127.0.0.1", "localhost")
 MAX_BODY_BYTES = 64 * 1024  # 批注上限 2 万字，UTF-8 下也远小于这个值
@@ -55,8 +57,10 @@ class LocalSecurity:
         max_sessions: int = _MAX_SESSIONS,
         idle_seconds: float = _IDLE_SECONDS,
         now: Callable[[], float] = time.monotonic,
+        instance_id: str | None = None,
     ) -> None:
         self.port = port
+        self.instance_id = instance_id
         self.launch_token = launch_token or secrets.token_urlsafe(32)
         # 会话 → (CSRF 令牌, 最近使用时间)，最久没用的在前；超过上限或闲置太久就作废
         self._sessions: OrderedDict[str, tuple[str, float]] = OrderedDict()
@@ -123,7 +127,11 @@ def _body_problem(request: Request) -> Response | None:
         if "transfer-encoding" in request.headers:
             return _deny(request, 411, "需要 Content-Length")
         return None
-    limits = {UPLOAD_PATH: MAX_UPLOAD_BYTES, DOCUMENT_PATH: MAX_DOCUMENT_BYTES}
+    limits = {
+        UPLOAD_PATH: MAX_UPLOAD_BYTES,
+        DOCUMENT_PATH: MAX_DOCUMENT_BYTES,
+        AGENT_TURN_PATH: 28 * 1024 * 1024,
+    }
     limit = limits.get(request.url.path, MAX_BODY_BYTES)
     if not length.isdigit() or int(length) > limit:
         return _deny(request, 413, "请求内容过大")
@@ -154,7 +162,7 @@ def _session_problem(security: LocalSecurity, request: Request) -> Response | No
 
 def _check(security: LocalSecurity, request: Request) -> Response | None:
     problem = _source_problem(security, request)
-    if problem or request.url.path == LAUNCH_PATH:
+    if problem or request.url.path in {LAUNCH_PATH, AGENT_KNOWLEDGE_PATH}:
         return problem
     return _session_problem(security, request)
 

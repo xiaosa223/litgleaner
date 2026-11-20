@@ -56,14 +56,13 @@ for name, group in (
     ("feishu", feishu_app),
     ("export", export_app),
     ("memory", memory_app),
+    ("venues", cli_shared.venues_app),
 ):
     app.add_typer(group, name=name)
 app.command("stale")(stale_command)
 app.command("reextract")(cli_library.reextract_command)
 topic_app.command("draft")(cli_shared.topic_draft_command)
-SinceOption = Annotated[
-    datetime | None, typer.Option(formats=["%Y-%m-%d"], help="只处理此日期之后的论文")
-]
+SinceOption = cli_shared.SinceOption
 
 
 def _print_plan(plan: WorkPlan, dry_run: bool, action: str) -> None:

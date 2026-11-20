@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from litgleaner.application.activity import Activity
+from litgleaner.application.survey_venues import PaperVenue
 from litgleaner.domain.keyword_filter import filter_keywords
 from litgleaner.domain.timestamps import timestamp
 from litgleaner.domain.topic import TopicQuery
@@ -23,6 +24,9 @@ class PaperProgress:
     fulltext_source: str | None
     score: float | None
     pdf_missing: bool
+    venue: str | None = None
+    issn: str | None = None
+    publication: PaperVenue | None = None
 
 
 @dataclass(frozen=True)
@@ -115,6 +119,8 @@ def paper_progress(
         fact.provider if fact.pdf_sha256 else None,
         fact.score,
         pdf_missing,
+        fact.venue,
+        fact.issn,
     ), attention
 
 

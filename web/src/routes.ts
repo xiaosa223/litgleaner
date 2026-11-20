@@ -6,7 +6,6 @@ export type Route =
   | { name: "library" }
   | { name: "knowledge" }
   | { name: "review" }
-  | { name: "chat" }
   | { name: "settings" }
   | { name: "paper"; paperId: string };
 
@@ -19,7 +18,6 @@ export const paths = {
   library: "/library",
   knowledge: "/knowledge",
   review: "/knowledge/review",
-  chat: "/chat",
   settings: "/settings",
   paper: (id: string) => `/papers/${enc(id)}`,
 } as const;
@@ -43,6 +41,28 @@ export function parseRoute(pathname: string): Route {
     if (head === "knowledge" && id === "review") return { name: "review" };
     return { name: "today" };
   }
-  if (head === "topics" || head === "library" || head === "knowledge" || head === "chat" || head === "settings") return { name: head };
+  if (head === "topics" || head === "library" || head === "knowledge" || head === "settings") return { name: head };
   return { name: "today" };
+}
+
+/** 没有应用内历史可退时的返回地址：同源且不是当前页的来源页，否则默认页。 */
+export function backTarget(referrer: string, origin: string, current: string, fallback: string): string {
+  let url: URL;
+  try {
+    url = new URL(referrer);
+  } catch {
+    return fallback;
+  }
+  const target = url.pathname + url.search + url.hash;
+  return url.origin === origin && url.pathname !== current ? target : fallback;
+}
+
+/** 在当前地址上改查询参数，空值删除；返回站内相对地址。 */
+export function withQuery(href: string, values: Record<string, string | null>): string {
+  const url = new URL(href);
+  for (const [name, value] of Object.entries(values)) {
+    if (value === null || value === "") url.searchParams.delete(name);
+    else url.searchParams.set(name, value);
+  }
+  return url.pathname + url.search + url.hash;
 }

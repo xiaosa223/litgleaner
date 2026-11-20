@@ -29,6 +29,10 @@ const mocks = {
     uncovered: ["openalex/recent 达到来源或调研上限，未覆盖剩余结果"],
   }],
   "/api/topics/t/survey/goals": { g1: 0 },
+  "/api/topics/t/survey/venues": {
+    total: 3, with_metrics: 2, preprints: 1,
+    items: [{ name: "IEEE Internet of Things Journal", count: 2, tier: "中科院 一区", preprint: false }, { name: "arXiv", count: 1, tier: null, preprint: true }],
+  },
   "/api/topics/t/reading-route": { total: 2, groups: [{ kind: "recent", papers: routePapers }], ungrouped: [] },
   "/api/topics/t/map": { total_papers: 2, new_paper_ids: [], ungrouped: [], result: {
     groups: [{ name: "数据集方法", description: "方法分组", paper_ids: routePapers.map(paper => paper.paper_id) }],
@@ -114,8 +118,13 @@ let receivedAsk;
 let releaseAsk;
 const holdAsk = new Promise(resolve => { releaseAsk = resolve; });
 
+const pairedIdentity = "a".repeat(40);
+
 async function intercept(route) {
   const url = new URL(route.request().url());
+  if (url.pathname === "/api/instance") {
+    return route.fulfill({ json: { instance_id: url.origin === origin ? pairedIdentity : "b".repeat(40) } });
+  }
   if (url.origin === unpairedOrigin) return url.pathname === "/api/papers/p15"
     ? route.fulfill({ json: paper }) : route.fulfill({ contentType: "text/html", body: "Another local application" });
   if (url.href === resolver) return route.fulfill({ contentType: "text/html", body: `<meta http-equiv="refresh" content="0; url=${publisher}${articlePath}">` });
@@ -237,7 +246,7 @@ async function checkRouteAndMapPdfStatus(page) {
   const available = page.locator(".route-item").filter({ hasText: rows[16].title });
   assert.equal(await available.getByText("未找到 PDF 原文").count(), 0);
   assert.equal(await available.getByRole("button", { name: "为这篇补 PDF" }).count(), 0);
-  const goal = missing.getByText("目标 2", { exact: true });
+  const goal = missing.locator(".goal-ref").filter({ hasText: "目标 2" });
   assert.equal(await goal.getAttribute("title"), topic.goals[1].text);
   assert.equal(await missing.locator(".route-why .badge").count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -245,7 +254,9 @@ async function checkRouteAndMapPdfStatus(page) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("tab", { name: "课题地图" }).click();
-  await page.locator(".map-card li").filter({ hasText: rows[15].title }).getByText("未找到 PDF 原文", { exact: true }).waitFor({ timeout: 2000 });
+  const mapMissing = page.locator(".map-card li").filter({ hasText: rows[15].title });
+  await mapMissing.getByText("未找到 PDF 原文", { exact: true }).waitFor({ timeout: 2000 });
+  assert.equal(await mapMissing.getByRole("button", { name: "为这篇补 PDF" }).count(), 1);
   assert.equal(await page.locator(".map-card li").filter({ hasText: rows[16].title }).getByText("未找到 PDF 原文").count(), 0);
 }
 
@@ -299,7 +310,8 @@ async function checkSurveyPdfStatus(page) {
   paper.has_pdf = false;
   receivedPdf = undefined;
   await page.context().clearCookies({ name: "campus_session" });
-  await page.getByRole("button", { name: "为这篇补 PDF" }).click();
+  await page.getByText("PDF 已补入，正在解析").waitFor();
+  await page.getByRole("button", { name: "为这篇补 PDF" }).click({ timeout: 8000 });
   const [loginTab] = await Promise.all([
     page.context().waitForEvent("page", { timeout: 5000 }),
     automatic.getByRole("button", { name: "用当前浏览器下载" }).click(),
@@ -377,7 +389,9 @@ async function checkAssistant(page) {
   await page.getByText("JCR 2025", { exact: true }).waitFor();
   await page.getByText("来源 · Fixture Library", { exact: true }).waitFor();
   await page.getByRole("main").getByRole("button", { name: paper.title, exact: true }).click();
-  await page.getByRole("tab", { name: "全库问答" }).click();
+  await page.getByRole("tab", { name: "问答" }).click();
+  const askScope = page.getByRole("group", { name: "问答范围" });
+  if (await askScope.count()) await askScope.getByRole("button", { name: "全库" }).click();
   await page.getByText("请核对采样分组。").waitFor();
   await page.getByRole("button", { name: "返回", exact: true }).click();
   await assistant.waitFor();
@@ -390,6 +404,81 @@ async function checkAssistant(page) {
   await page.keyboard.press("Escape");
   await assistant.waitFor({ state: "hidden" });
   assert.equal(await assistantButton.evaluate(el => el === document.activeElement), true);
+}
+
+async function checkCodexPanel(page) {
+  const session = "a".repeat(32);
+  const idle = { items: [], approvals: [], running: false, can_control: false, status: "idle", notice: null };
+  let view = idle;
+  let submission;
+  mocks["/api/settings/agents"] = {
+    selected: null, agents: [{ id: "codex", name: "Codex", installed: true, supported: true, enabled: true, selected: false }],
+  };
+  mocks["/api/agent/models"] = [
+    { id: "native-model", label: "Native model", default: true, effort: "low", efforts: ["low", "high"], images: true },
+  ];
+  mocks["/api/agent/sessions"] = { id: session };
+  await page.route("**/api/agent/**", async route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === "/api/agent/turn") {
+      submission = route.request().postDataJSON();
+      view = {
+        ...idle, running: true, can_control: true, status: "inProgress",
+        items: [{ id: "progress", kind: "mcpToolCall", text: "search_library", status: "inProgress" }],
+        approvals: [{ id: "9", allow: false, detail: "test permission", method: "command" }],
+      };
+      return route.fulfill({ status: 202, json: view });
+    }
+    if (pathname.endsWith("/approvals/9")) {
+      assert.deepEqual(route.request().postDataJSON(), { accept: false });
+      view = { ...view, approvals: [] };
+      return route.fulfill({ status: 204 });
+    }
+    if (pathname.endsWith("/stop")) {
+      view = {
+        ...idle, status: "interrupted",
+        items: [{ id: "answer", kind: "agentMessage", text: "测试会话已保留。", status: "completed" }],
+      };
+      return route.fulfill({ status: 204 });
+    }
+    if (pathname.endsWith(session)) return route.fulfill({ json: view });
+    return route.fallback();
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(origin + "/papers/reader-pdf");
+  await page.getByRole("tab", { name: "问答" }).click();
+  const panel = page.getByRole("complementary", { name: "阅读助手" });
+  await panel.getByRole("button", { name: "Codex", exact: true }).click();
+  const model = panel.getByRole("combobox", { name: "Codex 模型" });
+  await model.locator('option[value="native-model"]').waitFor({ state: "attached" });
+  await panel.getByRole("combobox", { name: "思考强度" }).selectOption("high");
+  await panel.locator('.codex-panel input[type="file"]').setInputFiles({ name: "sample.pdf", mimeType: "application/pdf", buffer: readerPdf() });
+  await panel.getByText("sample.pdf", { exact: true }).waitFor();
+  await panel.getByRole("textbox", { name: "提问" }).fill("请查这篇论文的实验结果");
+  await panel.getByRole("button", { name: "发送", exact: true }).click();
+  await panel.getByText("工具调用 · 进行中", { exact: true }).waitFor();
+  await panel.getByRole("button", { name: "拒绝", exact: true }).click();
+  await panel.getByRole("button", { name: "停止回合" }).click();
+  await panel.getByText("测试会话已保留。", { exact: true }).waitFor();
+  assert.equal(submission.model, "native-model");
+  assert.equal(submission.effort, "high");
+  assert.equal(submission.paper_id, "reader-pdf");
+  assert.equal(submission.attachments[0].suffix, "pdf");
+  assert.equal(submission.attachments[0].content, readerPdf().toString("base64"));
+
+  await page.reload();
+  await panel.getByText("测试会话已保留。", { exact: true }).waitFor();
+  assert.equal(await panel.getByRole("combobox", { name: "Codex 会话" }).inputValue(), session);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const narrowToggle = page.getByRole("button", { name: "阅读助手", exact: true });
+  await panel.waitFor({ state: "hidden" });
+  await narrowToggle.click();
+  const composer = panel.locator(".codex-panel .chat-composer");
+  await composer.waitFor();
+  assert.ok(await composer.evaluate(node => node.scrollWidth <= node.clientWidth), "窄屏 Codex 底栏应完整显示");
+  await panel.getByRole("button", { name: "问答", exact: true }).click();
+  await panel.getByRole("combobox", { name: "切换会话" }).waitFor();
 }
 
 async function checkPdfReader(page) {
@@ -454,13 +543,20 @@ async function checkPdfReader(page) {
     page.on("pageerror", error => errors.push(error.message));
     page.setDefaultTimeout(5000);
     await page.context().route("**/*", intercept);
-    await extension.evaluate(origin => chrome.storage.session.set({ "paired-app-origin": origin }), origin);
+    if (process.argv.includes("--codex-only")) {
+      await checkCodexPanel(page);
+      assert.deepEqual(errors, []);
+      console.log("PASS Codex 原生侧栏、附件与思考档位、审批、停止、刷新恢复");
+      return;
+    }
+    await extension.evaluate(identity => chrome.storage.local.set({ "paired-app-identity": identity }), pairedIdentity);
     await checkUnpairedOrigin(context);
     await page.goto(origin + "/topics/t");
     await page.getByText("最近一轮去重候选").waitFor();
     await page.getByText("比较方法 · 尚无核验原文").waitFor();
     assert.equal(await page.getByText("OpenAlex API", { exact: true }).isVisible(), false);
-    await page.getByText("最近一轮检索记录").click();
+    await page.getByRole("region", { name: "这些论文发在哪里" }).getByText("IEEE Internet of Things Journal").waitFor();
+    await page.getByText("检索细节：用了哪些数据源").click();
     await page.getByText("OpenAlex API", { exact: true }).waitFor();
     await page.getByText("198 条", { exact: true }).first().waitFor();
     await checkRouteAndMapPdfStatus(page);
@@ -494,6 +590,8 @@ async function checkPdfReader(page) {
     console.log("PASS 每日推荐顺序、定向上传、文库筛选、笔记、搜索、复习返回");
     await checkAssistant(page);
     console.log("PASS 双栏独立开关、窄屏抽屉、笔记带入、即时回显、跨阅读器会话、出版详情");
+    await checkCodexPanel(page);
+    console.log("PASS Codex 原生侧栏、附件与思考档位、审批、停止、刷新恢复");
     await checkPdfReader(page);
     console.log("PASS 待补标题时 PDF 并排等宽、同步滚动、补全标题、窄屏切回覆盖");
     await checkSurveyPdfStatus(page);

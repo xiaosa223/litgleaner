@@ -54,29 +54,35 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
   const due = review.state === "ready" ? review.data.due : 0;
   const nothing = reading.length + queued.length + recommended.length === 0;
 
+  const reviewCard = due > 0 && (
+    <section>
+      <h2 className="block-title">今日复习</h2>
+      <div className="pcard">
+        <div className="pcard-top">
+          <div className="pcard-title" style={{ font: "600 15px var(--sans)" }}>{due} 个概念到了复习时间</div>
+        </div>
+        <div className="pcard-actions">
+          <button className="primary sm" onClick={() => navigate(paths.review)}>开始复习</button>
+          <span className="tag">一次一个，先回忆再看参照，自评不花模型费用</span>
+        </div>
+      </div>
+    </section>
+  );
+
   return (
     <div className="screen-in">
       {head}
-      <HomeSurvey hideEmpty={nothing} />
+      <div className="today-grid">
+      <aside className="today-side">
+        <HomeSurvey hideEmpty={nothing} />
+        {reviewCard}
+      </aside>
+      <div className="today-main">
       {nothing && <Welcome onAdd={onAdd} />}
       {reading.length > 0 && (
         <section>
           <h2 className="block-title">继续读</h2>
           {reading.map((item) => <PaperCard key={item.paper_id} item={item} onChange={reload} />)}
-        </section>
-      )}
-      {due > 0 && (
-        <section>
-          <h2 className="block-title">今日复习</h2>
-          <div className="pcard">
-            <div className="pcard-top">
-              <div className="pcard-title" style={{ font: "600 15px var(--sans)" }}>{due} 个概念到了复习时间</div>
-            </div>
-            <div className="pcard-actions">
-              <button className="primary sm" onClick={() => navigate(paths.review)}>开始复习</button>
-              <span className="tag">一次一个，先回忆再看参照，自评不花模型费用</span>
-            </div>
-          </div>
         </section>
       )}
       {freshTotal > 0 && (
@@ -97,6 +103,8 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
       {!nothing && freshTotal === 0 && reading.length === 0 && queued.length === 0 && (
         <div className="empty"><span className="ico"><Coffee size={20} aria-hidden /></span><h2>今天没有新的要读</h2><p>最近的推荐都已经处理过了，可以去文库里翻翻以前读过的。</p></div>
       )}
+      </div>
+      </div>
     </div>
   );
 }

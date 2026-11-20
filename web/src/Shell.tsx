@@ -1,6 +1,7 @@
-// 页面骨架：左侧常驻导航（今天、课题、文库、知识库、对话、设置）、添加论文和全局检索（第 12.8 节）。
-import { Compass, GraduationCap, Library, MessagesSquare, PanelLeft, PanelRight, Plus, Search, Settings as SettingsIcon, Sun, X, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import { Compass, GraduationCap, Library, PanelLeft, PanelRight, Plus, Search, Settings as SettingsIcon, Sun, X, type LucideIcon } from "lucide-react";
+import { useContext, useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import type { AssistantContext } from "./chat/assistantContext";
+import { GoalProfiles } from "./GoalLabel";
 import { LibraryAssistant } from "./chat/LibraryAssistant";
 import { useMedia } from "./prefs";
 import { useColumn } from "./useColumn";
@@ -14,7 +15,6 @@ const NAV: { name: Route["name"]; also?: Route["name"]; label: string; path: str
   { name: "topics", also: "topic", label: "课题", path: paths.topics, icon: Compass },
   { name: "library", label: "文库", path: paths.library, icon: Library },
   { name: "knowledge", label: "知识库", path: paths.knowledge, icon: GraduationCap },
-  { name: "chat", label: "对话", path: paths.chat, icon: MessagesSquare },
 ];
 
 function NavLink({ path, label, icon: Icon, active }: { path: string; label: string; icon: LucideIcon; active: boolean }) {
@@ -37,8 +37,9 @@ export function Shell({ route, onAdd, onSearch, children }: {
   const desktop = useMedia("(min-width: 961px)");
   const docked = useMedia("(min-width: 1080px)");
   const nav = useColumn("workspace-nav", { docked: desktop, autoOpen: true, yielding: false });
-  const right = useColumn("panel", { docked, autoOpen: false, yielding: false });
-  const assistant = route.name !== "chat" && right.open;
+  const right = useColumn("assistant", { docked, autoOpen: false, yielding: false });
+  const assistant = right.open;
+  const topics = useContext(GoalProfiles);
   const openButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!assistant || docked) return;
@@ -54,9 +55,9 @@ export function Shell({ route, onAdd, onSearch, children }: {
     <div className={`shell${nav.open ? " nav-open" : ""}${assistant ? " assistant-open" : ""}`}>
       <header className="workspace-bar">
         <button className="ghost iconbtn" aria-label="主导航" aria-controls="workspace-nav" aria-expanded={nav.open} onClick={nav.toggle}><PanelLeft size={16} aria-hidden /></button>
-        {route.name !== "chat" && <button ref={openButton} className="ghost iconbtn" aria-label="阅读助手" aria-controls="workspace-assistant" aria-expanded={assistant} onClick={right.toggle}>
+        <button ref={openButton} className="ghost iconbtn" aria-label="阅读助手" aria-controls="workspace-assistant" aria-expanded={assistant} onClick={right.toggle}>
           <PanelRight size={16} aria-hidden /><span>助手</span>
-        </button>}
+        </button>
       </header>
       <nav id="workspace-nav" className="side-nav" aria-label="主导航" hidden={!nav.open}>
         <div className="brand"><img src={mark} alt="" width={22} height={22} /><span className="brand-name">拾穗</span><small>LitGleaner</small></div>
@@ -83,9 +84,18 @@ export function Shell({ route, onAdd, onSearch, children }: {
             <b>阅读助手</b>
             <button className="iconx" aria-label="收起助手" onClick={() => { right.toggle(); openButton.current?.focus(); }}><X size={16} aria-hidden /></button>
           </div>
-          <LibraryAssistant />
+          <LibraryAssistant context={pageContext(route, topics)} />
         </>}
       </aside>
     </div>
   );
+}
+
+function pageContext(route: Route, topics: readonly { id: string; name: string }[]): AssistantContext {
+  if (route.name === "topic") {
+    const topic = topics.find(item => item.id === route.topicId);
+    return topic ? { kind: "topic", name: topic.name } : null;
+  }
+  if (route.name === "knowledge") return { kind: "knowledge" };
+  return null;
 }

@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from litgleaner.domain.identity import Alias
+
 
 @dataclass(frozen=True)
 class PaperFact:
@@ -20,6 +22,10 @@ class PaperFact:
     cites_anchor: bool
     assessment_id: int | None
     extraction_exists: bool
+    venue: str | None = None
+    issn: str | None = None
+    publication_types: tuple[str, ...] = ()
+    aliases: tuple[Alias, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -10,6 +10,7 @@ from litgleaner.domain.identity import Alias
 from litgleaner.domain.outline import OutlineGap, OutlineGroup, OutlinePaper, TopicOutline
 from litgleaner.domain.outline_render import render_outline
 from litgleaner.domain.paper import Paper
+from litgleaner.domain.topic import TopicGoal
 
 
 def attachment(id_, title=None, verified=True):
@@ -97,16 +98,16 @@ def test_saved_reference_format_warnings_are_visible_and_safely_escaped():
         }
     )
     item = item.model_copy(update={"papers": (first, *item.papers[1:])})
-    text = outside_fences(render_outline(item))
+    text = outside_fences(render_outline(item, ()))
     assert "来源格式警告：日期不完整" in text
     assert "<script>" not in text and "[a](" not in text and "https://" not in text
 
 
 def test_outline_merges_generated_table_headers_and_uses_exact_saved_citations():
     item = result()
-    text = render_outline(item)
+    text = render_outline(item, ())
     assert "# 综述骨架" in text and "模型分组说明：模型短说明" in text
-    assert "对应目标编号：g1" in text
+    assert "对应研究目标：已删除的目标" in text
     assert text.count("| 论文标题 | 论文编号 |") == 1
     assert text.splitlines().count(item.papers[0].table_markdown.splitlines()[1]) == 1
     assert text.count("| Original p1 | p1 |") == 1
@@ -118,7 +119,7 @@ def test_outline_merges_generated_table_headers_and_uses_exact_saved_citations()
     assert "预算遗漏论文（未发送给模型）" in text and "omitted" in text
     assert "研究空白候选（仅限本次已读输入集合）" in text
     assert "依据论文：" in text and "保留生成时记录" in text
-    assert render_outline(item) == text
+    assert render_outline(item, ()) == text
 
 
 def test_all_model_and_source_text_is_escaped_outside_attachment_code_fences():
@@ -134,7 +135,7 @@ def test_all_model_and_source_text_is_escaped_outside_attachment_code_fences():
         ungrouped=("p2", "p3", "omitted"),
         warnings=(hostile,),
     )
-    visible = outside_fences(render_outline(item))
+    visible = outside_fences(render_outline(item, ()))
     assert "<script>" not in visible and "&lt;script&gt;" in visible
     assert "\n# injected" not in visible and "[link](https:" not in visible
     assert "www.evil.test" not in visible and "`code`" not in visible
@@ -146,7 +147,7 @@ def test_saved_reference_text_cannot_close_its_code_fence(runs):
     payload = "citation text\n" + runs + "\n# source heading\n<script>source</script>\n"
     first = attachment("p1").model_copy(update={"bibtex": payload, "csl_json": payload})
     text = render_outline(
-        result(papers=(first, attachment("p2", verified=False), attachment("p3")))
+        result(papers=(first, attachment("p2", verified=False), attachment("p3"))), ()
     )
     assert payload.strip() in text
     visible = outside_fences(text)
@@ -154,7 +155,7 @@ def test_saved_reference_text_cannot_close_its_code_fence(runs):
 
 
 def test_no_groups_or_gaps_still_lists_input_limits_and_verification_needs():
-    text = render_outline(result(groups=(), gaps=(), ungrouped=("p1", "p2", "p3", "omitted")))
+    text = render_outline(result(groups=(), gaps=(), ungrouped=("p1", "p2", "p3", "omitted")), ())
     assert "未形成有效分组" in text
     assert "无有效覆盖缺口候选；缺少提取内容不作为研究空白依据" in text
     assert "未分组论文" in text and "Original p1（p1）" in text
@@ -164,6 +165,18 @@ def test_no_groups_or_gaps_still_lists_input_limits_and_verification_needs():
 
 def test_group_table_and_references_follow_group_input_order_without_sorting():
     group = OutlineGroup(name="ordered", description="short", goal_ids=(), paper_ids=("p2", "p1"))
-    text = render_outline(result(groups=(group,)))
+    text = render_outline(result(groups=(group,)), ())
     assert text.index("| Original p2 |") < text.index("| Original p1 |")
     assert text.index("#### Original p2") < text.index("#### Original p1")
+
+
+def test_group_goals_render_as_numbered_goal_text_not_raw_ids():
+    goals = (TopicGoal(id="g3", text="找到公开数据集"), TopicGoal(id="g1", text="复现基线"))
+    text = render_outline(result(), goals)
+    assert "对应研究目标：目标 2：复现基线" in text
+    assert "g1" not in text.split("对应研究目标：")[1].splitlines()[0]
+
+
+def test_group_goal_missing_from_topic_is_marked_removed():
+    text = render_outline(result(), ())
+    assert "对应研究目标：已删除的目标" in text

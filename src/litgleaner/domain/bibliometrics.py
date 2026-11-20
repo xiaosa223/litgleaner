@@ -4,7 +4,7 @@ from datetime import date
 
 from litgleaner.domain.paper import Paper
 from litgleaner.domain.rubric_rules import BibliometricsConfig, CitationImpactRule, VenueImpactRule
-from litgleaner.domain.venues import VenueCatalog
+from litgleaner.domain.venues import VenueCatalog, is_preprint
 
 _TIER_LEVELS = {
     tier.casefold(): level
@@ -44,9 +44,11 @@ def _venue_impact(
     if not rule.uses_catalog:
         return None, False
     entry = catalog.match(paper.issn, paper.venue)
-    types = {value.strip().casefold() for value in paper.publication_types}
-    preprint = bool(types & {"preprint", "posted-content"}) or (
-        paper.issn is None and entry is None and has_non_journal_preprint_alias
+    preprint = is_preprint(
+        paper.publication_types,
+        paper.issn,
+        matched=entry is not None,
+        has_preprint_alias=has_non_journal_preprint_alias,
     )
     if preprint:
         return (2 if rule.preprint_policy == "baseline" else None), rule.preprint_policy == "reject"

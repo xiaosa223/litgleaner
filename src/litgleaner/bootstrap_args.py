@@ -2,7 +2,7 @@
 
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -78,6 +78,21 @@ def source_recipe(source: object, adapter: str, args: BuildArgs) -> SourceRecipe
     configured = configured_options(source)
     options, fields = configured or (dict(args.options), tuple(sorted(args.options)))
     return SourceRecipe(adapter, options, fields, dict(args.seen), args.contact)
+
+
+def enabled_providers[T](
+    entries: Iterable[AdapterConfig], build: Callable[[AdapterConfig], T]
+) -> tuple[T, ...]:
+    items: list[T] = []
+    for entry in entries:
+        if not entry.enabled:
+            continue
+        try:
+            items.append(build(entry))
+        except ConfigError as error:
+            if not can_skip_auto_zotero(entry, error):
+                raise
+    return tuple(items)
 
 
 def _llm_key(args: BuildArgs) -> str | None:

@@ -13,7 +13,7 @@ from litgleaner.application.memory_admission import register
 from litgleaner.application.source_fetch import fetch, scopes
 from litgleaner.application.stages.discover import resolve_record
 from litgleaner.domain.errors import InvalidRequest, LitGleanerError, NotFound
-from litgleaner.domain.identity import Alias, normalize_doi, record_aliases
+from litgleaner.domain.identity import Alias, normalize_doi, record_aliases, title_key
 from litgleaner.domain.inbox import (
     ACCEPTED,
     Identified,
@@ -33,6 +33,7 @@ MAX_PDF_BYTES = 100 * 1024 * 1024
 USER_PROVIDER = "user"
 USER_LICENSE: LicenseBasis = "user_supplied"
 _PDF_MAGIC = b"%PDF-"
+MIN_TITLE_KEY = 16
 
 
 def _lookup(
@@ -245,19 +246,33 @@ def _attach_pdf(
         return item
 
 
+def _check_browser_pdf(metadata: PdfMetadata, claimed: Identified, title: str) -> None:
+    if metadata.conflicting_identifiers:
+        raise InvalidRequest("PDF 中的标识符互相冲突，请确认后手动添加")
+    if metadata.identifier is not None:
+        if metadata.identifier != claimed:
+            raise InvalidRequest(f"PDF 中的标识符 {metadata.identifier.value} 与论文 DOI 不符")
+        return
+    expected = title_key(title)
+    if sum(2 if ord(ch) > 127 else 1 for ch in expected) < MIN_TITLE_KEY:
+        raise InvalidRequest("PDF 中没有 DOI，论文标题太短，无法可靠核对，请确认后手动添加")
+    if expected not in title_key(metadata.first_page):
+        raise InvalidRequest("PDF 中没有 DOI，首页也找不到论文标题，请确认后手动添加")
+
+
 def add_browser_pdf(ctx: AppContext, paper_id: str, doi: str, content: bytes) -> InboxItem:
     _check_pdf(content)
     normalized = normalize_doi(doi)
     if normalized is None:
         raise InvalidRequest("浏览器没有识别到论文 DOI")
     claimed = Identified("doi", normalized)
-    if ctx.store.papers.get(paper_id) is None:
+    target = ctx.store.papers.get(paper_id)
+    if target is None:
         raise NotFound("没有找到要补 PDF 的论文")
     if Alias("doi", claimed.value) not in ctx.store.papers.aliases_of(paper_id):
         raise InvalidRequest("浏览器页面的 DOI 与选中的论文不符")
     metadata = ctx.documents.paper_metadata(content) if ctx.documents else PdfMetadata()
-    if metadata.identifier != claimed or metadata.conflicting_identifiers:
-        raise InvalidRequest("PDF 中没有可核对的相同 DOI，请确认后手动添加")
+    _check_browser_pdf(metadata, claimed, target.title)
     return _attach_pdf(
         ctx,
         paper_id,

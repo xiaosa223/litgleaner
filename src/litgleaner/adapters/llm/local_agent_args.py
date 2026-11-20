@@ -6,13 +6,14 @@ import shutil
 import tomllib
 from contextlib import suppress
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from litgleaner.adapters.llm.base import relax_schema, schema_instruction
 from litgleaner.domain.errors import PermanentError
 from litgleaner.ports.llm import LLMImage, LLMRequest, TextRequest
 
 AgentId = Literal["codex", "claude", "qoder"]
+CliAgent = Literal["claude", "qoder"]
 
 _CODEX_MODELS = (
     "gpt-5.4",
@@ -116,13 +117,17 @@ _CODEX_OVERRIDES = (
 )
 
 
-def _codex_config_overrides() -> list[str]:
-    """保留用户模型/登录配置，逐项禁用用户和 profile 中的 MCP。"""
+def _codex_user_config() -> dict[str, Any]:
     path = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "config.toml"
     try:
-        config = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        return tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     except (OSError, ValueError):
         raise PermanentError("无法读取 Codex 配置，请先在终端确认 Codex 可以启动") from None
+
+
+def _codex_config_overrides() -> list[str]:
+    """保留用户模型/登录配置，逐项禁用用户和 profile 中的 MCP。"""
+    config = _codex_user_config()
     names = set(config.get("mcp_servers", {}))
     for profile in config.get("profiles", {}).values():
         if isinstance(profile, dict):
@@ -149,67 +154,24 @@ def _write_images(directory: Path, images: tuple[LLMImage, ...]) -> list[Path]:
     return paths
 
 
+def codex_app_server_args(executable: str) -> list[str]:
+    return [*_launch_prefix(executable, "codex"), "app-server", *_codex_config_overrides()]
+
+
 def build_args(
     executable: str,
-    agent: AgentId,
+    agent: CliAgent,
     directory: Path,
     request: LLMRequest | TextRequest,
     *,
-    streaming: bool = False,
-    reasoning_effort: str | None = None,
+    reasoning_effort: str,
 ) -> list[str]:
     prefix = _launch_prefix(executable, agent)
     if agent == "qoder":
-        return _qoder_args(
-            prefix, directory, request, streaming=streaming, reasoning_effort=reasoning_effort
-        )
-    if agent == "codex":
-        args = _codex_args(prefix, directory, request, reasoning_effort=reasoning_effort)
-    else:
-        args = _claude_args(
-            prefix, directory, request, streaming=streaming, reasoning_effort=reasoning_effort
-        )
+        return _qoder_args(prefix, directory, request, reasoning_effort=reasoning_effort)
+    args = _claude_args(prefix, directory, request, reasoning_effort=reasoning_effort)
     if request.model and request.model != "default":
         args.extend(["--model", request.model])
-    if agent == "codex":
-        args.append("-")
-    return args
-
-
-def _codex_args(
-    prefix: list[str],
-    directory: Path,
-    request: LLMRequest | TextRequest,
-    *,
-    reasoning_effort: str | None = None,
-) -> list[str]:
-    system_path = directory / "instructions.txt"
-    system_path.write_text(request.system, encoding="utf-8")
-    args = [
-        *prefix,
-        "exec",
-        "--skip-git-repo-check",
-        "--ephemeral",
-        "--json",
-        "--sandbox",
-        "read-only",
-        "--color",
-        "never",
-        "--ignore-rules",
-        *_codex_config_overrides(),
-        "-c",
-        f"model_instructions_file={json.dumps(str(system_path))}",
-    ]
-    if reasoning_effort in _EFFORTS:
-        args.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
-    if isinstance(request, LLMRequest):
-        for image_path in _write_images(directory, request.images):
-            args.extend(["-i", str(image_path)])
-        schema_path = directory / "schema.json"
-        schema_path.write_text(
-            json.dumps(_codex_schema(relax_schema(request.schema))), encoding="utf-8"
-        )
-        args.extend(["--output-schema", str(schema_path)])
     return args
 
 
@@ -231,14 +193,17 @@ def _claude_args(
     directory: Path,
     request: LLMRequest | TextRequest,
     *,
-    streaming: bool,
-    reasoning_effort: str | None = None,
+    reasoning_effort: str,
 ) -> list[str]:
     args = [
         *prefix,
         "--print",
+        "--input-format",
+        "stream-json",
         "--output-format",
-        "stream-json" if streaming else "json",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
         "--tools",
         "",
         "--strict-mcp-config",
@@ -255,8 +220,6 @@ def _claude_args(
     ]
     if reasoning_effort in _EFFORTS:
         args.extend(["--effort", "max" if reasoning_effort == "xhigh" else reasoning_effort])
-    if streaming:
-        args.extend(["--verbose", "--include-partial-messages"])
     if isinstance(request, LLMRequest):
         _write_images(directory, request.images)
         args.extend(["--json-schema", json.dumps(relax_schema(request.schema))])
@@ -268,15 +231,17 @@ def _qoder_args(
     directory: Path,
     request: LLMRequest | TextRequest,
     *,
-    streaming: bool,
-    reasoning_effort: str | None,
+    reasoning_effort: str,
 ) -> list[str]:
     system = request.system
     args = [
         *prefix,
         "--print",
+        "--input-format",
+        "stream-json",
         "--output-format",
         "stream-json",
+        "--include-partial-messages",
         "--tools",
         "",
         "--disallowed-tools",
@@ -293,8 +258,6 @@ def _qoder_args(
         "dont_ask",
         "--no-session-persistence",
     ]
-    if streaming:
-        args.append("--include-partial-messages")
     if request.model and request.model != "default":
         args.append(f"--model={request.model}")
     if reasoning_effort in _EFFORTS:

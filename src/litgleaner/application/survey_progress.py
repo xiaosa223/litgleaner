@@ -1,11 +1,12 @@
 """进行中调研的阶段计数、逐篇状态与全文等待，只读本地事实。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from litgleaner.application.context import AppContext
 from litgleaner.application.stages.base import Stage
 from litgleaner.application.survey_jobs import CHILD_STAGES, child_prefix
 from litgleaner.application.survey_papers import Attention, FulltextCount, PaperProgress, summarize
+from litgleaner.application.survey_venues import VenueSummary, paper_venues, summarize_venues
 from litgleaner.domain.identity import normalize_doi
 from litgleaner.domain.survey import SurveyPreview, SurveyRound
 from litgleaner.domain.topic import TopicQuery
@@ -30,6 +31,7 @@ class SurveyProgress:
     papers: tuple[PaperProgress, ...] = ()
     fulltext: tuple[FulltextCount, ...] = ()
     attention: tuple[Attention, ...] = ()
+    venues: VenueSummary = field(default_factory=VenueSummary)
 
 
 def _stage_progress(
@@ -56,6 +58,7 @@ def survey_progress(
     papers: tuple[PaperProgress, ...] = ()
     fulltext: tuple[FulltextCount, ...] = ()
     attention: tuple[Attention, ...] = ()
+    venues = VenueSummary()
     if work is not None:
         topic = ctx.topics.get(work.topic_id)
         rubric = ctx.rubrics.get(topic.rubric) if topic else None
@@ -77,6 +80,9 @@ def survey_progress(
         papers, fulltext, attention = summarize(
             facts, jobs, active, topic.query if topic else TopicQuery()
         )
+        placed = paper_venues(facts, ctx.venue_catalog, ctx.preprint_alias)
+        papers = tuple(replace(row, publication=placed[row.paper_id].venue) for row in papers)
+        venues = summarize_venues(placed)
     return SurveyProgress(
         iteration=iteration,
         rounds=total,
@@ -85,5 +91,6 @@ def survey_progress(
         papers=papers,
         fulltext=fulltext,
         attention=attention,
+        venues=venues,
         stages=tuple(_stage_progress(ctx, run_id, iteration, stage) for stage in CHILD_STAGES),
     )

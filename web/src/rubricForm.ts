@@ -118,6 +118,8 @@ export interface RankingPreview {
     before_score: number; after_score: number; before_tier: string; after_tier: string;
     changed_levels: Record<string, number>;
   }[];
+  changed_total: number;
+  tier_counts: { tier: string; before: number; after: number }[];
 }
 
 export interface VenueEntryView {
@@ -196,44 +198,71 @@ export function totalWeight(draft: RubricUpdateBody): number {
   return dimSum + venueWeight + citeWeight;
 }
 
-export function normalizeWeights(draft: RubricUpdateBody): RubricUpdateBody {
-  const venueOn = draft.bibliometrics.venue_impact.enabled && draft.bibliometrics.venue_impact.weight > 0;
-  const citeOn = draft.bibliometrics.citation_impact.enabled && draft.bibliometrics.citation_impact.weight > 0;
-  const items: { kind: "dim" | "venue" | "cite"; index: number; raw: number }[] = [
-    ...draft.dimensions.map((d, index) => ({ kind: "dim" as const, index, raw: Math.max(1, d.weight) })),
-    ...(venueOn ? [{ kind: "venue" as const, index: 0, raw: Math.max(1, draft.bibliometrics.venue_impact.weight) }] : []),
-    ...(citeOn ? [{ kind: "cite" as const, index: 0, raw: Math.max(1, draft.bibliometrics.citation_impact.weight) }] : []),
+export type WeightTarget = { kind: "dim"; index: number } | { kind: "venue" | "cite"; index: 0 };
+
+function weightItems(draft: RubricUpdateBody): { target: WeightTarget; raw: number }[] {
+  const bib = draft.bibliometrics;
+  return [
+    ...draft.dimensions.map((d, index) => ({ target: { kind: "dim" as const, index }, raw: Math.max(1, d.weight) })),
+    ...(bib.venue_impact.enabled ? [{ target: { kind: "venue" as const, index: 0 as const }, raw: Math.max(1, bib.venue_impact.weight) }] : []),
+    ...(bib.citation_impact.enabled ? [{ target: { kind: "cite" as const, index: 0 as const }, raw: Math.max(1, bib.citation_impact.weight) }] : []),
   ];
-  if (items.length === 0) return draft;
-  const sum = items.reduce((acc, item) => acc + item.raw, 0);
-  const scaled = items.map((item) => Math.max(1, Math.floor((item.raw * 100) / sum)));
-  let remainder = 100 - scaled.reduce((acc, v) => acc + v, 0);
-  for (let i = 0; remainder > 0; i = (i + 1) % scaled.length) {
-    scaled[i] += 1;
-    remainder -= 1;
+}
+
+function distribute(raws: number[], total: number): number[] {
+  const sum = raws.reduce((acc, v) => acc + v, 0);
+  const exact = raws.map(v => (v * total) / sum);
+  const out = exact.map(v => Math.max(1, Math.floor(v)));
+  let remainder = total - out.reduce((acc, v) => acc + v, 0);
+  const order = exact.map((v, i) => [v - Math.floor(v), i] as const).sort((a, b) => b[0] - a[0]).map(([, i]) => i);
+  for (let k = 0; remainder > 0; k = (k + 1) % out.length, remainder -= 1) out[order[k]] += 1;
+  for (let k = out.length - 1; remainder < 0 && k >= 0; k -= 1) {
+    const take = Math.min(out[order[k]] - 1, -remainder);
+    out[order[k]] -= take;
+    remainder += take;
   }
-  while (remainder < 0) {
-    const idx = scaled.findIndex((v) => v > 1);
-    if (idx < 0) break;
-    scaled[idx] -= 1;
-    remainder += 1;
-  }
-  const nextDims = draft.dimensions.map((d) => ({ ...d }));
-  let nextVenue = draft.bibliometrics.venue_impact.enabled ? draft.bibliometrics.venue_impact.weight : 0;
-  let nextCite = draft.bibliometrics.citation_impact.enabled ? draft.bibliometrics.citation_impact.weight : 0;
-  items.forEach((item, pos) => {
-    if (item.kind === "dim") nextDims[item.index].weight = scaled[pos];
-    else if (item.kind === "venue") nextVenue = scaled[pos];
-    else nextCite = scaled[pos];
+  return out;
+}
+
+function withWeights(draft: RubricUpdateBody, items: { target: WeightTarget }[], weights: number[]): RubricUpdateBody {
+  const dims = draft.dimensions.map(d => ({ ...d }));
+  let venue = draft.bibliometrics.venue_impact.weight;
+  let cite = draft.bibliometrics.citation_impact.weight;
+  items.forEach(({ target }, pos) => {
+    if (target.kind === "dim") dims[target.index].weight = weights[pos];
+    else if (target.kind === "venue") venue = weights[pos];
+    else cite = weights[pos];
   });
   return {
     ...draft,
-    dimensions: nextDims,
+    dimensions: dims,
     bibliometrics: {
-      venue_impact: { ...draft.bibliometrics.venue_impact, weight: nextVenue },
-      citation_impact: { ...draft.bibliometrics.citation_impact, weight: nextCite },
+      venue_impact: { ...draft.bibliometrics.venue_impact, weight: venue },
+      citation_impact: { ...draft.bibliometrics.citation_impact, weight: cite },
     },
   };
+}
+
+/** 增删维度、开关文献计量项后按比例折算回 100；合计已是 100 时不变。 */
+export function normalizeWeights(draft: RubricUpdateBody): RubricUpdateBody {
+  const items = weightItems(draft);
+  if (items.length === 0 || totalWeight(draft) === 100) return draft;
+  return withWeights(draft, items, distribute(items.map(item => item.raw), 100));
+}
+
+const sameTarget = (a: WeightTarget, b: WeightTarget) => a.kind === b.kind && a.index === b.index;
+
+/** 调一项权重时，其余启用项按原比例让出或补足，合计保持 100。 */
+export function rebalanceWeight(draft: RubricUpdateBody, target: WeightTarget, value: number): RubricUpdateBody {
+  const items = weightItems(draft);
+  const position = items.findIndex(item => sameTarget(item.target, target));
+  if (position < 0) return draft;
+  if (items.length === 1) return withWeights(draft, items, [100]);
+  const fixed = Math.min(100 - (items.length - 1), Math.max(1, Math.round(value)));
+  const others = items.filter((_, i) => i !== position);
+  const shares = distribute(others.map(item => item.raw), 100 - fixed);
+  const weights = items.map((_, i) => (i === position ? fixed : shares[i < position ? i : i - 1]));
+  return withWeights(draft, items, weights);
 }
 
 const KEY_RE = /^[a-z][a-z0-9_]{0,39}$/;
@@ -271,7 +300,7 @@ export function validateRubricDraft(draft: RubricUpdateBody): string | null {
     return "开启“被引影响力”后，请分配大于 0 的权重（或关闭该维度，仅用下方硬门槛）。";
   }
   const sum = totalWeight(draft);
-  if (sum !== 100) return `各项启用权重之和必须为 100（当前为 ${sum}），可点“一键凑齐 100%”自动按比例折算。`;
+  if (sum !== 100) return `各项启用权重之和必须为 100（当前为 ${sum}），请检查各项权重。`;
   const fulltextOnly = new Set(draft.dimensions.filter((d) => d.requires_fulltext).map((d) => d.key));
   for (const gate of draft.gates) {
     if (!seen.has(gate.dimension)) return `最低分门槛引用了不存在的维度：${gate.dimension}`;

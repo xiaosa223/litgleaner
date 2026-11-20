@@ -1,5 +1,5 @@
-import { Check, FileText, Image as ImageIcon, List, MessageSquarePlus, MessagesSquare, PenLine, RotateCcw, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, FileText, Image as ImageIcon, MessageSquarePlus, MessagesSquare, PenLine, RotateCcw, X } from "lucide-react";
+import { Activity, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { useModelSetup } from "../ModelSetup";
 import { qaStatus, type QaAttachment, type QaCitation, type QaScope, type QaSelection, type QaView } from "../qa";
@@ -8,6 +8,7 @@ import { Wait } from "../Wait";
 import { Answer } from "./Answer";
 import { AnswererPicker, useAnswerer } from "./Answerer";
 import { Composer } from "./Composer";
+import { CodexPanel } from "./CodexPanel";
 import { LiveAnswer } from "./LiveAnswer";
 import { idleLive, type LiveState } from "./live";
 import { useThread } from "./useThread";
@@ -74,16 +75,57 @@ function Turn({ view, live, answerer, paperId, onJump, saved, onSave, onRetry, s
   );
 }
 
-export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswered, savedQuestions = [], onSaved, showThreads, onShowList, composer, materials }: {
+interface ChatProps {
   scope: QaScope; threads: ReturnType<typeof useThreads>; quote: QaSelection | null; onClearQuote: (() => void) | null;
   onJump: ((citation: QaCitation) => void) | null; onAnswered?: () => void; savedQuestions?: string[];
-  onSaved?: () => void; showThreads: boolean; onShowList?: () => void;
+  onSaved?: () => void; showThreads: boolean;
+  suggestions?: readonly string[]; scopeSwitch?: ReactNode;
   composer?: { draft: string; setDraft: (draft: string) => void };
   materials?: (insert: (text: string) => void) => ReactNode;
-}) {
+}
+
+export function ChatView(props: ChatProps) {
+  const answerer = useAnswerer();
+  const key = "litgleaner:codex:mode";
+  const [mode, setMode] = useState(() => localStorage.getItem(key));
+  useEffect(() => {
+    const sync = () => setMode(localStorage.getItem(key));
+    window.addEventListener(key, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(key, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [key]);
+  const ready = answerer.view?.agents.some((agent) => agent.id === "codex" && agent.installed && agent.enabled);
+  const toggle = (next: boolean) => {
+    const value = next ? "codex" : "question";
+    setMode(value);
+    localStorage.setItem(key, value);
+    window.dispatchEvent(new Event(key));
+  };
+  const native = Boolean(ready && (mode === "codex" || (mode === null && answerer.view?.selected === "codex")));
+  const switchMode = ready ? (
+    <button className="ghost sm codex-mode" type="button" onClick={() => toggle(!native)}>
+      {native ? "问答" : "Codex"}
+    </button>
+  ) : null;
+  return (
+    <>
+      {ready && <Activity mode={native ? "visible" : "hidden"}>
+        <CodexPanel key={props.scope.scope} scope={props.scope} quote={props.quote} onClearQuote={props.onClearQuote}
+          scopeSwitch={props.scopeSwitch} switchMode={switchMode} />
+      </Activity>}
+      <Activity mode={native ? "hidden" : "visible"}>
+        <VerifiedChat {...props} answerer={answerer} switchMode={switchMode} />
+      </Activity>
+    </>
+  );
+}
+
+function VerifiedChat({ scope, threads, quote, onClearQuote, onJump, onAnswered, savedQuestions = [], onSaved, showThreads, composer, materials, suggestions, scopeSwitch, answerer, switchMode }: ChatProps & { answerer: ReturnType<typeof useAnswerer>; switchMode: ReactNode }) {
   const paperId = scope.scope === "paper" ? scope.paperId : null;
   const { views, live, loading, sending, outgoing, modelMissing, error, reload, send } = useThread(threads.current, threads.ensure);
-  const answerer = useAnswerer();
   const [localDraft, setLocalDraft] = useState("");
   const { draft, setDraft } = composer ?? { draft: localDraft, setDraft: setLocalDraft };
   const latestDraft = useRef(draft);
@@ -156,8 +198,7 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
   return (
     <div className="chat">
       <div className="chat-head">
-        <span className="tag">{scope.scope === "paper" ? "本文" : "全库"}</span>
-        {onShowList && <button className="ghost iconbtn chat-list-btn" title="会话列表" aria-label="会话列表" onClick={onShowList}><List size={15} aria-hidden /></button>}
+        {scopeSwitch ?? <span className="tag">{scope.scope === "paper" ? "本文" : "全库"}</span>}
         {renaming && threads.current ? (
           <>
             <input className="field" style={{ flex: 1, minWidth: 120 }} aria-label="会话标题" autoFocus maxLength={120} value={titleDraft}
@@ -181,6 +222,7 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
         ) : <span className="chat-title">{title}</span>}
         {showThreads && !renaming && <button className="ghost iconbtn" title="新对话" aria-label="新对话" onClick={threads.startNew}><MessageSquarePlus size={15} aria-hidden /></button>}
         {!renaming && <AnswererPicker view={answerer.view} onView={answerer.setView} />}
+        {!renaming && switchMode}
       </div>
       <div className="chat-scroll">
         <div className="chat-stream">
@@ -192,7 +234,7 @@ export function ChatView({ scope, threads, quote, onClearQuote, onJump, onAnswer
               <p>{scope.scope === "paper"
                 ? "选中原文再提问会带上这段；回答附原文页码，没有依据的部分标为模型推断。"
                 : "回答只引用你文库里的论文原文和你自己的笔记，每条引文都会核对；找不到依据时会直接说证据不足。"}</p>
-              <div className="chat-suggest">{SUGGESTIONS[scope.scope].map((text) => <button key={text} onClick={() => { setDraft(text); input.current?.focus(); }}>{text}</button>)}</div>
+              <div className="chat-suggest">{(suggestions ?? SUGGESTIONS[scope.scope]).map((text) => <button key={text} onClick={() => { setDraft(text); input.current?.focus(); }}>{text}</button>)}</div>
             </div>
           )}
           {!outgoing && materials?.(text => {

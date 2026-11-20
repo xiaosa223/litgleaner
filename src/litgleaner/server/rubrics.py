@@ -2,7 +2,9 @@ from typing import Annotated, cast
 
 from fastapi import Depends, FastAPI, Request
 
-from litgleaner.application import rubric_preview, rubric_settings
+from litgleaner.application import rubric_preview, rubric_settings, venue_sync
+from litgleaner.application.venue_board import VenueSyncSummary
+from litgleaner.application.venue_sync import VenueSyncStatus
 from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.errors import InvalidRequest
 from litgleaner.ports.rubric_settings import (
@@ -32,7 +34,19 @@ def _settings(request: Request) -> RubricSettings:
 Settings = Annotated[RubricSettings, Depends(_settings)]
 
 
+def _venue_sync_routes(app: FastAPI) -> None:
+    @app.get("/api/venues/sync")
+    def venue_sync_status(ctx: Context) -> VenueSyncStatus:
+        return venue_sync.status(ctx)
+
+    @app.post("/api/venues/sync")
+    def venue_sync_now(ctx: Context) -> VenueSyncSummary:
+        return venue_sync.sync(ctx)
+
+
 def install_rubric_routes(app: FastAPI) -> None:
+    _venue_sync_routes(app)
+
     @app.get("/api/rubrics/catalog")
     def catalog(ctx: Context) -> RubricCatalogView:
         return rubric_settings.catalog(ctx)

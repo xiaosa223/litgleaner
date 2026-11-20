@@ -104,7 +104,10 @@ def test_0015_upgrade_preserves_old_facts_triggers_foreign_keys_and_matches_sche
     upgrade_database(url)
     upgrade_database(url)
     after, current, current_keys = _snapshot(path)
-    assert after.keys() == before.keys() | CAPTURE_TABLES | LEARNING_TABLES | {"qa_thread"}
+    assert after.keys() == before.keys() | CAPTURE_TABLES | LEARNING_TABLES | {
+        "qa_thread",
+        "venue_snapshot",
+    }
     assert all(after[name] == [] for name in CAPTURE_TABLES | LEARNING_TABLES)
     for table in before:
         if table == "feedback":

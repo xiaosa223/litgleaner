@@ -1,6 +1,9 @@
 // 添加论文：贴 DOI、arXiv 编号、链接，或拖入 PDF（第 12.8 节）。任何页面都能打开。
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { api, isNotConnected, NOT_CONNECTED } from "./api";
+import { BrowserBatch, type BatchResult } from "./BrowserBatch";
+import type { BatchPaper } from "./browserBatchQueue";
+import { attentionText, INSTALL_HINT, isLocalApp, onExtensionMessage, PAIRING_HINT, postToExtension, watchBrowserAccess, type BrowserAccess } from "./browserBridge";
 import { doiUrl, identify } from "./identify";
 import { navigate, paths } from "./router";
 import { Modal, useToast } from "./ui";
@@ -32,59 +35,43 @@ function BrowserFulltext({ paper, onAdded, beginCommit, endCommit }: {
   paper: PdfTarget; onAdded: () => void; beginCommit: () => boolean; endCommit: () => void;
 }) {
   const [metadata] = useAsync(() => api.paper(paper.id), [paper.id]);
-  const [browserAccess, setBrowserAccess] = useState<"missing" | "unpaired" | "paired">("missing");
+  const [browserAccess, setBrowserAccess] = useState<BrowserAccess>("missing");
   const [status, setStatus] = useState<"idle" | "opening" | "prepared" | "committing" | "failed" | "unconfirmed">("idle");
   const [attention, setAttention] = useState<string | null>(null);
   const request = useRef<string | null>(null);
   const committing = useRef(false);
   const doi = metadata.state === "ready" ? metadata.data.doi : null;
-  const local = ["127.0.0.1", "localhost"].includes(location.hostname) && location.protocol === "http:";
-  useEffect(() => {
-    const receive = (event: MessageEvent) => {
-      if (event.source !== window || event.origin !== location.origin || event.data?.from !== "litgleaner-extension") return;
-      const { type, requestId, automatic, reason } = event.data;
-      if (type === "available") setBrowserAccess(automatic === true ? "paired" : "unpaired");
-      if (!request.current || request.current !== requestId) return;
-      if (type === "ready-to-attach" && !committing.current && beginCommit()) {
-        committing.current = true;
-        setStatus("committing");
-      }
-      const unconfirmed = () => {
-        if (request.current !== requestId) return;
-        request.current = null;
-        committing.current = false;
-        endCommit();
-        setStatus("unconfirmed");
-      };
-      if (type === "attach-failed") unconfirmed();
-      if (type === "attached") void api.paper(paper.id).then((updated) => {
-        if (request.current !== requestId) return;
-        if (updated.has_pdf) onAdded();
-        else unconfirmed();
-      }).catch(unconfirmed);
-      if (committing.current) return;
-      if (type === "prepared") setStatus("prepared");
-      if (type === "prepare-failed") setStatus("failed");
-      if (type === "browser-attention") {
-        setAttention(typeof reason === "string" ? reason : "closed");
-        if (reason === "closed") setStatus("failed");
-      }
-    };
-    window.addEventListener("message", receive);
-    const probe = () => {
-      if (local) window.postMessage({ from: "litgleaner-app", type: "probe" }, location.origin);
-    };
-    probe();
-    window.addEventListener("focus", probe);
-    return () => {
-      window.removeEventListener("message", receive);
-      window.removeEventListener("focus", probe);
-    };
-  }, [local, onAdded, paper.id, beginCommit, endCommit]);
-  useEffect(() => {
-    if (status === "committing" && request.current) {
-      window.postMessage({ from: "litgleaner-app", type: "commit-pdf", requestId: request.current }, location.origin);
+  const local = isLocalApp();
+  useEffect(() => watchBrowserAccess(setBrowserAccess), []);
+  useEffect(() => onExtensionMessage(({ type, requestId, reason }) => {
+    if (!request.current || request.current !== requestId) return;
+    if (type === "ready-to-attach" && !committing.current && beginCommit()) {
+      committing.current = true;
+      setStatus("committing");
     }
+    const unconfirmed = () => {
+      if (request.current !== requestId) return;
+      request.current = null;
+      committing.current = false;
+      endCommit();
+      setStatus("unconfirmed");
+    };
+    if (type === "attach-failed") unconfirmed();
+    if (type === "attached") void api.paper(paper.id).then((updated) => {
+      if (request.current !== requestId) return;
+      if (updated.has_pdf) onAdded();
+      else unconfirmed();
+    }).catch(unconfirmed);
+    if (committing.current) return;
+    if (type === "prepared") setStatus("prepared");
+    if (type === "prepare-failed") setStatus("failed");
+    if (type === "browser-attention") {
+      setAttention(typeof reason === "string" ? reason : "closed");
+      if (reason === "closed") setStatus("failed");
+    }
+  }), [onAdded, paper.id, beginCommit, endCommit]);
+  useEffect(() => {
+    if (status === "committing" && request.current) postToExtension("commit-pdf", { requestId: request.current });
   }, [status]);
   useEffect(() => {
     if (status !== "opening" && status !== "prepared") return;
@@ -92,23 +79,19 @@ function BrowserFulltext({ paper, onAdded, beginCommit, endCommit }: {
     return () => window.clearTimeout(timer);
   }, [status]);
   useEffect(() => () => {
-    if (request.current) window.postMessage({ from: "litgleaner-app", type: "cancel", requestId: request.current }, location.origin);
+    if (request.current) postToExtension("cancel", { requestId: request.current });
   }, []);
   const openArticle = () => {
     if (!doi) return;
     request.current = crypto.randomUUID();
     setStatus("opening");
     setAttention(null);
-    window.postMessage({ from: "litgleaner-app", type: "prepare", paperId: paper.id, requestId: request.current }, location.origin);
+    postToExtension("prepare", { paperId: paper.id, requestId: request.current });
   };
   const waiting = status === "opening" || status === "committing" || (status === "prepared" && !attention);
-  const focus = () => window.postMessage({ from: "litgleaner-app", type: "focus", requestId: request.current }, location.origin);
-  const detail = attention === "verify" ? "PDF 未通过 DOI 核对，请确认原文。"
-    : attention === "no-pdf" ? "未找到可用的原文 PDF。"
-    : attention === "too-large" ? "原文超过自动下载大小上限。"
-    : attention === "site-access" ? "如网站需要登录或首次授权，请打开原文标签页。"
-    : attention === "sign-in" ? "网站未提供原文。需要学校登录时，完成登录后会自动继续。"
-    : "拾穗在后台下载并核对 PDF，请保留本页。";
+  const focus = () => {
+    if (request.current) postToExtension("focus", { requestId: request.current });
+  };
   return (
     <>
       {doi && local && (browserAccess === "paired" ? <div className="form-row">
@@ -116,18 +99,32 @@ function BrowserFulltext({ paper, onAdded, beginCommit, endCommit }: {
           {waiting ? <Wait inButton>{status === "committing" ? "正在入库…" : "正在自动下载…"}</Wait> : "用当前浏览器下载"}
         </button>
         <span className="tag" role="status">{status === "prepared"
-          ? detail
+          ? attentionText(attention)
           : status === "failed" ? "下载未完成。请重新发起，或手动补入 PDF。"
           : status === "unconfirmed" ? "未能确认入库结果，请刷新论文查看。"
           : status === "committing" ? "拾穗正在核对并保存 PDF。"
           : "使用当前 Chrome 或 Edge 的学校登录态。"}</span>
         {status === "prepared" && attention && <button type="button" className="ghost sm" onClick={focus}>打开原文标签页</button>}
-      </div> : browserAccess === "unpaired" ? <p className="tag">请在当前拾穗页面打开浏览器扩展，选择「绑定当前拾穗地址」，再重新打开此窗口。</p> : <details>
+      </div> : browserAccess === "unpaired" ? <p className="tag">{PAIRING_HINT}</p> : <details>
         <summary>用 Chrome 或 Edge 自动补入</summary>
-        <p className="tag">在浏览器扩展管理中加载或重新加载 <code>web/browser-extension</code>，然后刷新拾穗。</p>
+        <p className="tag">{INSTALL_HINT}</p>
       </details>)}
       {doi && <p><a className="link" href={doiUrl(doi)} target="_blank" rel="noopener noreferrer">打开论文官网</a> <span className="tag">{doi}</span></p>}
       <p className="tag">使用 WebVPN 时，请从学校图书馆进入相应数据库。网站不支持自动补入时，可下载后拖入 PDF。仅在订阅条款允许时使用云解析或外部模型。</p>
+    </>
+  );
+}
+
+export function BatchAttachPdf({ papers, onDone }: { papers: BatchPaper[]; onDone?: (result: BatchResult) => void }) {
+  const [open, setOpen] = useState(false);
+  const missing = papers.filter((paper) => paper.doi && !paper.has_pdf).length;
+  if (!missing) return null;
+  return (
+    <>
+      <button type="button" className="ghost sm" onClick={() => setOpen(true)}>用浏览器补全缺失 PDF（{missing}）</button>
+      {open && <Modal onClose={() => setOpen(false)} title="用当前浏览器批量补 PDF" width={560}>
+        <BrowserBatch papers={papers} onDone={onDone} />
+      </Modal>}
     </>
   );
 }

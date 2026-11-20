@@ -47,6 +47,7 @@ class PdfMetadata:
     authors: tuple[str, ...] = ()
     identifier: Identified | None = None
     conflicting_identifiers: bool = False
+    first_page: str = ""
 
 
 def _doi(text: str) -> Identified | None:

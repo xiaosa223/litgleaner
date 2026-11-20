@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from functools import cached_property
 from typing import Literal
 
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 
 from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.errors import InvalidRequest
@@ -13,9 +13,10 @@ from litgleaner.domain.hashing import stable_hash
 from litgleaner.domain.identity import title_key
 
 VenueImportMode = Literal["merge", "replace"]
+PREPRINT_TYPES = frozenset({"preprint", "posted-content"})
 
 
-def _issn(value: str | None) -> str | None:
+def normalize_issn(value: str | None) -> str | None:
     candidate = (value or "").strip().upper()
     if not re.fullmatch(r"[0-9]{4}-?[0-9]{3}[0-9X]", candidate):
         return None
@@ -39,7 +40,7 @@ class VenueEntry(FrozenModel):
     @classmethod
     def _validate_issn(cls, value: str | None) -> str | None:
         if value and value.strip():
-            if normalized := _issn(value):
+            if normalized := normalize_issn(value):
                 return normalized
             raise ValueError("ISSN 格式或校验位无效")
         return None
@@ -86,6 +87,57 @@ class VenueMetric(FrozenModel):
         return self
 
 
+class OpenVenueRecord(FrozenModel):
+    issn_l: str
+    issns: tuple[str, ...] = ()
+    display_name: str | None = None
+    publisher: str | None = None
+    is_in_doaj: bool | None = None
+    is_core: bool | None = None
+    h_index: int | None = Field(default=None, ge=0)
+    two_year_mean_citedness: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    source: str = Field(min_length=1)
+    fetched_at: str = Field(min_length=1)
+
+    @field_validator("issn_l")
+    @classmethod
+    def _linking_issn(cls, value: str) -> str:
+        if normalized := normalize_issn(value):
+            return normalized
+        raise ValueError("ISSN-L 格式或校验位无效")
+
+    @field_validator("issns")
+    @classmethod
+    def _all_issns(cls, values: tuple[str, ...], info: ValidationInfo) -> tuple[str, ...]:
+        linking = info.data.get("issn_l")
+        valid = (normalize_issn(value) for value in values)
+        return tuple(dict.fromkeys(item for item in (linking, *valid) if item))
+
+
+class Publication(VenueEntry):
+    open: OpenVenueRecord | None = None
+
+
+def publication(entry: VenueEntry | None, record: OpenVenueRecord | None) -> Publication | None:
+    if entry is not None:
+        fields = {name: getattr(entry, name) for name in VenueEntry.model_fields}
+        return Publication(**fields, open=record)
+    if record is not None:
+        return Publication(name=record.display_name, issn=record.issn_l, open=record)
+    return None
+
+
+def is_preprint(
+    publication_types: Iterable[str],
+    issn: str | None,
+    *,
+    matched: bool,
+    has_preprint_alias: bool,
+) -> bool:
+    types = {value.strip().casefold() for value in publication_types}
+    return bool(types & PREPRINT_TYPES) or (issn is None and not matched and has_preprint_alias)
+
+
 class VenueCatalog(FrozenModel):
     entries: tuple[VenueEntry, ...] = ()
 
@@ -117,7 +169,7 @@ class VenueCatalog(FrozenModel):
         return names
 
     def match(self, issn: str | None, venue: str | None) -> VenueEntry | None:
-        normalized = _issn(issn)
+        normalized = normalize_issn(issn)
         if normalized and normalized in self._by_issn:
             return self._by_issn[normalized]
         candidates = [

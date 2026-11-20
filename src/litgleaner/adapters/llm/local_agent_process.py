@@ -26,8 +26,28 @@ def _kill_tree(process: subprocess.Popen[bytes]) -> None:
             check=False,
         )
     else:
-        with suppress(ProcessLookupError):
+        with suppress(ProcessLookupError, PermissionError):
             os.killpg(process.pid, signal.SIGKILL)
+
+
+def spawn(
+    args: list[str], cwd: Path, extra_env: dict[str, str] | None = None
+) -> subprocess.Popen[bytes]:
+    env = dict(os.environ)
+    env.pop("CLAUDECODE", None)
+    env.update(extra_env or {})
+    kwargs: dict[str, Any] = (
+        {"creationflags": 0x00000200} if os.name == "nt" else {"start_new_session": True}
+    )
+    return subprocess.Popen(
+        args,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        **kwargs,
+    )
 
 
 class ProcessIO:
@@ -36,25 +56,12 @@ class ProcessIO:
         args: list[str],
         *,
         cwd: Path,
-        text: str,
+        text: str | None,
         limit: int,
         active: set[subprocess.Popen[bytes]] | None,
         lock: threading.Lock | None,
     ) -> None:
-        env = dict(os.environ)
-        env.pop("CLAUDECODE", None)
-        kwargs: dict[str, Any] = (
-            {"creationflags": 0x00000200} if os.name == "nt" else {"start_new_session": True}
-        )
-        self.process = subprocess.Popen(
-            args,
-            cwd=cwd,
-            env=env,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            **kwargs,
-        )
+        self.process = spawn(args, cwd)
         self.active, self.lock, self.limit = active, lock, limit
         self.buffers = [bytearray(), bytearray()]
         self.chunks: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
@@ -65,10 +72,20 @@ class ProcessIO:
         self.workers = [
             threading.Thread(target=self.read, args=(self.process.stdout, 0), daemon=True),
             threading.Thread(target=self.read, args=(self.process.stderr, 1), daemon=True),
-            threading.Thread(target=self.write, args=(text,), daemon=True),
         ]
         for worker in self.workers:
             worker.start()
+        if text is not None:
+            self.send(text)
+
+    @property
+    def alive(self) -> bool:
+        return self.process.poll() is None
+
+    def send(self, text: str) -> None:
+        writer = threading.Thread(target=self.write, args=(text,), daemon=True)
+        self.workers.append(writer)
+        writer.start()
 
     def read(self, pipe: Any, index: int) -> None:
         try:
@@ -93,7 +110,8 @@ class ProcessIO:
         except (BrokenPipeError, OSError):
             pass
         finally:
-            self.process.stdin.close()
+            with suppress(OSError):
+                self.process.stdin.close()
 
     def chunks_until(self, deadline: float) -> Iterator[bytes]:
         while True:
@@ -150,17 +168,7 @@ def _run(
     )
 
 
-def _run_lines(
-    args: list[str],
-    *,
-    cwd: Path,
-    text: str = "",
-    timeout: float = 180,
-    limit: int = 2_000_000,
-    active: set[subprocess.Popen[bytes]] | None = None,
-    lock: threading.Lock | None = None,
-) -> Generator[str]:
-    process = ProcessIO(args, cwd=cwd, text=text, limit=limit, active=active, lock=lock)
+def process_lines(process: ProcessIO, timeout: float) -> Generator[str]:
     decoder = codecs.getincrementaldecoder("utf-8")("replace")
     pending = ""
     try:

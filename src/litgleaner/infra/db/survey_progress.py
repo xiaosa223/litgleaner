@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import Row, text
 
+from litgleaner.domain.identity import Alias
 from litgleaner.domain.timestamps import timestamp
 from litgleaner.infra.db.database import Database
 from litgleaner.ports.survey_progress import PaperFact
@@ -26,7 +27,9 @@ latest_assessment AS (
         PARTITION BY e.paper_id ORDER BY julianday(e.created_at) DESC,e.id DESC
     ) AS n FROM extraction e JOIN candidates c ON c.id=e.paper_id
 )
-SELECT p.id AS paper_id,p.title,p.abstract,t.relevant,t.reason,
+SELECT p.id AS paper_id,p.title,p.abstract,p.venue,p.issn,p.publication_types,
+    (SELECT json_group_array(json_array(pa.scheme,pa.value)) FROM paper_alias pa
+        WHERE pa.paper_id=p.id) AS aliases,t.relevant,t.reason,
     f.status AS fulltext_status,f.pdf_sha256,
     coalesce(f.provider,art.producer) AS provider,s.score,a.id AS assessment_id,
     e.paper_id IS NOT NULL AS extraction_exists,
@@ -69,6 +72,10 @@ def _fact(row: Row[Any]) -> PaperFact:
         cites_anchor=bool(row.cites_anchor),
         assessment_id=row.assessment_id,
         extraction_exists=bool(row.extraction_exists),
+        venue=row.venue,
+        issn=row.issn,
+        publication_types=tuple(json.loads(row.publication_types or "[]")),
+        aliases=tuple(Alias(scheme, value) for scheme, value in json.loads(row.aliases)),
     )
 
 

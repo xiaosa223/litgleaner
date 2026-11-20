@@ -77,11 +77,11 @@ function Empty({ page, query, status }: { page: MyConceptsPage; query: string; s
 
 export function MyConcepts({ version, onChanged }: { version: number; onChanged: () => void }) {
   const toast = useToast();
-  const [status, setStatus] = useQueryField<StatusFilter>("status", "all", ["all", "mastered", "learning", "dismissed"]);
-  const [grouping, setGrouping] = useQueryField<Grouping>("group", "recent", ["recent", "paper", "kind"]);
+  const [status, setStatus] = useQueryField<StatusFilter>("status", "all", ["all", "mastered", "learning", "dismissed"], "push");
+  const [grouping, setGrouping] = useQueryField<Grouping>("group", "recent", ["recent", "paper", "kind"], "push");
   const [query, setQuery] = useQueryField<string>("q", "");
   const q = useDebounced(query);
-  const [selected, setSelected] = useQueryField<string>("concept", "");
+  const [selected, setSelected] = useQueryField<string>("concept", "", undefined, "push");
   const filter = { status, group: grouping, q, offset: 0, limit: PAGE_SIZE };
   const [loaded] = useAsync((signal?: AbortSignal) => api.myConcepts(filter, signal), [status, grouping, q, version]);
   const [extra, setExtra] = useState<MyConceptRow[]>([]);

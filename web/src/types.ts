@@ -1,5 +1,20 @@
 import type { VenueEntryView } from "./rubricForm";
 
+export interface OpenVenueView {
+  issn_l: string;
+  issns: string[];
+  display_name: string | null;
+  publisher: string | null;
+  is_in_doaj: boolean | null;
+  is_core: boolean | null;
+  h_index: number | null;
+  two_year_mean_citedness: number | null;
+  source: string;
+  fetched_at: string;
+}
+
+export type PublicationView = VenueEntryView & { open?: OpenVenueView | null };
+
 export type ReadingStatus = "queued" | "reading" | "read" | "abandoned";
 
 export interface GoalLink {
@@ -29,7 +44,34 @@ export interface InboxItem {
   reading_page?: number | null;
   goal_links?: GoalLink[];
   quotes?: string[];
-  publication?: VenueEntryView | null;
+  publication?: PublicationView | null;
+  issn?: string | null;
+}
+
+export interface VenueSummaryView {
+  total: number;
+  with_metrics: number;
+  preprints: number;
+  items: { name: string | null; count: number; tier: string | null; preprint: boolean }[];
+}
+
+export interface VenueSyncRun {
+  started_at: string;
+  finished_at: string;
+  requested: number;
+  skipped: number;
+  updated: number;
+  failed: string[];
+  errors: string[];
+}
+
+export interface VenueSyncStatus {
+  enabled: boolean;
+  source: string | null;
+  running: boolean;
+  venues: number;
+  last_synced_at: string | null;
+  last_run: VenueSyncRun | null;
 }
 
 export interface TopicGoal {
@@ -144,7 +186,7 @@ export interface PaperView {
   reading: ReadingState | null;
   annotations: Annotation[];
   extraction_stale?: boolean;
-  publication?: VenueEntryView | null;
+  publication?: PublicationView | null;
 }
 
 export interface Block {

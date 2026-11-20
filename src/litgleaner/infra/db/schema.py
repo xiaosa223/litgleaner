@@ -29,6 +29,7 @@ from litgleaner.infra.db.schema_qa import define_messages, define_thread
 from litgleaner.infra.db.schema_relation import define_relations
 from litgleaner.infra.db.schema_survey import define_survey
 from litgleaner.infra.db.schema_topic_map import define_topic_map
+from litgleaner.infra.db.schema_venues import define_venue_snapshot
 from litgleaner.infra.db.source_capture_schema import define_capture
 
 metadata = MetaData()
@@ -380,3 +381,4 @@ explanation, answer_card, answer_evaluation, mastery_event = define_learning(met
 paper_correction = define_correction(metadata)
 concept_link, concept_merge_candidate, concept_decision = define_concept_links(metadata)
 citation = define_citation(metadata)
+venue_snapshot = define_venue_snapshot(metadata)

@@ -1,3 +1,0 @@
-{"type": "item.updated", "item": {"type": "agent_message", "text": "{\"answer\":"}}
-{"type": "item.completed", "item": {"type": "agent_message", "text": "{\"answer\":\"论文\"}"}}
-{"type": "turn.completed", "usage": {"input_tokens": 100, "output_tokens": 20}}

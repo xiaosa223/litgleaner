@@ -1,3 +1,4 @@
+import { BatchAttachPdf } from "./AddPaper";
 import { api } from "./api";
 import { PaperCard } from "./PaperCard";
 import { useQueryField } from "./router";
@@ -7,7 +8,11 @@ import { Wait } from "./Wait";
 
 function Cards({ items, topicId, reload }: { items: InboxItem[]; topicId?: string; reload: () => void }) {
   if (items.length === 0) return <p className="tag">还没有符合条件的推荐。</p>;
-  return items.map(item => <PaperCard key={item.paper_id} item={item} showTopic={!topicId} onChange={reload} />);
+  const batch = items.map(item => ({ id: item.paper_id, doi: item.doi, has_pdf: item.has_pdf, title: item.title }));
+  return <>
+    <div className="batch-row"><BatchAttachPdf papers={batch} onDone={reload} /></div>
+    {items.map(item => <PaperCard key={item.paper_id} item={item} showTopic={!topicId} onChange={reload} />)}
+  </>;
 }
 
 function RequestedPage({ topicId, page, size, reload }: {

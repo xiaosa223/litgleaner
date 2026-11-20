@@ -1,7 +1,7 @@
 // 论文的两种列表样式：卡片（今天、课题）和紧凑的行（文库）。标题在前，分数和状态在后。
 import { AttachPdf } from "./AddPaper";
 import { GoalLabel, GoalReuse } from "./GoalLabel";
-import { PublicationDetails, publicationByline } from "./PublicationDetails";
+import { PublicationBadges, PublicationDetails, publicationByline } from "./PublicationDetails";
 import { api } from "./api";
 import { statusOf, type LibraryStatus } from "./library";
 import { navigate, paths } from "./router";
@@ -54,7 +54,7 @@ export function PaperCard({ item, onChange, showTopic = true }: { item: InboxIte
         </h3>
         <Score item={item} />
       </div>
-      <div className="pcard-by">{[byline(item), progress].filter(Boolean).join(" · ")}</div>
+      <div className="pcard-by">{[byline(item), progress].filter(Boolean).join(" · ")} <PublicationBadges paper={item} /></div>
       <PublicationDetails paper={item} />
       {item.summary && <div style={{ marginTop: 8 }}><ModelText text={item.summary} /></div>}
       <GoalReuse links={links} topicId={item.topic_id} />
@@ -102,9 +102,10 @@ export function PaperRow({ item, onChange }: { item: InboxItem; onChange: () => 
           {!item.has_pdf && <> <MissingPdf /></>}
         </div>
         <div className="pcard-by">
-          {byline(item)}{item.topic_name && <> · <span className="topic-chip">{item.topic_name}</span></>}
+          {byline(item)} <PublicationBadges paper={item} />{item.topic_name && <> · <span className="topic-chip">{item.topic_name}</span></>}
         </div>
         <PublicationDetails paper={item} />
+        {!item.has_pdf && <AttachPdf paper={{ id: item.paper_id, title: item.title }} onAdded={onChange} />}
       </div>
       <select className="pick" aria-label="阅读状态" value={status} onChange={(e) => void change(e.target.value as ReadingStatus)}>
         {status === "new" && <option value="new" disabled>新推荐</option>}

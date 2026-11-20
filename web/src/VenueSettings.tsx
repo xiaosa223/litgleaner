@@ -3,6 +3,7 @@ import { api } from "./api";
 import { Modal, useToast } from "./ui";
 import { useAsync } from "./useAsync";
 import { Wait } from "./Wait";
+import { VenueSync } from "./VenueSync";
 
 const SAMPLE_CSV = `name,issn,publisher,indexes,system,year,subject,source,tier,impact_factor,aliases
 示例期刊,,示例出版者,示例索引,示例体系,2025,示例学科,示例来源,Q1,5.0,
@@ -71,6 +72,7 @@ export function VenueSettings() {
             </button>
           </div>
         )}
+        <VenueSync />
       </div>
 
       {open && (

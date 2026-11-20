@@ -71,3 +71,8 @@ library:
     collection: 拾穗       # 放进这个分组，没有就自动创建
     tags: [拾穗]           # 另外会自动加上主题名和推送等级
     attach_pdf: true           # 已经取到的 PDF 一起放进 Zotero（只存在本机）
+# 期刊开放指标（出版者、DOAJ、核心期刊、h 指数、两年篇均被引）：按文库与推荐里的 ISSN 从 OpenAlex 同步，
+# 每 30 天刷新，也可在设置页或运行 litgleaner venues sync 立即同步。不进入评分。删掉这一节即关闭。
+venues:
+  adapter: openalex
+  optional_env: [OPENALEX_API_KEY]

@@ -3,6 +3,7 @@ import { ArrowLeft, Keyboard, PanelLeft, PanelRight, SlidersHorizontal } from "l
 import { useEffect, useRef, useState } from "react";
 import { fulltextLabel } from "./parsing";
 import { PublicationDetails, publicationByline } from "./PublicationDetails";
+import { publicationBadges } from "./publication";
 import type { PdfZoom } from "./PdfView";
 import type { TranslateMode } from "./prefs";
 import { goBack, paths } from "./router";
@@ -101,7 +102,7 @@ export function ReaderHeader(props: {
   const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, facets, onView, onStatus, onPure, onHelp, onTranslateAll, progress, zoom } = props;
   const layout = view === "pdf" && canParallel;
   const modeRef = useIndicator<HTMLDivElement>();
-  const small = [publicationByline(paper), fulltextLabel(paper)].filter(Boolean).join(" · ");
+  const small = [publicationByline(paper), ...publicationBadges(paper.publication), fulltextLabel(paper)].filter(Boolean).join(" · ");
   return (
     <header className="bar">
       <button className="ghost iconbtn" onClick={() => goBack(paths.today)} title="返回" aria-label="返回"><ArrowLeft size={16} aria-hidden /></button>

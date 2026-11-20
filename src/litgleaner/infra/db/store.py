@@ -54,6 +54,7 @@ from litgleaner.infra.db.survey_repo import SqlSurveyRepo
 from litgleaner.infra.db.topic_export_repo import SqlTopicExportRepo
 from litgleaner.infra.db.topic_map_repo import SqlTopicMapRepo
 from litgleaner.infra.db.translation_repo import SqlTranslationRepo
+from litgleaner.infra.db.venue_repo import SqlVenueSnapshotRepo
 
 if TYPE_CHECKING:
     from litgleaner.ports.export import ExportSnapshot, TopicExportQuery, TopicExportSnapshot
@@ -109,6 +110,7 @@ class SqlStore:
         self._topic_outlines = SqlOutlineRepo(self._db)
         self._admissions = SqlAdmissionRepo(self._db)
         self._relations = SqlRelationRepo(self._db)
+        self._venues = SqlVenueSnapshotRepo(self._db)
 
     @property
     def papers(self) -> SqlPaperRepo:
@@ -238,6 +240,10 @@ class SqlStore:
     @property
     def relations(self) -> SqlRelationRepo:
         return self._relations
+
+    @property
+    def venues(self) -> SqlVenueSnapshotRepo:
+        return self._venues
 
     def stats(self) -> dict[str, int]:
         counts = {

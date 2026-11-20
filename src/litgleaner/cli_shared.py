@@ -14,7 +14,7 @@ from typing import Annotated
 import typer
 
 from litgleaner.adapters.secrets import SystemSecretStore
-from litgleaner.application import topic_draft
+from litgleaner.application import topic_draft, venue_sync
 from litgleaner.application.context import AppContext
 from litgleaner.bootstrap import CONTACT_EMAIL, build_context
 from litgleaner.domain.errors import ConfigError, LitGleanerError
@@ -29,6 +29,10 @@ ConfigOption = Annotated[
     Path, typer.Option("--config", envvar="LITGLEANER_CONFIG", help="配置目录")
 ]
 DEFAULT_CONFIG = Path("config")
+SinceOption = Annotated[
+    datetime | None, typer.Option(formats=["%Y-%m-%d"], help="只处理此日期之后的论文")
+]
+venues_app = typer.Typer(help="期刊开放指标", no_args_is_help=True)
 
 
 def friendly[**P, R](command: Callable[P, R]) -> Callable[P, R]:
@@ -189,3 +193,18 @@ def topic_draft_command(
         echo(f"草稿锚点词：{'、'.join(item.term for item in saved.include if item.anchor) or '无'}")
         echo(f"草稿锚点论文：{'、'.join(item.title for item in saved.anchor_works) or '无'}")
     echo(f"确认起草：topic draft {topic_id} --execute --plan {preview.plan_hash}")
+
+
+@venues_app.command("sync")
+def venues_sync(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """同步文库与推荐所涉期刊的开放指标；30 天内同步过的跳过，失败的保留旧值。"""
+    try:
+        summary = venue_sync.sync(context_or_exit(config))
+    except LitGleanerError as error:
+        typer.secho(str(error), fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from error
+    echo(f"查询 {summary.requested}，跳过 {summary.skipped}，更新 {summary.updated}")
+    for message in summary.errors:
+        typer.secho(f"失败：{message}", fg=typer.colors.YELLOW)
+    if summary.failed:
+        echo(f"未更新的 ISSN：{'、'.join(summary.failed)}")

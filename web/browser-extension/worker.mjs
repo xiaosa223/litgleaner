@@ -1,5 +1,6 @@
+import { shouldReport } from "./attention.mjs";
 import { capturePdf } from "./capture.mjs";
-import { loopbackOrigin, pairedOriginKey } from "./local-app.mjs";
+import { loopbackOrigin, pairedWith, validIdentity } from "./local-app.mjs";
 
 const pendingKey = "pdf-request";
 let starting = null;
@@ -10,8 +11,8 @@ function localPage(sender) {
   return sender.frameId === 0 && sender.tab?.id != null && sender.documentId ? loopbackOrigin(sender.url) : null;
 }
 
-async function paired(origin) {
-  return (await chrome.storage.session.get(pairedOriginKey))[pairedOriginKey] === origin;
+function paired(identity) {
+  return pairedWith(chrome.storage.local, identity);
 }
 
 async function current() {
@@ -31,7 +32,7 @@ function owns(pending, sender, requestId) {
 
 async function prepare(message, sender, origin) {
   if (starting || downloading) return { ok: false };
-  const { requestId, paperId, doi } = message;
+  const { requestId, paperId, doi, identity } = message;
   if (![requestId, paperId, doi].every((value) => typeof value === "string" && value.length <= 300)
     || !/^10\.\d{4,9}\/\S+$/i.test(doi)) return { ok: false };
   const attempt = { requestId, tabId: sender.tab.id, documentId: sender.documentId, cancelled: false };
@@ -46,10 +47,10 @@ async function prepare(message, sender, origin) {
       await chrome.tabs.remove(previous.targetId).catch(() => {});
     }
     target = await chrome.tabs.create({ url: "about:blank", windowId: sender.tab.windowId, active: false });
-    const pending = { requestId, paperId, doi, origin, tabId: attempt.tabId, documentId: attempt.documentId,
-      targetId: target.id, expires: Date.now() + 15 * 60_000 };
+    const pending = { requestId, paperId, doi, origin, identity, stage: "article", tabId: attempt.tabId,
+      documentId: attempt.documentId, targetId: target.id, expires: Date.now() + 15 * 60_000 };
     await chrome.storage.session.set({ [pendingKey]: pending });
-    if (attempt.cancelled || !(await paired(origin))) throw new Error();
+    if (attempt.cancelled || !(await paired(identity))) throw new Error();
     const doiPath = doi.split("/").map(encodeURIComponent).join("/");
     await chrome.tabs.update(target.id, { url: `https://doi.org/${doiPath}` });
     return { ok: true };
@@ -64,35 +65,65 @@ async function prepare(message, sender, origin) {
   }
 }
 
+
+async function openPdf(pending, tabId, address, from) {
+  const url = URL.parse(address ?? "");
+  if (url?.protocol !== "https:" || url.username || url.password) {
+    await notify(pending, "browser-attention", { reason: "no-pdf" });
+    return;
+  }
+  await chrome.storage.session.set({ [pendingKey]: { ...pending, stage: "pdf", articleUrl: from } });
+  await chrome.tabs.update(tabId, { url: url.href });
+}
+
+async function deliver(pending, tabId, encoded) {
+  if (!(await paired(pending.identity)) || (await current())?.targetId !== pending.targetId) return;
+  const result = await notify(pending, "attach-pdf", { paperId: pending.paperId, doi: pending.doi, encoded });
+  if (!result?.ok) {
+    await notify(pending, "browser-attention", { reason: "verify" });
+    return;
+  }
+  await chrome.storage.session.remove(pendingKey);
+  await chrome.tabs.remove(tabId).catch(() => {});
+}
+
+async function capture(pending, tabId, navigation) {
+  const tab = await chrome.tabs.get(tabId);
+  const url = tab.url?.startsWith("https://") ? new URL(tab.url) : null;
+  if (!url || (pending.stage === "pdf" && tab.url === pending.articleUrl)) return;
+  const attention = async (reason) => {
+    if (shouldReport(navigation, tab.url, await chrome.tabs.get(tabId).catch(() => null))) {
+      await notify(pending, "browser-attention", { reason });
+    }
+  };
+  if (!(await chrome.permissions.contains({ origins: [`${url.origin}/*`] }))) {
+    await attention("site-access");
+    return;
+  }
+  try {
+    const [injected] = await chrome.scripting.executeScript({ target: { tabId }, injectImmediately: true,
+      func: capturePdf, args: [pending.doi, pending.stage === "pdf"] });
+    const result = injected?.result;
+    if (!result) return;
+    if (result.navigate && pending.stage !== "pdf") await openPdf(pending, tabId, result.navigate, tab.url);
+    else if (result.encoded) await deliver(pending, tabId, result.encoded);
+    else await attention(result.reason ?? "site-access");
+  } catch {
+    await attention("site-access");
+  }
+}
+
 async function tryDownload(tabId, navigation = false) {
   const pending = await current();
-  if (!pending || tabId !== pending.targetId || !(await paired(pending.origin))) return;
+  if (!pending || tabId !== pending.targetId || !(await paired(pending.identity))) return;
+  if (pending.stage === "pdf" && navigation) return;
   if (downloading) {
     reloadTarget = { tabId, navigation };
     return;
   }
   downloading = true;
   try {
-    const tab = await chrome.tabs.get(tabId);
-    const url = tab.url?.startsWith("https://") ? new URL(tab.url) : null;
-    if (!url || !(await chrome.permissions.contains({ origins: [`${url.origin}/*`] }))) {
-      if (!navigation) await notify(pending, "browser-attention", { reason: "site-access" });
-      return;
-    }
-    const [injected] = await chrome.scripting.executeScript({ target: { tabId }, injectImmediately: true,
-      func: capturePdf, args: [pending.doi] });
-    if (!injected?.result?.encoded) {
-      await notify(pending, "browser-attention", { reason: injected?.result?.reason ?? "site-access" });
-      return;
-    }
-    if (!(await paired(pending.origin)) || (await current())?.targetId !== pending.targetId) return;
-    const result = await notify(pending, "attach-pdf", { paperId: pending.paperId, doi: pending.doi, encoded: injected.result.encoded });
-    if (!result?.ok) {
-      await notify(pending, "browser-attention", { reason: "verify" });
-      return;
-    }
-    await chrome.storage.session.remove(pendingKey);
-    await chrome.tabs.remove(tabId).catch(() => {});
+    await capture(pending, tabId, navigation);
   } catch {
     await notify(pending, "browser-attention", { reason: "site-access" });
   } finally {
@@ -143,7 +174,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 async function handle(message, sender, origin) {
   if (message.type === "cancel") return cancel(message.requestId, sender);
-  const allowed = await paired(origin);
+  const allowed = validIdentity(message.identity) && await paired(message.identity);
   if (message.type === "version") return { automatic: allowed };
   if (!allowed) return { ok: false };
   if (message.type === "prepare") return prepare(message, sender, origin);

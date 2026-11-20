@@ -66,7 +66,7 @@ function Receipts({ sources }: { sources: SurveyRound["sources"] }) {
   const groups = receiptGroups(sources);
   return (
     <details className="panel-card survey-receipts">
-      <summary>最近一轮检索记录</summary>
+      <summary>检索细节：用了哪些数据源</summary>
       {groups.length === 0 && <div className="tag">没有记录来源回执。</div>}
       {groups.map((group) => (
         <div className="rcpt" key={group.source}>
@@ -87,7 +87,33 @@ function Receipts({ sources }: { sources: SurveyRound["sources"] }) {
   );
 }
 
-function Rounds({ rounds }: { rounds: SurveyRound[] }) {
+function VenueOverview({ topicId, completed }: { topicId: string; completed: number }) {
+  const [state] = useAsync(() => topicApi.surveyVenues(topicId), [topicId, completed]);
+  if (state.state !== "ready" || state.data.total === 0) return null;
+  const { total, with_metrics, preprints, items } = state.data;
+  const named = items.filter(item => item.name);
+  return (
+    <section className="panel-card venue-overview" aria-label="这些论文发在哪里">
+      <h4>这些论文发在哪里</h4>
+      <p className="tag">
+        {total} 篇相关论文，{with_metrics} 篇有你导入的分区或影响因子{preprints > 0 ? `，${preprints} 篇是预印本` : ""}。
+      </p>
+      <ul className="venue-list">
+        {named.map(item => (
+          <li key={item.name}>
+            <span className="venue-name">{item.name}</span>
+            {item.tier && <span className="pub-badge">{item.tier}</span>}
+            {item.preprint && <span className="pub-badge">预印本</span>}
+            <span className="num">{item.count} 篇</span>
+          </li>
+        ))}
+      </ul>
+      {with_metrics === 0 && <p className="tag">在设置里导入期刊分区表后，这里会显示分区。</p>}
+    </section>
+  );
+}
+
+function Rounds({ rounds, topicId }: { rounds: SurveyRound[]; topicId: string }) {
   const last = rounds[rounds.length - 1];
   const gaps = uncoveredLines(last.uncovered);
   return (
@@ -105,6 +131,7 @@ function Rounds({ rounds }: { rounds: SurveyRound[] }) {
           ))}
         </tbody>
       </table>
+      <VenueOverview topicId={topicId} completed={rounds.length} />
       <div className="two" style={{ marginTop: 20 }}>
         <div className="panel-card">
           <h4>没有覆盖的范围</h4>
@@ -250,7 +277,7 @@ export function SurveyTab({ topicId, goals, onRoute }: { topicId: string; goals:
         <>
           <Summary rounds={rounds} busy={flow !== null} onStart={() => void preview()} onRoute={onRoute} />
           {goals.length > 0 && <GoalCoverage topicId={topicId} goals={goals} completed={rounds.length} />}
-          <Rounds rounds={rounds} />
+          <Rounds rounds={rounds} topicId={topicId} />
         </>
       )}
       {plan && <ConfirmSurvey plan={plan} busy={phase === "starting"} error={error} onStart={() => void start(plan)} onClose={() => setPlan(null)} />}

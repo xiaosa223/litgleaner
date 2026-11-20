@@ -82,9 +82,13 @@ ieee_alerts:
 
 **用当前 Chrome 或 Edge 下载**：不需要安装 InstSci、激活 CloakBrowser 或申请出版社 API。`crossref_tdm` 则是独立的后台来源，其授权取决于拾穗运行时的网络，不复用浏览器状态。
 
-1. 打开 `chrome://extensions` 或 `edge://extensions`，开启开发人员模式，在有学校登录态的浏览器里加载或重新加载 `web/browser-extension`（`0.3.0` 或更新），再刷新拾穗。在自己打开的拾穗页面中点击浏览器扩展，确认「绑定当前拾穗地址」。每个浏览器独立绑定；浏览器重启或拾穗端口变化后需重新绑定，不用逐篇确认。
-2. 在拾穗点「为这篇补 PDF」→「用当前浏览器下载」。扩展在该浏览器后台打开论文、下载并核对 PDF，再补回原论文。下载阶段可取消；显示「正在入库」后，请等待保存结果。IEEE Xplore 在安装时声明授权；如需其他出版社或学校 WebVPN，可在对应论文页打开扩展，对该站点授权一次，之后不用再逐篇点扩展。
-3. 如果需要学校登录或验证，点「打开原文标签页」并在该标签页完成。WebVPN 需在同一标签页走学校图书馆再到目标论文本页；保留原拾穗页面，回到论文页后自动继续。仅下载同站、可识别的原文 PDF（最多 20 MB），正文页与文件都须匹配 DOI。不导出 Cookie，不绕过验证，不自动购买。站点不支持时仍可手动补入。
+1. 打开 `chrome://extensions` 或 `edge://extensions`，开启开发人员模式，在有学校登录态的浏览器里加载或重新加载 `web/browser-extension`（`0.4.0` 或更新），再刷新拾穗。在自己打开的拾穗页面中点击浏览器扩展，确认「绑定当前拾穗」。绑定记的是拾穗数据目录的随机身份（数据库所在目录下的 `instance-id`），保存在扩展本地存储里：浏览器重启或拾穗换了端口后自动恢复；换了数据目录、或从 0.3 升级上来，需要再确认一次。每个浏览器独立绑定。
+2. 站点授权：IEEE Xplore 在安装时声明授权；其他出版社可在对应论文页打开扩展逐站授权，也可在扩展里点「授权全部 HTTPS 站点」一次授权（跨站 PDF、学校 WebVPN 常需要）。扩展只在拾穗发起下载时打开的后台标签页里读取论文页和 PDF，不读其他标签页、密码或 Cookie；授权可随时在扩展管理中撤销。
+3. 单篇：在拾穗点「为这篇补 PDF」→「用当前浏览器下载」。扩展在后台标签页打开 DOI，论文页 DOI 匹配后取原文：PDF 与论文页同站时在页内直接读取；PDF 在另一个站点（如 ScienceDirect 的 `pdfft` 跳到 `pdf.sciencedirectassets.com`、出版社 CDN），或同站地址会重定向时，后台标签页导航到 PDF 地址，在落地页内同站读取文件；学校 WebVPN 改写过的论文页，从页内已改写的链接中找与 `citation_pdf_url` 路径和参数一致的唯一同站链接。读取时都检查 `Content-Type`、`%PDF-` 文件头和 20 MB 上限。下载阶段可取消；显示「正在入库」后，请等待保存结果。
+4. 批量：在课题或首页推荐里对缺 PDF 且有 DOI 的论文发起「用浏览器补全缺失 PDF」。逐篇执行，每篇结束后至少等 5 秒再开始下一篇，单批最多 20 篇；遇到需要登录或站点授权时暂停，点「打开原文标签页」处理后自动继续，也可跳过这篇；其他失败跳过，结束时列出未完成的论文。批量只由用户点击发起，后台流水线不驱动浏览器。
+5. 如果需要学校登录或验证，点「打开原文标签页」并在该标签页完成。WebVPN 需在同一标签页走学校图书馆再到目标论文本页；保留原拾穗页面，回到论文页后自动继续。不导出 Cookie，不绕过验证，不自动购买。站点不支持时仍可手动补入。
+
+入库核对：拾穗只把 PDF 补到页面 DOI 对应的论文上。PDF 内识别出标识符时必须等于该 DOI；PDF 内没有任何标识符时，首页文字须包含论文标题（大小写、标点、空白不计），否则拒收。已知限制：服务器以附件形式下载 PDF（`Content-Disposition: attachment`）时，浏览器会把文件存进下载目录而不在标签页打开，扩展取不到，单篇会一直等待到超时，批量按每篇 3 分钟超时跳过；标题跨行断字的 PDF 可能核对不上。
 
 解析沿用当前配置。订阅条款不允许向第三方传输论文时，用本地 `pdf_text` 和本地模型。
 
@@ -151,6 +155,21 @@ OpenAlex、Semantic Scholar、Europe PMC 和 Crossref 保存实际 `publication_
 `HistoricalCitations` 由 OpenAlex 和 Semantic Scholar 实现，按明确的 `dois`、`since`、`until`、`limit` 读取历史被引论文，返回 `next_cursor=None`。调研对每个种子单独查询，按实际目标保存“引用方论文 → 种子”关系；读取上限按原始条目计算，坏条目和重复也占额度。日常 `CitationWatch` 不变。参考文献扩展继续使用 `ReferenceList`，其网络上限与采集后限额区别见[调研说明](SURVEY.md)。
 
 `TermCount` 只由 OpenAlex 实现：一个检索词连同同义词（最多 9 个）、排除词和日期闭区间，用与日常关键词检索相同的 `search.title_abstract_keywords`，`per_page=1`、只取 `id`，结果放在 `FetchResult.total`（`meta.count`），不返回论文。领读器“检索词”标签据此显示每个词近一年的篇数（[说明](TOPIC-DRAFT.md)）；每行一次检索请求，计入 OpenAlex 的用量。有多个来源支持时按名称排序取第一个。`fake_source` 只有在选项 `term_counts: true` 时才支持，演示配置里不开，篇数总是来自真实来源。
+
+## 期刊开放指标同步
+
+发表载体的开放指标由独立的载体目录适配器（端口 `VenueDirectory`，注册表 `VENUE_DIRECTORIES`）提供，与信号源、全文来源分开配置，在 `app.yaml` 的 `venues` 一节启用（[ADR 0026](adr/0026-venue-metrics-browser-fulltext-and-workspace.md)）：
+
+```yaml
+venues:
+  adapter: openalex
+  optional_env: [OPENALEX_API_KEY]
+```
+
+- `openalex` 调用 `/sources?filter=issn:A|B|…`，每批最多 50 个 ISSN，取 ISSN-L、全部 ISSN、刊名、出版者（`host_organization_name`）、DOAJ 收录、核心期刊标记、h 指数和两年篇均被引（`summary_stats.2yr_mean_citedness`）。数据为 CC0。key 放在 `Authorization` 头里，联系邮箱沿用 `LITGLEANER_CONTACT_EMAIL`。
+- 只查文库（有阅读状态、笔记或已完成添加）与推荐（有评分或推送过）论文的 ISSN；30 天内取得过的跳过。结果按 ISSN-L 写入 `venue_snapshot`，同步失败的批次保留旧值。
+- 触发：`litgleaner venues sync`、`POST /api/venues/sync`，以及常驻服务（有待同步的 ISSN 且距上次尝试满 1 天时）。状态见 `GET /api/venues/sync`。
+- 两年篇均被引是近似量，不是 JCR 影响因子；开放指标只用于展示，不进入评分准则。
 
 ## 上传 PDF 的书目识别
 

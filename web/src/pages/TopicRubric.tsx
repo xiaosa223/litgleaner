@@ -3,6 +3,7 @@ import { missingModel, navigate, paths, rubricApi } from "../rubricClient";
 import { useModelSetup } from "../ModelSetup";
 import {
   normalizeWeights,
+  rebalanceWeight,
   rubricChangeKind,
   slugifyKey,
   totalWeight,
@@ -20,15 +21,16 @@ import { useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { Wait } from "../Wait";
 import { RankingPreview } from "./RankingPreview";
+import { gateHint, provisionalHint, tierHint, weightHint } from "../rubricHints";
 import "./topicRubric.css";
 
-function WeightSlider({ name, value, max, onChange }: {
-  name: string; value: number; max: number; onChange: (value: number) => void;
+function WeightSlider({ name, value, max, hint, onChange }: {
+  name: string; value: number; max: number; hint: string; onChange: (value: number) => void;
 }) {
   return (
-    <label className="rubric-weight">
+    <label className="rubric-weight" title={hint}>
       <span>权重</span>
-      <input type="range" aria-label={name} aria-valuetext={`${value}%`} min={1} max={max}
+      <input type="range" aria-label={name} aria-valuetext={`${value}%`} aria-description={hint} min={1} max={max}
         value={value} onChange={(event) => onChange(event.target.valueAsNumber)} />
       <span className="rubric-weight-value">{value}%</span>
     </label>
@@ -131,7 +133,7 @@ function DimensionsEditor({
     <section className="query-block">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
         <h2 className="block-title" style={{ marginBottom: 0 }}>你想先读哪类论文？</h2>
-        <span className="tag">权重越高，这个维度表现强的论文越容易靠前。最低门槛决定论文能否进入推荐等级。</span>
+        <span className="tag">拖动一项权重，其余各项按比例让出，合计始终 100%。下方预览即时显示名次变化。</span>
       </div>
       {draft.dimensions.map((dim, idx) => {
         const gate = gateFor(dim.key);
@@ -146,8 +148,8 @@ function DimensionsEditor({
                 onChange={(e) => updateDim(idx, { label: e.target.value })}
               />
               <span className="tag">标识：{dim.key}</span>
-              <WeightSlider name={`${dim.label} 权重`} value={dim.weight} max={100}
-                onChange={(weight) => updateDim(idx, { weight })} />
+              <WeightSlider name={`${dim.label} 权重`} value={dim.weight} max={100} hint={weightHint(dim, draft.levels_max)}
+                onChange={(weight) => onChange(rebalanceWeight(draft, { kind: "dim", index: idx }, weight))} />
               <label className="tag" style={{ display: "flex", gap: 5, alignItems: "center" }}>
                 <input
                   type="checkbox"
@@ -171,6 +173,7 @@ function DimensionsEditor({
                   </select>
                 </label>
               )}
+              <p className="rubric-hint">{weightHint(dim, draft.levels_max)}{dim.requires_fulltext ? "" : " " + gateHint(gate)}</p>
               {draft.dimensions.length > 1 && (
                 <button type="button" className="ghost sm" onClick={() => removeDim(idx)}>移除</button>
               )}
@@ -257,7 +260,8 @@ function BibliometricsEditor({
             启用“期刊 / 会议影响力”计分
           </label>
           {venue.enabled && <WeightSlider name="期刊影响力权重" value={venue.weight} max={50}
-            onChange={(weight) => patchVenue({ weight })} />}
+            hint="调高：分区或影响因子高的期刊论文排得更靠前；调低：发在哪里对排名的影响变小。"
+            onChange={(weight) => onChange(rebalanceWeight(draft, { kind: "venue", index: 0 }, weight))} />}
         </div>
         <div className="tag" style={{ marginTop: 6 }}>
           当前已录入 {venueCount} 条期刊/会议分级与影响因子记录。
@@ -313,7 +317,8 @@ function BibliometricsEditor({
             启用“被引影响力”计分
           </label>
           {cite.enabled && <WeightSlider name="被引影响力权重" value={cite.weight} max={50}
-            onChange={(weight) => patchCite({ weight })} />}
+            hint="调高：被引多的论文排得更靠前，新论文受保护期豁免；调低：被引次数对排名的影响变小。"
+            onChange={(weight) => onChange(rebalanceWeight(draft, { kind: "cite", index: 0 }, weight))} />}
         </div>
         <div className="row" style={{ gap: 12, marginTop: 8, flexWrap: "wrap" }}>
           <label className="tag" style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -448,7 +453,7 @@ function TiersEditor({ draft, onChange }: { draft: RubricUpdateBody; onChange: (
       <h2 className="block-title">分档分数线</h2>
       <div className="row" style={{ gap: 14, flexWrap: "wrap" }}>
         {draft.tiers.filter((t) => t.min_score > 0 || t.key !== "drop").map((tier) => (
-          <label key={tier.key} className="tag" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <label key={tier.key} className="tag" style={{ display: "flex", gap: 6, alignItems: "center" }} title={tierHint(tier.label)}>
             {tier.label}（≥ 分）
             <input
               type="number"
@@ -461,8 +466,8 @@ function TiersEditor({ draft, onChange }: { draft: RubricUpdateBody; onChange: (
             />
           </label>
         ))}
-        <label className="tag" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          缺全文临时关注线（≥ 分）
+        <label className="tag" style={{ display: "flex", gap: 6, alignItems: "center" }} title={provisionalHint()}>
+          只有摘要时的提醒线（≥ 分）
           <input
             type="number"
             min={1}
@@ -474,6 +479,10 @@ function TiersEditor({ draft, onChange }: { draft: RubricUpdateBody; onChange: (
           />
         </label>
       </div>
+      <ul className="rubric-hints">
+        {draft.tiers.filter((t) => t.key !== "drop").map((tier) => <li key={tier.key}>{tierHint(tier.label)}</li>)}
+        <li>{provisionalHint()}</li>
+      </ul>
     </section>
   );
 }
@@ -504,7 +513,7 @@ export function RubricTab({ topicId, active, onChanged }: { topicId: string; act
   const sum = totalWeight(draft);
   const validationError = validateRubricDraft(draft);
   const changeKind = rubricChangeKind(view.rubric, draft);
-  const edit = (next: RubricUpdateBody) => { setDraft(next); setNote(null); };
+  const edit = (next: RubricUpdateBody) => { setDraft(normalizeWeights(next)); setNote(null); };
 
   const save = async () => {
     const invalid = validateRubricDraft(draft);
@@ -559,7 +568,7 @@ export function RubricTab({ topicId, active, onChanged }: { topicId: string; act
 
   return (
     <div className="rubric-layout">
-      {active && <RankingPreview topicId={topicId} draft={draft} onNormalize={() => edit(normalizeWeights(draft))} />}
+      {active && <RankingPreview topicId={topicId} draft={draft} />}
       <div className="rubric-editor">
       {view.shared_with.length > 0 && (
         <p className="tag">
@@ -591,11 +600,6 @@ export function RubricTab({ topicId, active, onChanged }: { topicId: string; act
               {changeKind === "semantic" ? "保存后，旧论文不会自动重评" : "保存时可用已有评估零费用重算"}
             </span>}
           </div>
-          {sum !== 100 && (
-            <button type="button" className="ghost sm" onClick={() => edit(normalizeWeights(draft))}>
-              一键凑齐 100%
-            </button>
-          )}
         </div>
         <div className={`hint-line${note?.bad || validationError ? " bad" : ""}`} role={note?.bad ? "alert" : "status"}>
           {validationError ?? note?.text}

@@ -4,14 +4,18 @@ import json
 import plistlib
 import sys
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.helpers.local_agents import STREAMING, install_fake_agent, logged, write_stream
 
 from litgleaner.adapters.llm import local_agent as module
 from litgleaner.adapters.llm import local_agent_args as args_module
-from litgleaner.adapters.llm.local_agent import LocalAgentLLM
+from litgleaner.adapters.llm import local_agent_codex as codex_module
+from litgleaner.adapters.llm.local_agent import LocalAgentLLM, close_local_agents
+from litgleaner.adapters.llm.local_agent_codex_events import CodexTurn
 from litgleaner.domain.errors import PermanentError, TransientError
 from litgleaner.ports.llm import (
     LLMImage,
@@ -36,89 +40,77 @@ def request(task: str = "ask") -> LLMRequest:
     )
 
 
-def codex_output(text: str = '{"answer":"当前论文与记忆"}') -> str:
-    return "\n".join(
-        json.dumps(event)
-        for event in (
-            {"type": "thread.started", "thread_id": "ignored"},
-            {"type": "item.completed", "item": {"type": "agent_message", "text": text}},
-            {"type": "turn.completed", "usage": {"input_tokens": 80, "output_tokens": 12}},
-        )
-    )
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
+    yield install_fake_agent(monkeypatch, tmp_path)
+    close_local_agents()
 
 
-def claude_output() -> str:
-    return json.dumps(
-        {
-            "type": "result",
-            "is_error": False,
-            "structured_output": {"answer": "根据论文原文"},
-            "usage": {
-                "input_tokens": 10,
-                "cache_read_input_tokens": 60,
-                "cache_creation_input_tokens": 3,
-                "output_tokens": 12,
-            },
-            "modelUsage": {"claude-test": {}},
-        }
-    )
+def claude_result() -> dict[str, Any]:
+    return {
+        "type": "result",
+        "is_error": False,
+        "structured_output": {"answer": "根据论文原文"},
+        "usage": {
+            "input_tokens": 10,
+            "cache_read_input_tokens": 60,
+            "cache_creation_input_tokens": 3,
+            "output_tokens": 12,
+        },
+        "modelUsage": {"claude-test": {}},
+    }
 
 
-@pytest.mark.parametrize("agent", ["codex", "claude"])
-def test_complete_passes_only_supplied_context_and_disables_tools(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, agent: str
+def test_codex_app_server_keeps_user_login_but_disables_tools_and_mcp(
+    fake: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     (tmp_path / "config.toml").write_text(
         '[mcp_servers.secrets]\ncommand="do-not-run"\n'
         '[profiles.custom.mcp_servers.other]\ncommand="also-do-not-run"\n'
     )
-    monkeypatch.setattr(module, "_executable", lambda _: f"/fake/{agent}")
-    seen: dict[str, Any] = {}
-
-    def run(args: list[str], **kwargs: Any) -> tuple[int, str, str]:
-        seen.update(args=args, **kwargs)
-        if agent == "codex":
-            assert Path(args[args.index("--output-schema") + 1]).is_file()
-            instructions = next(arg for arg in args if arg.startswith("model_instructions_file="))
-            assert Path(json.loads(instructions.split("=", 1)[1])).read_text() == request().system
-        return 0, codex_output() if agent == "codex" else claude_output(), ""
-
-    monkeypatch.setattr(module, "_run", run)
-    client = LocalAgentLLM("local", {"agent": agent})
+    client = LocalAgentLLM("local", {"agent": "codex"})
     result = client.complete(request())
-    assert result.data["answer"]
-    assert result.model.startswith(f"local:{agent}/")
-    assert result.input_tokens == (80 if agent == "codex" else 73)
-    assert result.output_tokens == 12
+    assert result.data == {"answer": "论文"}
+    assert result.model == "local:codex/default"
+    assert result.input_tokens == 7409 and result.output_tokens == 15
     assert result.cost_usd is None and client.price("default") is None
-    assert seen["text"] == request().user
-    assert not seen["cwd"].exists()  # 每次调用独立目录且结束删除
-    args = seen["args"]
-    assert "--model" not in args  # 保留用户 CLI 默认模型
+    args = logged(fake, "spawn")[0]["args"]
+    assert args[0] == "app-server" and not any("bypass" in arg for arg in args)
+    for override in (
+        "features.shell_tool=false",
+        "mcp_servers.secrets.enabled=false",
+        "mcp_servers.other.enabled=false",
+        "features.hooks=false",
+        "features.apps=false",
+        "features.browser_use=false",
+        "features.computer_use=false",
+        "features.code_mode_host=false",
+    ):
+        assert override in args
+    thread = logged(fake, "thread")[0]["params"]
+    assert thread["sandbox"] == "read-only" and thread["ephemeral"] is True
+    assert thread["baseInstructions"] == request().system and "model" not in thread
+    assert not Path(thread["cwd"]).exists()
+
+
+def test_claude_receives_only_supplied_context_with_tools_disabled(
+    fake: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("FAKE_AGENT_FIXTURE", str(write_stream(tmp_path, [claude_result()])))
+    result = LocalAgentLLM("local", {"agent": "claude"}).complete(request())
+    assert result.data == {"answer": "根据论文原文"}
+    assert result.model == "local:claude/claude-test"
+    assert result.input_tokens == 73 and result.output_tokens == 12
+    spawn = logged(fake, "spawn")[0]
+    message = logged(fake, "input")[0]["message"]
+    assert message["message"]["content"] == [{"type": "text", "text": request().user}]
+    args = spawn["args"]
+    assert "--model" not in args
     assert not any("bypass" in arg for arg in args)
-    if agent == "codex":
-        assert args[args.index("--sandbox") + 1] == "read-only"
-        assert "features.shell_tool=false" in args
-        assert "mcp_servers.secrets.enabled=false" in args
-        assert "mcp_servers.other.enabled=false" in args
-        assert "features.hooks=false" in args and "features.apps=false" in args
-        for feature in (
-            "browser_use",
-            "browser_use_external",
-            "browser_use_full_cdp_access",
-            "computer_use",
-            "code_mode",
-            "code_mode_host",
-            "code_mode_host_grpc",
-        ):
-            assert f"features.{feature}=false" in args
-        assert "--ephemeral" in args
-    else:
-        assert args[args.index("--tools") + 1] == ""
-        assert args[args.index("--mcp-config") + 1] == '{"mcpServers":{}}'
-        assert "--strict-mcp-config" in args and "--no-session-persistence" in args
-        assert args[args.index("--settings") + 1] == '{"disableAllHooks":true}'
+    assert args[args.index("--tools") + 1] == ""
+    assert args[args.index("--mcp-config") + 1] == '{"mcpServers":{}}'
+    assert "--strict-mcp-config" in args and "--no-session-persistence" in args
+    assert args[args.index("--settings") + 1] == '{"disableAllHooks":true}'
 
 
 def test_missing_install_does_not_break_construction(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -166,28 +158,23 @@ def test_discovery_never_calls_model_and_preserves_known_order(
 
 
 @pytest.mark.parametrize("command", ["qodercli", "qoderclicn", "qoder", "qodercn"])
-def test_qoder_cli_discovery_and_call_use_the_same_executable(monkeypatch, command):
+def test_qoder_cli_discovery_finds_each_command(monkeypatch, command):
     executable = f"/fake/{command}"
     monkeypatch.setattr(module, "_executable", lambda name: executable if name == command else None)
-    fixture = Path(__file__).parents[1] / "fixtures/structured_streaming/qoder.jsonl"
-    args_seen = []
-
-    def run(args, **kwargs):
-        if args[1:] == ["--version"]:
-            return (0, "1.1.91", "")
-        args_seen.extend(args)
-        assert kwargs["text"].endswith(request().user)
-        assert kwargs["cwd"].is_dir()
-        return (0, fixture.read_text(), "")
-
-    monkeypatch.setattr(module, "_run", run)
+    monkeypatch.setattr(module, "_run", lambda args, **kwargs: (0, "1.1.91", ""))
     info = next(item for item in module.discover_agents() if item.id == "qoder")
     assert info.installed and info.supported and info.version == "1.1.91"
     assert info.executable == executable
+
+
+def test_qoder_call_disables_tools_hooks_and_settings(fake, monkeypatch):
+    monkeypatch.setenv("FAKE_AGENT_FIXTURE", str(STREAMING / "qoder.jsonl"))
     result = LocalAgentLLM("local_qoder", {"agent": "qoder"}).complete(request())
     assert result.data == {"answer": "论文"}
     assert result.cost_usd is None and result.input_tokens == 100
-    assert args_seen[0] == executable
+    message = logged(fake, "input")[0]["message"]
+    assert message["message"]["content"][0]["text"].endswith(request().user)
+    args_seen = logged(fake, "spawn")[0]["args"]
     assert args_seen[args_seen.index("--tools") + 1] == ""
     assert set(args_seen[args_seen.index("--disallowed-tools") + 1].split(",")) == {
         "mcp_call",
@@ -241,67 +228,94 @@ def test_discovery_detects_desktop_antigravity_without_launching_it(monkeypatch)
     assert not found.supported
 
 
-@pytest.mark.parametrize("agent", ["codex", "claude"])
-def test_cli_errors_do_not_leak_output_or_credentials(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, agent: str
-) -> None:
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
-    monkeypatch.setattr(module, "_executable", lambda _: "/fake/agent")
-    monkeypatch.setattr(module, "_run", lambda *args, **kwargs: (1, "private-paper", "sk-secret"))
-    with pytest.raises(PermanentError) as failure:
-        LocalAgentLLM("local", {"agent": agent}).complete(request())
+def test_cli_errors_do_not_leak_output_or_credentials(fake, monkeypatch) -> None:
+    monkeypatch.setenv("FAKE_FAIL", "1")
+    with pytest.raises((PermanentError, TransientError)) as failure:
+        LocalAgentLLM("local", {"agent": "claude"}).complete(request())
     assert "secret" not in str(failure.value) and "private-paper" not in str(failure.value)
 
 
+def turn(*messages: dict[str, Any]) -> CodexTurn:
+    state = CodexTurn(request(), "thread")
+    for message in messages:
+        state.accept(message)
+    return state
+
+
+def note(method: str, **params: Any) -> dict[str, Any]:
+    return {"method": method, "params": {"threadId": "thread", **params}}
+
+
+ANSWER = note(
+    "item/completed",
+    item={"type": "agentMessage", "id": "m", "phase": "final_answer", "text": '{"answer":"x"}'},
+)
+USAGE = note(
+    "thread/tokenUsage/updated", tokenUsage={"total": {"inputTokens": 80, "outputTokens": 12}}
+)
+DONE = note("turn/completed", turn={"status": "completed"})
+
+
 @pytest.mark.parametrize(
-    "output",
+    "messages",
     [
-        "not-json",
-        "{}",
-        "[]",
-        '{"type":"turn.failed"}',
-        json.dumps(
-            {"type": "item.completed", "item": {"type": "agent_message", "text": "partial"}}
-        ),
+        [],
+        [ANSWER],
+        [note("turn/completed", turn={"status": "failed"})],
+        [ANSWER, note("turn/completed", turn={"status": "interrupted"})],
+        [note("turn/completed", turn={})],
     ],
 )
-def test_incomplete_codex_protocol_is_not_an_answer(output: str) -> None:
+def test_incomplete_codex_turn_is_not_an_answer(messages: list[dict[str, Any]]) -> None:
     with pytest.raises(TransientError):
-        module._codex_reply(output, request())
+        turn(*messages).reply()
 
 
 @pytest.mark.parametrize(
     "tool",
-    ["command_execution", "mcp_tool_call", "web_search", "file_change", "unknown_future_tool"],
+    ["commandExecution", "mcpToolCall", "webSearch", "fileChange", "unknownFutureTool"],
 )
-def test_codex_tool_output_is_rejected(tool: str) -> None:
-    output = json.dumps({"type": "item.completed", "item": {"type": tool}})
+def test_codex_tool_items_are_rejected(tool: str) -> None:
     with pytest.raises(PermanentError, match="未授权工具"):
-        module._codex_reply(output, request())
+        turn(note("item/started", item={"type": tool, "id": "t"}))
 
 
-def test_codex_diagnostics_are_not_tools_or_answer_text() -> None:
-    diagnostics = "\n".join(
-        json.dumps({"type": "item.completed", "item": {"type": "error", "message": message}})
-        for message in ("startup diagnostic", "recoverable warning", "private path omitted")
+def test_codex_server_requests_are_rejected() -> None:
+    with pytest.raises(PermanentError, match="未授权工具"):
+        turn({"id": 7, "method": "item/fileChange/requestApproval", "params": {}})
+
+
+def test_codex_diagnostics_and_other_threads_are_not_answer_text() -> None:
+    state = turn(
+        {"method": "configWarning", "params": {"summary": "ignored setting"}},
+        note("warning", message="private path omitted"),
+        {
+            "method": "item/agentMessage/delta",
+            "params": {"threadId": "other", "itemId": "m", "delta": "leak"},
+        },
+        ANSWER,
+        USAGE,
+        DONE,
     )
-    reply = module._codex_reply(diagnostics + "\n" + codex_output(), request())
-    assert json.loads(reply.text) == {"answer": "当前论文与记忆"}
+    reply = state.reply()
+    assert json.loads(reply.text) == {"answer": "x"} and state.emitted == reply.text
     assert reply.input_tokens == 80 and reply.output_tokens == 12
 
 
-@pytest.mark.parametrize("final", ["", '{"type":"error"}', '{"type":"turn.failed"}'])
-def test_codex_diagnostics_do_not_hide_failed_or_incomplete_turn(final: str) -> None:
-    diagnostic = json.dumps(
-        {"type": "item.completed", "item": {"type": "error", "message": "diagnostic"}}
-    )
-    with pytest.raises(TransientError):
-        module._codex_reply(diagnostic + "\n" + final, request())
+def test_codex_retried_errors_wait_but_final_errors_fail() -> None:
+    assert turn(note("error", error={"message": "retrying"}, willRetry=True), ANSWER, DONE).reply()
+    with pytest.raises(TransientError) as failure:
+        turn(USAGE, note("error", error={"message": "upstream"}, willRetry=False))
+    assert failure.value.model_usage is not None
+    assert failure.value.model_usage.input_tokens == 80
 
 
-def test_codex_top_level_error_is_failure_even_with_later_answer() -> None:
-    with pytest.raises(TransientError):
-        module._codex_reply('{"type":"error"}\n' + codex_output(), request())
+def test_codex_commentary_is_not_streamed_into_the_draft() -> None:
+    commentary = {"type": "agentMessage", "id": "c", "phase": "commentary", "text": ""}
+    state = CodexTurn(request(), "thread")
+    assert state.accept(note("item/started", item=commentary)) == ""
+    delta = note("item/agentMessage/delta", itemId="c", delta="thinking aloud")
+    assert state.accept(delta) == ""
 
 
 def test_bad_json_answer_is_not_silently_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -383,16 +397,11 @@ def test_codex_and_claude_pass_model_reasoning_effort_and_image_attachments(
         SCHEMA,
         images=(LLMImage("image/png", png_b64),),
     )
-    codex_dir = tmp_path / "codex_run"
-    codex_dir.mkdir()
-    codex_args = args_module.build_args(
-        "/fake/codex", "codex", codex_dir, req, reasoning_effort="xhigh"
-    )
-    assert "--model" in codex_args and codex_args[codex_args.index("--model") + 1] == "o3"
-    assert 'model_reasoning_effort="xhigh"' in codex_args
-    assert "-i" in codex_args
-    image_file = Path(codex_args[codex_args.index("-i") + 1])
-    assert image_file.is_file() and image_file.suffix == ".png"
+    assert codex_module._thread_params(req, tmp_path)["model"] == "o3"
+    params = codex_module._turn_params(req, "thread", tmp_path, "xhigh")
+    assert params["effort"] == "xhigh" and params["threadId"] == "thread"
+    image = next(item for item in params["input"] if item["type"] == "localImage")
+    assert Path(image["path"]).is_file() and Path(image["path"]).suffix == ".png"
 
     claude_dir = tmp_path / "claude_run"
     claude_dir.mkdir()

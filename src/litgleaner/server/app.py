@@ -27,7 +27,9 @@ from litgleaner.ports.rubric_settings import RubricSettings
 from litgleaner.ports.source_settings import SystemSettings
 from litgleaner.ports.topic_settings import TopicSettings
 from litgleaner.server.citations import install_citation_routes
+from litgleaner.server.codex_workspace import install_codex_workspace
 from litgleaner.server.exports import install_export_routes
+from litgleaner.server.instance import install_instance_routes
 from litgleaner.server.knowledge import install_knowledge_routes
 from litgleaner.server.learning import install_learning_routes
 from litgleaner.server.local_agents import install_agent_routes
@@ -60,6 +62,9 @@ NOT_BUILT = "前端还没有构建：在 web/ 目录执行 pnpm install && pnpm 
 
 
 def _session_routes(app: FastAPI, security: LocalSecurity) -> None:
+    if security.instance_id is not None:
+        install_instance_routes(app, security.instance_id)
+
     @app.get(LAUNCH_PATH, include_in_schema=False)
     def launch(token: str | None = None) -> Response:
         if not security.launch_ok(token):
@@ -272,6 +277,33 @@ def _configuration_errors(app: FastAPI) -> None:
         )
 
 
+def _install_routes(
+    app: FastAPI,
+    security: LocalSecurity,
+    agent_directory: Path | None,
+    wake_interactive: Callable[[], None] | None,
+) -> None:
+    _session_routes(app, security)
+    _recommendation_routes(app)
+    _paper_routes(app)
+    _user_routes(app)
+    _inbox_routes(app)
+    install_model_routes(app)
+    install_agent_routes(app)
+    app.state.codex_workspace = install_codex_workspace(app, security, agent_directory)
+    install_system_settings_routes(app)
+    install_qa_routes(app, wake_interactive)
+    install_knowledge_routes(app)
+    install_learning_routes(app)
+    install_memory_routes(app)
+    install_relation_routes(app)
+    install_citation_routes(app)
+    install_topic_routes(app)
+    install_rubric_routes(app)
+    install_export_routes(app)
+    install_outline_routes(app)
+
+
 def create_app(
     ctx: AppContext,
     security: LocalSecurity,
@@ -283,6 +315,7 @@ def create_app(
     system_settings: SystemSettings | None = None,
     rubric_settings: RubricSettings | None = None,
     wake_interactive: Callable[[], None] | None = None,
+    agent_directory: Path | None = None,
 ) -> FastAPI:
     app = FastAPI(title="拾穗领读器", docs_url=None, redoc_url=None, openapi_url=None)
     install_guard(app, security)
@@ -301,23 +334,6 @@ def create_app(
     def invalid(_request: Request, error: InvalidRequest) -> JSONResponse:
         return JSONResponse({"code": "invalid_request", "detail": str(error)}, status_code=422)
 
-    _session_routes(app, security)
-    _recommendation_routes(app)
-    _paper_routes(app)
-    _user_routes(app)
-    _inbox_routes(app)
-    install_model_routes(app)
-    install_agent_routes(app)
-    install_system_settings_routes(app)
-    install_qa_routes(app, wake_interactive)
-    install_knowledge_routes(app)
-    install_learning_routes(app)
-    install_memory_routes(app)
-    install_relation_routes(app)
-    install_citation_routes(app)
-    install_topic_routes(app)
-    install_rubric_routes(app)
-    install_export_routes(app)
-    install_outline_routes(app)
+    _install_routes(app, security, agent_directory, wake_interactive)
     _static_routes(app, static_dir)
     return app

@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, Hourglass, LogIn, Minus } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AttachPdf } from "./AddPaper";
 import { topicApi } from "./api";
 import { paperPageLink } from "./pageLink";
@@ -65,12 +65,15 @@ function TrailIcon({ state }: { state: TrailState }) {
 
 function PaperRow({ paper, open, onToggle }: { paper: PaperProgress; open: boolean; onToggle: () => void }) {
   const trail = stageTrail(paper);
+  const [attached, setAttached] = useState(false);
+  useEffect(() => setAttached(false), [paper]);
+  const missing = paper.pdf_missing && !attached;
   return (
     <li className={`sp-row ${paper.state}${open ? " open" : ""}`} data-k={paper.paper_id}>
       <button className="sp-row-head" aria-expanded={open} onClick={onToggle}>
         <span className="sp-dot" aria-hidden />
         <span className="sp-title">{paper.title}</span>
-        {paper.pdf_missing && <MissingPdf />}
+        {missing && <MissingPdf />}
         <span className="sp-meta">
           {paper.score !== null && <b>{Math.round(paper.score)}</b>}
           <span>{trail.find((t) => t.stage === paper.stage)?.label} · {STATE_TEXT[paper.state]}</span>
@@ -87,7 +90,8 @@ function PaperRow({ paper, open, onToggle }: { paper: PaperProgress; open: boole
             {paper.fulltext_source && <span className="tag">全文来自 {providerLabel(paper.fulltext_source)}</span>}
             {paper.score !== null && <span className="tag">阅读价值 {Math.round(paper.score)} / 100</span>}
             {paper.fulltext_source && <SpaLink href={paperPageLink(paper.paper_id, null)}>打开阅读<ArrowUpRight size={12} aria-hidden /></SpaLink>}
-            {paper.pdf_missing && paper.state !== "dropped" && <AttachPdf paper={{ id: paper.paper_id, title: paper.title }} />}
+            {attached && <span className="tag">PDF 已补入，正在解析</span>}
+            {missing && paper.state !== "dropped" && <AttachPdf paper={{ id: paper.paper_id, title: paper.title }} onAdded={() => setAttached(true)} />}
           </div>
         </div>
       )}

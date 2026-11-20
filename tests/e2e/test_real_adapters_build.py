@@ -29,6 +29,11 @@ ENV = {
 }
 
 
+def _declared_llm_keys(config: Path) -> set[str]:
+    providers = yaml.safe_load((config / "llm.yaml").read_text(encoding="utf-8"))["providers"]
+    return {name for entry in providers.values() for name in entry.get("credentials_env", [])}
+
+
 @pytest.fixture
 def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     shutil.copytree(ROOT / "config", tmp_path / "config")
@@ -38,6 +43,8 @@ def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     sqlite3.connect(zotero / "zotero.sqlite").close()
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
+    for name in _declared_llm_keys(tmp_path / "config"):
+        monkeypatch.setenv(name, ENV.get(name, "test-key"))
 
     def no_network(*_: object, **__: object) -> None:
         raise AssertionError("组装阶段不应发出网络请求")

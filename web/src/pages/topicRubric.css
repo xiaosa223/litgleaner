@@ -38,7 +38,6 @@
 .rubric-editor { min-width: 0; }
 .rubric-preview { margin-bottom: 16px; }
 .rubric-preview .block-title, .rubric-preview p { margin-top: 0; }
-.rubric-preview-normalize { margin-bottom: 8px; }
 .rubric-preview .rubric-preview-rows { padding: 0; margin: 0; list-style: none; }
 .rubric-preview li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .rubric-preview li a { font-weight: 600; }
@@ -46,3 +45,10 @@
   .rubric-preview { grid-column: 2; grid-row: 1; width: 310px; position: sticky; top: 10px; align-self: start; max-height: calc(100dvh - 90px); overflow: auto; }
   .rubric-editor { grid-column: 1; grid-row: 1; }
 }
+
+.rubric-hint { flex-basis: 100%; margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.rubric-hints { margin: 8px 0 0; padding-left: 1.2em; font-size: 12px; color: var(--muted); }
+.rubric-tier-counts { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0 0 10px; }
+.rubric-tier-counts li { display: inline-flex; align-items: baseline; gap: 5px; padding: 5px 10px; border-radius: 8px; background: var(--fill); font-size: 13px; }
+.rubric-tier-counts li.changed b { color: var(--accent); }
+.rubric-tier-counts small { color: var(--muted); }

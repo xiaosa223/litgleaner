@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "拾穗 · 浏览器原文",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "在已登录的浏览器中下载选定论文，并补回本机拾穗。",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": ["https://ieeexplore.ieee.org/*"],

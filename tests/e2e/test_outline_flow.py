@@ -33,10 +33,10 @@ def test_readonly_preview_then_confirmed_input_generates_once_with_source_attach
     assert done.status == "done" and done.result.input_paper_ids == ids
     assert done.cost_usd == pytest.approx(0.001) and harness.llm_calls("outline") == 1
     assert all(paper.bibtex and json.loads(paper.csl_json) for paper in done.result.papers)
-    assert "Alpha method" in render_outline(done.result)
-    assert "10.1000/alpha-read-0" in render_outline(done.result)
+    assert "Alpha method" in render_outline(done.result, ())
+    assert "10.1000/alpha-read-0" in render_outline(done.result, ())
     assert "Unread alpha" not in harness.llm.calls[-1].user
-    assert "Unrelated alpha" not in render_outline(done.result)
+    assert "Unrelated alpha" not in render_outline(done.result, ())
     cached = outline.preview(ctx, TOPIC)
     assert cached.estimated_usd == 0 and cached.cached_outline_id == done.result.id
     assert outline.queue(ctx, TOPIC, planned.plan_hash).result == done.result
@@ -72,7 +72,7 @@ def test_unknown_ids_invalid_goals_and_incomplete_gap_basis_are_cleaned(harness)
     assert [gap.description for gap in done.result.gaps] == ["有证据的当前集合候选"]
     assert set(done.result.ungrouped) == {ids[2], incomplete}
     assert done.result.warnings and harness.llm_calls("outline") == 1
-    assert "仅限本次已读输入集合" in render_outline(done.result)
+    assert "仅限本次已读输入集合" in render_outline(done.result, ())
 
 
 def test_model_can_abstain_without_schema_retries_or_invented_groups(harness):
@@ -161,14 +161,14 @@ def test_later_read_paper_is_only_reported_and_never_expands_confirmed_input(har
 def test_historical_export_retains_frozen_facts_after_source_changes(harness):
     ctx, ids = setup_outline(harness)
     first = generate(ctx)
-    text = render_outline(first.result)
+    text = render_outline(first.result, ())
     change_context(ctx, "source", ids[0])
     assert outline.view(ctx, TOPIC).stale
-    assert render_outline(outline.result(ctx, TOPIC, first.result.id)) == text
+    assert render_outline(outline.result(ctx, TOPIC, first.result.id), ()) == text
     second = generate(ctx)
     assert second.result.id != first.result.id and harness.llm_calls("outline") == 2
     assert not outline.view(ctx, TOPIC).stale
-    assert render_outline(second.result) != text
+    assert render_outline(second.result, ()) != text
 
 
 @pytest.mark.parametrize("change", ["language", "prompt", "budget"])

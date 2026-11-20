@@ -1,7 +1,7 @@
 """领读器的查询和操作。本地 HTTP 接口只做协议适配，逻辑都在这里，命令行和 MCP 共用。"""
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC
 from typing import Any
@@ -11,6 +11,7 @@ from litgleaner.application.cards import card_from_dict, tier_label
 from litgleaner.application.context import AppContext
 from litgleaner.application.documents import document_source_format, load_document, pdf_key
 from litgleaner.application.memory_admission import register
+from litgleaner.application.publications import open_merger, paper_publication, user_publication
 from litgleaner.application.stages.archive import assessment_entries
 from litgleaner.application.stages.extract import extraction_is_stale
 from litgleaner.application.topics import active_topics
@@ -27,7 +28,7 @@ from litgleaner.domain.reading import (
     ReadingStatus,
 )
 from litgleaner.domain.topic import TopicGoal
-from litgleaner.domain.venues import VenueEntry
+from litgleaner.domain.venues import Publication
 from litgleaner.ports.catalog import Recommendation, RecommendationScope
 
 _RECENT_LIMIT = 200
@@ -53,7 +54,8 @@ class InboxItem:
     reading_page: int | None = None
     goal_links: tuple[GoalLink, ...] = ()
     quotes: tuple[str, ...] = ()
-    publication: VenueEntry | None = None
+    publication: Publication | None = None
+    issn: str | None = None
 
 
 @dataclass(frozen=True)
@@ -99,7 +101,7 @@ class PaperView:
     annotations: tuple[Annotation, ...]
     extraction_stale: bool = False
     source_format: str | None = None
-    publication: VenueEntry | None = None
+    publication: Publication | None = None
 
 
 @dataclass(frozen=True)
@@ -161,7 +163,18 @@ def _unpushed_item(
         reading_status=status,
         reading_page=_reading_page(current_state),
         has_pdf=bool(fulltext and fulltext.pdf_sha256),
-        publication=ctx.venue_catalog.match(paper.issn, paper.venue),
+        publication=user_publication(ctx, paper),
+        issn=paper.issn,
+    )
+
+
+def with_open_metrics[T: InboxItem](
+    ctx: AppContext, groups: Sequence[tuple[T, ...]]
+) -> tuple[tuple[T, ...], ...]:
+    merge = open_merger(ctx, ((item.issn, item.publication) for group in groups for item in group))
+    return tuple(
+        tuple(replace(item, publication=merge(item.issn, item.publication)) for item in group)
+        for group in groups
     )
 
 
@@ -247,7 +260,7 @@ def recommendation_page(
     ranked = _best_per_paper(_ranked(ctx, topic_id))
     rows = [row for row in ranked.values() if not fresh_only or row.status is None]
     items = tuple(_recommendation_item(ctx, row) for row in rows[offset : offset + limit])
-    return RecommendationPage(items, len(rows))
+    return RecommendationPage(with_open_metrics(ctx, (items,))[0], len(rows))
 
 
 def inbox(ctx: AppContext, fresh_only: bool = False, limit: int = _RECENT_LIMIT) -> Inbox:
@@ -268,10 +281,13 @@ def inbox(ctx: AppContext, fresh_only: bool = False, limit: int = _RECENT_LIMIT)
         )
 
     topics = tuple(TopicProfile(t.id, t.name, t.goals) for t in active_topics(ctx).values())
+    recommended, queued, reading = with_open_metrics(
+        ctx, (tuple(cached.values()), listed("queued"), listed("reading"))
+    )
     return Inbox(
-        tuple(cached.values()),
-        listed("queued"),
-        listed("reading"),
+        recommended,
+        queued,
+        reading,
         topics,
         Counter(row.topic_id for row in ranked),
         len(rows),
@@ -327,7 +343,7 @@ def paper_view(ctx: AppContext, paper_id: str) -> PaperView:
         reading=ctx.store.reader.get_state(paper_id),
         annotations=ctx.store.reader.annotations(paper_id),
         extraction_stale=extraction_is_stale(ctx, paper_id),
-        publication=ctx.venue_catalog.match(paper.issn, paper.venue),
+        publication=paper_publication(ctx, paper),
     )
 
 

@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
+import { assistantSuggestions, type AssistantContext } from "./assistantContext";
 import { api } from "../api";
 import type { QaScope } from "../qa";
 import { useAsync } from "../useAsync";
@@ -52,10 +53,10 @@ function RecentMaterials({ insert }: { insert: (text: string) => void }) {
   );
 }
 
-export function LibraryAssistant() {
+export function LibraryAssistant({ context = null, scopeSwitch }: { context?: AssistantContext; scopeSwitch?: ReactNode }) {
   const chat = useLibraryChat();
   return (
-    <ChatView scope={LIBRARY} threads={chat.threads} composer={chat}
+    <ChatView scope={LIBRARY} threads={chat.threads} composer={chat} suggestions={assistantSuggestions(context)} scopeSwitch={scopeSwitch}
       quote={null} onClearQuote={null} onJump={null} showThreads
       materials={insert => <RecentMaterials insert={insert} />} />
   );

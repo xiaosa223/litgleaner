@@ -4,6 +4,7 @@ import html
 import re
 
 from litgleaner.domain.outline import OutlinePaper, TopicOutline
+from litgleaner.domain.topic import TopicGoal
 
 
 def _text(value: str) -> str:
@@ -54,15 +55,26 @@ def _paper_list(ids: tuple[str, ...], papers: dict[str, OutlinePaper]) -> str:
     return "\n".join("- " + _label(id_, papers) for id_ in ids) if ids else "无"
 
 
-def _groups(result: TopicOutline, papers: dict[str, OutlinePaper]) -> str:
+def _goal_names(ids: tuple[str, ...], goals: tuple[TopicGoal, ...]) -> str:
+    numbers = {goal.id: (index, goal.text) for index, goal in enumerate(goals, 1)}
+    labels = [
+        f"目标 {numbers[id_][0]}：{_text(numbers[id_][1])}" if id_ in numbers else "已删除的目标"
+        for id_ in ids
+    ]
+    return "；".join(labels) or "未关联研究目标"
+
+
+def _groups(
+    result: TopicOutline, papers: dict[str, OutlinePaper], goals: tuple[TopicGoal, ...]
+) -> str:
     parts: list[str] = []
     for index, group in enumerate(result.groups, 1):
         selected = tuple(papers[id_] for id_ in group.paper_ids)
         parts.extend(
             (f"## {index}. " + _text(group.name), "模型分组说明：" + _text(group.description))
         )
-        goals = "、".join(_text(id_) for id_ in group.goal_ids) or "未关联研究目标"
-        parts.extend(("对应目标编号：" + goals, "### 来源对比表", _table(selected)))
+        linked = _goal_names(group.goal_ids, goals)
+        parts.extend(("对应研究目标：" + linked, "### 来源对比表", _table(selected)))
         parts.append("### 来源引用")
         parts.extend(_references(paper) for paper in selected)
     return "\n\n".join(parts) if parts else "## 模型分组\n\n未形成有效分组。"
@@ -79,7 +91,7 @@ def _gaps(result: TopicOutline, papers: dict[str, OutlinePaper]) -> str:
     return "\n\n".join(lines)
 
 
-def render_outline(result: TopicOutline) -> str:
+def render_outline(result: TopicOutline, goals: tuple[TopicGoal, ...]) -> str:
     """只展示生成时快照，不访问来源、推断新事实或代写正文。"""
     papers = {paper.paper_id: paper for paper in result.papers}
     sent = set(result.input_paper_ids)
@@ -90,7 +102,7 @@ def render_outline(result: TopicOutline) -> str:
         "# 综述骨架",
         "课题编号：" + _text(result.topic_id),
         "范围为本次实际发送的已读论文。分组和覆盖缺口候选属于模型判断；表格与引用保留生成时快照。",
-        _groups(result, papers),
+        _groups(result, papers, goals),
         "## 缺少可核验标识符，需人工核对\n\n" + _paper_list(unverified, papers),
         _gaps(result, papers),
         "## 未分组论文\n\n" + _paper_list(result.ungrouped, papers),

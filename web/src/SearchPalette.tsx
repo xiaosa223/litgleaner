@@ -8,7 +8,7 @@ import { Modal, useToast } from "./ui";
 import { Wait } from "./Wait";
 
 const PAGES: PaletteHit[] = [
-  ["今天", paths.today], ["课题", paths.topics], ["文库", paths.library], ["知识库", paths.knowledge], ["对话", paths.chat], ["设置", paths.settings],
+  ["今天", paths.today], ["课题", paths.topics], ["文库", paths.library], ["知识库", paths.knowledge], ["设置", paths.settings],
 ].map(([title, go]) => ({ key: `page-${go}`, group: "页面", title, meta: "", go, conceptId: null }));
 
 type SearchState = { query: string; hits: PaletteHit[] } & (

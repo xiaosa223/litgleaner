@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import shutil
+import statistics
 import tempfile
 import time
 from pathlib import Path
@@ -13,6 +14,7 @@ from uuid import uuid4
 import httpx
 import yaml
 
+from litgleaner.adapters.llm.local_agent import close_local_agents
 from litgleaner.application.documents import save_document
 from litgleaner.application.stages.discover import resolve_record
 from litgleaner.bootstrap import build_context
@@ -41,9 +43,11 @@ def isolate(root: Path, config: Path, route: str, effort: str) -> Path:
     settings["tasks"] = {"ask": ask}
     settings["providers"] = {ask["provider"]: settings["providers"][ask["provider"]]}
     prefs = settings.setdefault("local_agents", {})
-    prefs["selected"] = "codex" if route == "codex" else None
-    if effort != "configured":
-        if route == "codex":
+    prefs["selected"] = None if route == "api" else route
+    if effort == "default":
+        prefs.pop("reasoning_effort", None)
+    elif effort != "configured":
+        if route != "api":
             prefs["reasoning_effort"] = effort
         else:
             provider = settings["providers"][ask["provider"]]
@@ -131,12 +135,39 @@ def ask(client, paper, csrf):
     }
 
 
+def measure(client, paper, csrf, args):
+    def sample():
+        if args.mode == "cold":
+            close_local_agents()
+        return ask(client, paper, csrf)
+
+    if args.mode == "warm":
+        sample()
+    results = []
+    for i in range(args.repetitions):
+        result = sample()
+        record = {"route": args.route, "effort": args.effort, "mode": args.mode, "sample": i + 1}
+        print(json.dumps({**record, **result}), flush=True)
+        if result["state"] != "done" or not result["verified_citation"]:
+            raise SystemExit("Question did not complete with a verified citation.")
+        results.append(result["ms"])
+    keys = ("accepted", "first_text", "first_sentence", "final")
+    medians = {k: statistics.median(r[k] for r in results if k in r) for k in keys}
+    print(json.dumps({"median_ms": medians, "route": args.route, "mode": args.mode}), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / "config")
-    parser.add_argument("--route", choices=["codex", "api"], required=True)
-    parser.add_argument("--effort", choices=["configured", "medium", "high"], default="configured")
-    parser.add_argument("--repetitions", type=int, choices=range(1, 11), default=2)
+    parser.add_argument("--route", choices=["codex", "claude", "qoder", "api"], required=True)
+    parser.add_argument(
+        "--effort",
+        choices=["configured", "default", "low", "medium", "high"],
+        default="configured",
+        help="default drops the configured effort so the adapter default applies",
+    )
+    parser.add_argument("--mode", choices=["cold", "warm"], default="warm")
+    parser.add_argument("--repetitions", type=int, choices=range(1, 11), default=3)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="litgleaner-qa-") as tmp:
         config = load_config(isolate(Path(tmp), args.config, args.route, args.effort))
@@ -152,16 +183,7 @@ def main():
             with httpx.Client(base_url=service.base_url, timeout=240, trust_env=False) as client:
                 client.get(service.launch_url)
                 csrf = {"X-CSRF-Token": client.get("/api/session").json()["csrf_token"]}
-                for i in range(args.repetitions):
-                    result = ask(client, paper, csrf)
-                    print(
-                        json.dumps(
-                            {"route": args.route, "effort": args.effort, "sample": i + 1, **result}
-                        ),
-                        flush=True,
-                    )
-                    if result["state"] != "done" or not result["verified_citation"]:
-                        raise SystemExit("Question did not complete with a verified citation.")
+                measure(client, paper, csrf, args)
         finally:
             service.stop()
 

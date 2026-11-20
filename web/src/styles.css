@@ -196,7 +196,11 @@ blockquote.author { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var
 .list li { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .link { color: var(--accent); cursor: pointer; }
 .link svg, .qa-answer a svg { vertical-align: -1px; margin-left: 1px; }
-.goal { font: 600 11px var(--sans); color: var(--goal-bar); background: var(--goal); border-radius: 4px; padding: 1px 5px; }
+.pub-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: 1px; }
+.pub-badge { font: 500 11px/1.6 var(--sans); color: var(--text); background: var(--fill); border-radius: 5px; padding: 0 6px; white-space: nowrap; }
+.goal-ref { display: inline-flex; align-items: center; gap: 4px; font: 500 12px var(--sans); color: var(--muted); white-space: nowrap; }
+.goal-ref .lucide { flex: none; color: var(--faint); }
+.goal-ref .goal-text { color: var(--text); font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
 .symtab { width: 100%; border-collapse: collapse; font-size: 13px; }
 .symtab td { border-bottom: 1px solid var(--line); padding: 4px; vertical-align: top; }
 /* 分数和等级（论文卡片、导读） */
@@ -333,7 +337,7 @@ main.doc.pdf-mode .parse-note { flex: none; margin: 0 auto 4px; max-width: min(7
 .route-why ul { list-style: none; margin: 2px 0 0; padding: 0; }
 .route-why li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 .route-why li + li { margin-top: 2px; }
-.route-goal { flex: none; font-weight: 600; color: var(--muted); }
+.route-why .goal-ref { flex: none; }
 .route-why .why-text { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; color: var(--text); line-height: 1.5; }
 .route-item:has(.route-quotes[open]) .why-text { -webkit-line-clamp: unset; display: block; }
 .route-quotes { margin-top: 6px; font-size: 12px; }

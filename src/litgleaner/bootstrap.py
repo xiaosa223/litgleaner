@@ -41,6 +41,7 @@ from litgleaner.adapters.sources.core import CoreSource
 from litgleaner.adapters.sources.crossref import CrossrefSource
 from litgleaner.adapters.sources.europe_pmc import EuropePmcSource
 from litgleaner.adapters.sources.openalex import OpenAlexSource
+from litgleaner.adapters.sources.openalex_venues import OpenAlexVenues
 from litgleaner.adapters.sources.openreview import OpenReviewSource
 from litgleaner.adapters.sources.pubmed import PubMedSource
 from litgleaner.adapters.sources.rss import RssSource
@@ -69,6 +70,7 @@ from litgleaner.ports.secrets import SecretStore
 from litgleaner.ports.source import Source
 from litgleaner.ports.source_capture import SourceRecipe
 from litgleaner.ports.store import Store
+from litgleaner.ports.venues import VenueDirectory
 
 CONTACT_EMAIL = bootstrap_args.CONTACT_EMAIL
 S2_KEY = "SEMANTIC_SCHOLAR_API_KEY"
@@ -156,6 +158,9 @@ LIBRARIES: Mapping[str, Callable[[BuildArgs], ReferenceLibrary]] = {
 RENDERERS: Mapping[str, Callable[[], Renderer]] = {
     "plain_text": PlainTextRenderer,
     "feishu_card": FeishuCardRenderer,
+}
+VENUE_DIRECTORIES: Mapping[str, Callable[[BuildArgs], VenueDirectory]] = {
+    "openalex": lambda a: OpenAlexVenues(a.options, a.contact, a.optional_secret(OPENALEX_KEY)),
 }
 EMBEDDERS: Mapping[str, Callable[[EmbeddingConfig, Path], Embedder]] = {
     "fastembed": lambda item, path: LocalEmbedder(
@@ -341,19 +346,6 @@ def build_sources_bundle(
     return sources, capture, bootstrap_args.runtime_settings(config)
 
 
-def _build_fulltext(config: LoadedConfig) -> tuple[FullTextProvider, ...]:
-    items: list[FullTextProvider] = []
-    for entry in config.app.fulltext:
-        if not entry.enabled:
-            continue
-        try:
-            items.append(_build(FULLTEXT, "全文", entry.adapter, entry, config.root))
-        except ConfigError as error:
-            if not bootstrap_args.can_skip_auto_zotero(entry, error):
-                raise
-    return tuple(items)
-
-
 def build_context(
     config: LoadedConfig,
     clock: Callable[[], datetime] | None = None,
@@ -372,7 +364,9 @@ def build_context(
     return AppContext(
         store=store,
         sources=sources,
-        fulltext=_build_fulltext(config),
+        fulltext=bootstrap_args.enabled_providers(
+            config.app.fulltext, lambda e: _build(FULLTEXT, "全文", e.adapter, e, config.root)
+        ),
         parser=parser,
         structured_parsers=STRUCTURED_PARSERS,
         llm=build_llm(config, store, now, allow_missing_keys=allow_missing_llm_keys),
@@ -388,6 +382,9 @@ def build_context(
         glossaries=config.glossaries,
         journal_sets=config.journal_sets,
         venue_catalog=config.venue_catalog,
+        venue_directory=None
+        if (venues := config.app.venues) is None or not venues.enabled
+        else _build(VENUE_DIRECTORIES, "期刊目录", venues.adapter, venues, config.root),
         preprint_alias=lambda alias: alias.scheme in {"preprint", "arxiv", "biorxiv", "medrxiv"},
         rubrics=config.rubrics,
         routes=config.routes,

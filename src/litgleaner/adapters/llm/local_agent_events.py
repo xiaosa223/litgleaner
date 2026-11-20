@@ -3,18 +3,17 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from litgleaner.adapters.llm.base import token_count
-from litgleaner.adapters.llm.local_agent_args import AgentId
-from litgleaner.adapters.llm.local_agent_output import _codex_reply, _message_reply, _Reply
+from litgleaner.adapters.llm.local_agent_args import CliAgent
+from litgleaner.adapters.llm.local_agent_output import _message_reply, _Reply
 from litgleaner.domain.errors import LitGleanerError, ModelUsage, PermanentError, TransientError
 from litgleaner.ports.llm import LLMRequest, TextRequest
 
 
 @dataclass
 class AgentEvents:
-    agent: AgentId
+    agent: CliAgent
     request: LLMRequest | TextRequest
     emitted: str = ""
-    lines: list[str] = field(default_factory=list)
     blocks: dict[int, str] = field(default_factory=dict)
     reply: _Reply | None = None
     initialized: bool = False
@@ -27,9 +26,6 @@ class AgentEvents:
             if not isinstance(event, dict):
                 raise ValueError
             try:
-                if self.agent == "codex":
-                    self.lines.append(line)
-                    return self._codex(event)
                 if self.agent == "qoder":
                     self._check_qoder_event(event)
                 return self._message_event(event)
@@ -89,19 +85,6 @@ class AgentEvents:
             and block.get("name") == "StructuredOutput"
         ):
             raise PermanentError("Agent 尝试使用未授权工具，本次回答已停止")
-
-    def _codex(self, event: dict[str, Any]) -> str:
-        kind = event.get("type")
-        if kind in {"error", "turn.failed"}:
-            raise TransientError("Codex 没有返回完整回答，请确认登录状态后重试")
-        item = event.get("item") or {}
-        if item and item.get("type") not in {"agent_message", "reasoning", "error"}:
-            raise PermanentError("Agent 尝试使用未授权工具，本次回答已停止")
-        if kind == "turn.completed":
-            self.reply = _codex_reply("\n".join(self.lines), self.request)
-        if kind in {"item.updated", "item.completed"} and item.get("type") == "agent_message":
-            return self._remainder(str(item["text"]))
-        return ""
 
     def _append(self, text: str) -> str:
         self.emitted += text

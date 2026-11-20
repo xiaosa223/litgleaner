@@ -155,7 +155,7 @@ export function MapTab({ topicId }: { topicId: string }) {
   const toast = useToast();
   const requireModel = useModelSetup();
   const [viewState, reload] = useAsync(() => topicApi.map(topicId), [topicId]);
-  const [routeState] = useAsync(() => topicApi.route(topicId), [topicId]);
+  const [routeState, reloadRoute] = useAsync(() => topicApi.route(topicId), [topicId]);
   const papers = useMemo(() => papersById(routeState.state === "ready" ? routeState.data : null), [routeState]);
   const { job, generating, track } = useMapJob(topicId, reload);
   const [plan, setPlan] = useState<MapPreview | null>(null);
@@ -226,7 +226,7 @@ export function MapTab({ topicId }: { topicId: string }) {
                   return (
                     <li key={id}>
                       <a href={paths.paper(id)} onClick={(e) => { e.preventDefault(); navigate(paths.paper(id)); }}>{paper?.title ?? (routeState.state === "loading" ? <Wait timer={false}>正在读取标题…</Wait> : "（标题暂时读不到，点开查看）")}</a>
-                      {paper?.has_pdf === false && <> <MissingPdf /></>}
+                      {paper?.has_pdf === false && <> <MissingPdf /> <AttachPdf paper={{ id, title: paper.title }} onAdded={reloadRoute} /></>}
                     </li>
                   );
                 })}</ul>

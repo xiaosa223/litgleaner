@@ -1,0 +1,115 @@
+{
+  "meta": {
+    "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+    "count": 4,
+    "db_response_time_ms": 23,
+    "page": 1,
+    "per_page": 50,
+    "groups_count": null,
+    "x_query": {
+      "oql": "get sources where ISSN is (0028-0836 or 0162-8828 or 1474-1776 or 2041-1723)",
+      "x_new_oql": "get sources where ISSN is (0028-0836 or 0162-8828 or 1474-1776 or 2041-1723)",
+      "oqo": {
+        "get_rows": "sources",
+        "filter_rows": [
+          {
+            "join": "or",
+            "filters": [
+              {
+                "column_id": "issn",
+                "value": "0028-0836"
+              },
+              {
+                "column_id": "issn",
+                "value": "0162-8828"
+              },
+              {
+                "column_id": "issn",
+                "value": "1474-1776"
+              },
+              {
+                "column_id": "issn",
+                "value": "2041-1723"
+              }
+            ]
+          }
+        ]
+      },
+      "url": "/sources?filter=issn:0028-0836|0162-8828|1474-1776|2041-1723&per_page=50",
+      "order": "most works first",
+      "order_default": true
+    },
+    "cost_usd": 0.0001
+  },
+  "results": [
+    {
+      "id": "https://openalex.org/S137773608",
+      "issn_l": "0028-0836",
+      "issn": [
+        "0028-0836",
+        "1476-4687"
+      ],
+      "display_name": "Nature",
+      "host_organization_name": "Nature Portfolio",
+      "is_in_doaj": false,
+      "is_core": true,
+      "summary_stats": {
+        "2yr_mean_citedness": 21.53,
+        "h_index": 1981,
+        "i10_index": 125316
+      }
+    },
+    {
+      "id": "https://openalex.org/S64187185",
+      "issn_l": "2041-1723",
+      "issn": [
+        "2041-1723"
+      ],
+      "display_name": "Nature Communications",
+      "host_organization_name": "Nature Portfolio",
+      "is_in_doaj": true,
+      "is_core": true,
+      "summary_stats": {
+        "2yr_mean_citedness": 20.74,
+        "h_index": 794,
+        "i10_index": 75696
+      }
+    },
+    {
+      "id": "https://openalex.org/S199944782",
+      "issn_l": "0162-8828",
+      "issn": [
+        "0162-8828",
+        "1939-3539",
+        "2160-9292"
+      ],
+      "display_name": "IEEE Transactions on Pattern Analysis and Machine Intelligence",
+      "host_organization_name": "IEEE Computer Society",
+      "is_in_doaj": false,
+      "is_core": true,
+      "summary_stats": {
+        "2yr_mean_citedness": 28.4,
+        "h_index": 607,
+        "i10_index": 9150
+      }
+    },
+    {
+      "id": "https://openalex.org/S186543748",
+      "issn_l": "1474-1776",
+      "issn": [
+        "1474-1776",
+        "1474-1784"
+      ],
+      "display_name": "Nature Reviews Drug Discovery",
+      "host_organization_name": "Nature Portfolio",
+      "is_in_doaj": false,
+      "is_core": true,
+      "summary_stats": {
+        "2yr_mean_citedness": 16.53,
+        "h_index": 509,
+        "i10_index": 2507
+      }
+    }
+  ],
+  "group_by": []
+}

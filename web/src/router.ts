@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { parseRoute, paths, type Route } from "./routes";
+import { backTarget, parseRoute, paths, withQuery, type Route } from "./routes";
 
 export { paths, type Route };
 
@@ -16,16 +16,20 @@ function changed() {
   window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
 }
 
-export function navigate(path: string): void {
+function push(path: string): void {
   window.dispatchEvent(new Event("workspace-leave"));
   window.history.pushState({ app: true, entry: crypto.randomUUID() }, "", path);
   changed();
 }
 
+export function navigate(path: string): void {
+  push(path);
+}
+
 export function goBack(fallback: string): void {
   if (window.history.state?.app) window.history.back();
   else {
-    window.history.replaceState(null, "", fallback);
+    window.history.replaceState(null, "", backTarget(document.referrer, location.origin, location.pathname, fallback));
     changed();
   }
 }
@@ -42,18 +46,23 @@ export function useEntry(): string {
   return useSyncExternalStore(subscribe, () => String(history.state?.entry ?? location.pathname));
 }
 
-export function updateQuery(values: Record<string, string | null>): void {
-  const url = new URL(location.href);
-  for (const [name, value] of Object.entries(values)) {
-    if (value === null || value === "") url.searchParams.delete(name);
-    else url.searchParams.set(name, value);
+export type HistoryMode = "replace" | "push";
+
+/** 切换页签、筛选项、打开详情这类“换一级”的操作用 push，能被“返回”退回；输入框和分页用 replace。 */
+export function updateQuery(values: Record<string, string | null>, mode: HistoryMode = "replace"): void {
+  const next = withQuery(location.href, values);
+  if (next === location.pathname + location.search + location.hash) return;
+  if (mode === "push") push(next);
+  else {
+    history.replaceState(history.state, "", next);
+    changed();
   }
-  history.replaceState(history.state, "", url);
-  changed();
 }
 
-export function useQueryField<T extends string>(name: string, fallback: T, options?: readonly T[]): [T, (value: T) => void] {
+export function useQueryField<T extends string>(
+  name: string, fallback: T, options?: readonly T[], mode: HistoryMode = "replace",
+): [T, (value: T) => void] {
   const raw = useSyncExternalStore(subscribe, () => new URLSearchParams(location.search).get(name));
   const value = raw !== null && (!options || options.includes(raw as T)) ? raw as T : fallback;
-  return [value, next => updateQuery({ [name]: next === fallback ? null : next })];
+  return [value, next => updateQuery({ [name]: next === fallback ? null : next }, mode)];
 }

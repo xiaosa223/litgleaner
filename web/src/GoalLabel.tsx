@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react";
+import { Sparkles, Target } from "lucide-react";
 import { createContext, useContext } from "react";
 import type { GoalLink, TopicProfile } from "./types";
 
@@ -14,8 +14,9 @@ export function GoalLabel({ id, topicId, goalNames, compact = false }: {
   const index = goals.findIndex(goal => goal.id === id);
   const number = index < 0 ? id.replace(/^g(?=\d+$)/, "") : String(index + 1);
   const name = goals[index]?.text;
-  return <span className={compact ? "route-goal" : "goal goal-label"} title={name}>
-    {name && !compact ? `目标 ${number} · ${name}` : `目标 ${number}`}
+  return <span className={compact ? "goal-ref" : "goal-ref goal-label"} title={name}>
+    <Target size={12} aria-hidden /><span className="goal-no">目标 {number}</span>
+    {name && !compact && <span className="goal-text">{name}</span>}
   </span>;
 }
 

@@ -58,7 +58,7 @@ export function Library({ onAdd }: { onAdd: () => void }) {
   }, [status, topic_id, q, pages, version]);
 
   const filters = { status, topic_id, q };
-  const change = (next: Record<string, string>) => updateQuery({ ...next, pages: null });
+  const change = (next: Record<string, string>) => updateQuery({ ...next, pages: null }, "q" in next ? "replace" : "push");
   const reload = () => setVersion(v => v + 1);
   const topics = page?.topics ?? [];
 
