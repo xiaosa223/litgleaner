@@ -64,6 +64,7 @@ class ModelRuntime:
         )
         self._protocols = tuple(name for name in LLMS if not name.startswith("fake_"))
         self._discovered_agents: tuple[Any, ...] | None = None
+        self._agents_lock = threading.Lock()
         self._answerers = AnswererSettings(
             self._file,
             self._lock,
@@ -77,7 +78,7 @@ class ModelRuntime:
         self._ctx = ctx
 
     def _agents(self, *, refresh: bool = False) -> tuple[Any, ...]:
-        with self._lock:
+        with self._agents_lock:
             if self._discovered_agents is None or refresh:
                 self._discovered_agents = discover_agents()
             return self._discovered_agents
@@ -120,7 +121,9 @@ class ModelRuntime:
             return view
 
     def agents_view(self, *, refresh: bool = False) -> AgentSettingsView:
-        discovered = self._agents(refresh=refresh)
+        return self._agent_settings(self._agents(refresh=refresh))
+
+    def _agent_settings(self, discovered: tuple[Any, ...]) -> AgentSettingsView:
         with self._lock:
             preferences = self._file.config.llm.local_agents
             return AgentSettingsView(
@@ -152,8 +155,9 @@ class ModelRuntime:
         model: str | None = None,
         reasoning_effort: str | None = None,
     ) -> AgentSettingsView:
+        discovered = self._agents()
         with self._lock:
-            agents = self.agents_view()
+            agents = self._agent_settings(discovered)
             if set(disabled) - {item.id for item in agents.agents}:
                 raise InvalidRequest("请选择列表中的本机 Agent")
             preferences = agent_preferences(
@@ -164,7 +168,10 @@ class ModelRuntime:
                 config, llm=config.llm.model_copy(update={"local_agents": preferences})
             )
             self._commit_models(candidate, self._build_gateway(candidate, self._file.secrets))
-        return self.agents_view()
+        return self._agent_settings(discovered)
+
+    def warm(self) -> None:
+        self._answerers.answerers_view()
 
     def answerers_view(self, *, refresh: bool = False) -> AnswerersView:
         return self._answerers.answerers_view(refresh=refresh)

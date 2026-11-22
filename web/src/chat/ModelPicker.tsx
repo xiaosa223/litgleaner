@@ -19,6 +19,7 @@ function isPrimary(trigger: HTMLElement): boolean {
 export interface ModelPickerProps {
   view: AnswerersView | null;
   label: string;
+  placeholder?: string;
   onChoose: (choice: Choice) => Promise<void>;
   onFavorites?: (favorites: FavoriteRef[]) => Promise<void>;
   onOpen?: () => void;
@@ -26,7 +27,7 @@ export interface ModelPickerProps {
   disabled?: boolean;
 }
 
-export function ModelPicker({ view, label, onChoose, onFavorites, onOpen, onManage, disabled = false }: ModelPickerProps) {
+export function ModelPicker({ view, label, placeholder, onChoose, onFavorites, onOpen, onManage, disabled = false }: ModelPickerProps) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<PickerTab>(FAVORITES);
   const [query, setQuery] = useState("");
@@ -40,7 +41,7 @@ export function ModelPicker({ view, label, onChoose, onFavorites, onOpen, onMana
   const highlighted: PickerRow | null = rows[Math.min(active, rows.length - 1)] ?? null;
   const searching = query.trim().length > 0;
   const showRail = Boolean(view) && !searching && tabs(view!).length > 1;
-  const chip = chipText(view);
+  const chip = view || !placeholder ? chipText(view) : { model: placeholder, effort: null, source: null };
 
   const show = (focusEffort = false) => {
     if (!view || disabled) return;

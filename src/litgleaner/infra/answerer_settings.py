@@ -61,14 +61,16 @@ class AnswererSettings:
         self._catalogs: dict[str, _Catalog] = {}
 
     def answerers_view(self, *, refresh: bool = False) -> AnswerersView:
+        agents = self._agents(refresh)
         with self._lock:
-            config, agents = self._file.config, self._agents(refresh)
+            config = self._file.config
         return self._view(config, agents, fetch=True, refresh=refresh)
 
     def select_answerer(self, source: str, model: str | None, effort: str | None) -> AnswerersView:
         kind, _, name = source.partition(":")
+        agents = self._agents(False)
         with self._lock:
-            config, agents = self._file.config, self._agents(False)
+            config = self._file.config
             if kind == "agent":
                 agent = next((item for item in agents.agents if item.id == name), None)
                 if agent is None:
@@ -89,6 +91,7 @@ class AnswererSettings:
             return view
 
     def save_favorites(self, favorites: tuple[FavoriteRef, ...]) -> AnswerersView:
+        agents = self._agents(False)
         with self._lock:
             config = self._file.config
             try:
@@ -103,7 +106,7 @@ class AnswererSettings:
             except ValidationError:
                 raise InvalidRequest("answerer_favorites_invalid") from None
             candidate = replace(config, llm=llm)
-            view = self._view(candidate, self._agents(False))
+            view = self._view(candidate, agents)
             self._commit(candidate, False)
             return view
 

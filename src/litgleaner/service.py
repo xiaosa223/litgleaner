@@ -176,6 +176,7 @@ class Service:
         self._spawn("litgleaner-interactive", self._serve_interactive)
         self._spawn("litgleaner-institutional-pdf", self._serve_institutional_pdf)
         self._wait_until_listening()
+        self._spawn("litgleaner-warm-models", self._warm_models)
         self._spawn("litgleaner-channel", self._listen)
 
     def _listen(self) -> None:
@@ -215,6 +216,12 @@ class Service:
                     self._update_message(click.message_id, rendered.body)
                 except Exception:
                     logger.exception("更新渠道卡片失败，已记录的反馈保留")
+
+    def _warm_models(self) -> None:
+        try:
+            self._models.warm()
+        except Exception:
+            logger.exception("预热本机 Agent 和模型列表失败，首次打开选择器时再读取")
 
     def _spawn(self, name: str, target: Callable[[], object]) -> None:
         thread = threading.Thread(target=target, name=name, daemon=True)

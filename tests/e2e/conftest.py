@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from litgleaner import service_models
 from litgleaner.application.context import AppContext
 from litgleaner.application.pipeline import RunReport, run_pipeline
 from litgleaner.application.topics import activate_topic
@@ -18,6 +19,11 @@ from litgleaner.infra.config import load_config
 from litgleaner.infra.db.migrate import upgrade_database
 
 ROOT = Path(__file__).parents[2]
+
+
+@pytest.fixture(autouse=True)
+def offline_agent_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service_models, "discover_agents", tuple)
 
 
 def extraction_answer(**changes) -> dict:

@@ -1,4 +1,4 @@
-from threading import Thread
+from threading import Event, Thread
 
 import httpx
 import pytest
@@ -319,3 +319,52 @@ def test_select_creates_ask_when_absent(harness, monkeypatch):
         assert ui.runtime.snapshot().llm.require_route("ask").model == "demo-model"
     finally:
         ui.client.close()
+
+
+def _blocking_discovery(monkeypatch, agents):
+    release, entered = Event(), Event()
+    calls = []
+
+    def discover():
+        calls.append(1)
+        entered.set()
+        assert release.wait(5)
+        return agents
+
+    monkeypatch.setattr(service_models, "discover_agents", discover)
+    return release, entered, calls
+
+
+def test_agent_discovery_runs_once_and_never_blocks_other_settings(ui, monkeypatch):
+    agents = (LocalAgentInfo("codex", "Codex", True, "/cli", "1", True, ""),)
+    release, entered, calls = _blocking_discovery(monkeypatch, agents)
+    views = []
+    readers = [
+        Thread(target=lambda: views.append(ui.runtime.answerers_view(refresh=True)), daemon=True),
+        Thread(target=lambda: views.append(ui.runtime.agents_view()), daemon=True),
+    ]
+    readers[0].start()
+    assert entered.wait(2)
+    readers[1].start()
+    snapshot = []
+    probe = Thread(target=lambda: snapshot.append(ui.runtime.snapshot()), daemon=True)
+    probe.start()
+    probe.join(timeout=1)
+    assert snapshot, "Agent discovery must not hold the runtime lock"
+    assert ui.client.get("/api/settings/models").status_code == 200
+    release.set()
+    for reader in readers:
+        reader.join(timeout=5)
+    assert len(views) == 2 and len(calls) == 1
+
+
+def test_warm_discovers_agents_and_lists_models_before_the_first_request(ui, monkeypatch):
+    agents = (LocalAgentInfo("codex", "Codex", True, "/cli", "1", True, ""),)
+    calls = []
+    monkeypatch.setattr(service_models, "discover_agents", lambda: calls.append(1) or agents)
+    ui.runtime.warm()
+    before = len(ui.peer.calls)
+    assert calls == [1] and before == 1
+    sources = _sources(ui.client.get(PATH))
+    assert "agent:codex" in sources and "api:ready" in sources
+    assert calls == [1] and len(ui.peer.calls) == before

@@ -5,6 +5,7 @@ import plistlib
 import shutil
 import tempfile
 from collections.abc import Generator, Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -118,50 +119,51 @@ def _desktop_install() -> tuple[bool, str | None]:
 
 
 def discover_agents() -> tuple[LocalAgentInfo, ...]:
-    """仅探测可执行程序和版本；已安装不代表已登录或模型可用。"""
-    result = []
-    for id_, name in _PRESETS:
-        executable = _agent_executable(id_)
-        version = None
-        desktop_installed = False
-        if id_ == "antigravity":
-            desktop_installed, version = _desktop_install()
-        if executable:
-            try:
-                code, output, _ = _run(
-                    [*_launch_prefix(executable, id_), "--version"],
-                    cwd=Path(tempfile.gettempdir()),
-                    timeout=3,
-                    limit=4096,
-                )
-                if code == 0 and output.strip():
-                    version = output.strip().splitlines()[0][:160]
-            except (OSError, PermanentError, TransientError):
-                pass
-        supported = id_ in _SUPPORTED
-        detail = (
-            "已检测到，连接后验证登录和模型"
-            if executable and supported
-            else "尚未安装"
-            if supported
-            else "暂未支持论文问答接入"
-        )
-        models, default_model, default_effort = agent_defaults(id_)
-        result.append(
-            LocalAgentInfo(
-                id_,
-                name,
-                bool(executable) or desktop_installed,
-                executable,
-                version,
-                supported,
-                detail,
-                models,
-                default_model,
-                default_effort,
+    """仅探测可执行程序和版本；已安装不代表已登录或模型可用。各家互不依赖，并行探测。"""
+    with ThreadPoolExecutor(max_workers=len(_PRESETS)) as pool:
+        return tuple(pool.map(_probe_agent, _PRESETS))
+
+
+def _probe_agent(preset: tuple[str, str]) -> LocalAgentInfo:
+    id_, name = preset
+    executable = _agent_executable(id_)
+    version = None
+    desktop_installed = False
+    if id_ == "antigravity":
+        desktop_installed, version = _desktop_install()
+    if executable:
+        try:
+            code, output, _ = _run(
+                [*_launch_prefix(executable, id_), "--version"],
+                cwd=Path(tempfile.gettempdir()),
+                timeout=3,
+                limit=4096,
             )
-        )
-    return tuple(result)
+            if code == 0 and output.strip():
+                version = output.strip().splitlines()[0][:160]
+        except (OSError, PermanentError, TransientError):
+            pass
+    supported = id_ in _SUPPORTED
+    detail = (
+        "已检测到，连接后验证登录和模型"
+        if executable and supported
+        else "尚未安装"
+        if supported
+        else "暂未支持论文问答接入"
+    )
+    models, default_model, default_effort = agent_defaults(id_)
+    return LocalAgentInfo(
+        id_,
+        name,
+        bool(executable) or desktop_installed,
+        executable,
+        version,
+        supported,
+        detail,
+        models,
+        default_model,
+        default_effort,
+    )
 
 
 class LocalAgentOptions(FrozenModel):

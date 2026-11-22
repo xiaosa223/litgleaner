@@ -4,6 +4,7 @@ import json
 import plistlib
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -155,6 +156,28 @@ def test_discovery_never_calls_model_and_preserves_known_order(
     assert found[0].version == "test 1.0"
     assert not found[2].installed
     assert not found[3].supported and not found[4].supported
+
+
+def test_discovery_probes_agents_in_parallel(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(module, "_executable", lambda name: f"/fake/{name}")
+
+    def run(args: list[str], **kwargs: Any) -> tuple[int, str, str]:
+        time.sleep(0.3)
+        return 0, f"{args[0]} 1.0", ""
+
+    monkeypatch.setattr(module, "_run", run)
+    started = time.monotonic()
+    found = module.discover_agents()
+    assert time.monotonic() - started < 0.9
+    assert [item.id for item in found] == [
+        "claude",
+        "codex",
+        "pi",
+        "antigravity",
+        "hermes",
+        "qoder",
+    ]
+    assert found[1].version == "/fake/codex 1.0"
 
 
 @pytest.mark.parametrize("command", ["qodercli", "qoderclicn", "qoder", "qodercn"])
