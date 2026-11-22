@@ -1,0 +1,545 @@
+{
+  "demo_note": "论断、决策、分堆、自定义轴的回答是为演示手写的，模拟用户和模型；论文、提取结果、原文引文、分数和引用关系来自真实文库，构建时逐条核对。",
+  "topic": {
+    "id": "topic-2",
+    "name": "rflymad数据集",
+    "goal": {
+      "id": "g1",
+      "n": 1,
+      "text": "找适用于rflymad数据集的特征提取的方法。"
+    }
+  },
+  "question": "在 RflyMAD 上做故障诊断，特征提取该走哪条路？",
+  "created": "2026-11-15",
+  "papers": [
+    {
+      "id": "01M7FT1BYTB0F29XQAVTQM2S3W",
+      "label": "IMU-FE",
+      "pile": "hand"
+    },
+    {
+      "id": "01M7FT1BX9YEPW2QD5W8D3388H",
+      "label": "电机阈值保护",
+      "pile": "hand"
+    },
+    {
+      "id": "01M7FT1C0DJD5EAHKQNSTDBK27",
+      "label": "LWPT-SGLE",
+      "pile": "tf"
+    },
+    {
+      "id": "01M7FT1BTC0WW25A50SWG3JSRF",
+      "label": "PIWich",
+      "pile": "deep"
+    },
+    {
+      "id": "01M7FT1BVH20NRJF48VY1H87KD",
+      "label": "多尺度集成",
+      "pile": "deep"
+    },
+    {
+      "id": "01M7FT1BRVE42W8XKK37DM4Z3S",
+      "label": "UAVFaultClassifier",
+      "pile": "deep"
+    },
+    {
+      "id": "01M7FT1C9V38RE9R28EXGP3JRV",
+      "label": "RflyMAD",
+      "pile": "data"
+    },
+    {
+      "id": "01M7FT1C60WGCVDQMVGMFSNN4Q",
+      "label": "IMU-only 预测",
+      "pile": "none"
+    },
+    {
+      "id": "01M7FT1C200MWBP2J5RV4N3SPJ",
+      "label": "经典 ML 预警",
+      "pile": "none"
+    },
+    {
+      "id": "01M7FT1C7GFWDV6CM4D0RQNGE4",
+      "label": "黑盒多分类",
+      "pile": "none"
+    },
+    {
+      "id": "01M7FT1BEZ2QXC60XSXEV149ZW",
+      "label": "联邦图网络",
+      "pile": "none"
+    }
+  ],
+  "piles": [
+    {
+      "id": "hand",
+      "name": "手工 / 统计特征"
+    },
+    {
+      "id": "tf",
+      "name": "可学习时频变换"
+    },
+    {
+      "id": "deep",
+      "name": "端到端深度特征",
+      "note": "这组的高分都来自仿真子集；只有 PIWich 在 Real 上做了初步验证。"
+    },
+    {
+      "id": "data",
+      "name": "数据集与基准"
+    },
+    {
+      "id": "none",
+      "name": "还没归堆"
+    }
+  ],
+  "axes": [
+    {
+      "id": "method",
+      "kind": "extraction",
+      "field": "method",
+      "label": "方法",
+      "width": 280
+    },
+    {
+      "id": "datasets",
+      "kind": "extraction",
+      "field": "datasets",
+      "label": "数据",
+      "width": 236
+    },
+    {
+      "id": "results",
+      "kind": "extraction",
+      "field": "results",
+      "label": "关键结果",
+      "width": 236
+    },
+    {
+      "id": "real",
+      "kind": "question",
+      "label": "在真实飞行数据上验证了吗？",
+      "answer": "verdict",
+      "width": 196,
+      "cells": {
+        "01M7FT1C9V38RE9R28EXGP3JRV": {
+          "verdict": "yes",
+          "text": "数据集本身含 497 个真实飞行案例。",
+          "source": "summary",
+          "evidence": [
+            {
+              "field": "datasets",
+              "i": 0,
+              "sub": "2566 cases for hardware-in-the-loop (HIL) simulation and 497 cases for real flight."
+            }
+          ]
+        },
+        "01M7FT1C0DJD5EAHKQNSTDBK27": {
+          "verdict": "unknown",
+          "text": "只写了“RflyMAD 数据集”，没说用了哪个子集。",
+          "source": "infer",
+          "evidence": [
+            {
+              "field": "datasets",
+              "i": 0
+            }
+          ]
+        },
+        "01M7FT1BTC0WW25A50SWG3JSRF": {
+          "verdict": "partial",
+          "text": "用 Real 子集做了初步验证，约 400 个样本、7 种故障。",
+          "source": "summary",
+          "evidence": [
+            {
+              "field": "datasets",
+              "i": 1
+            }
+          ]
+        },
+        "01M7FT1BYTB0F29XQAVTQM2S3W": {
+          "verdict": "no",
+          "text": "只用了 Software-in-the-Loop 仿真。",
+          "source": "summary",
+          "evidence": [
+            {
+              "field": "datasets",
+              "i": 0,
+              "sub": "Experiments on the RflyMAD Software-in-the-Loop benchmark"
+            }
+          ]
+        },
+        "01M7FT1BVH20NRJF48VY1H87KD": {
+          "verdict": "no",
+          "text": "只用了 SIL 和 HIL 仿真子集。",
+          "source": "summary",
+          "evidence": [
+            {
+              "field": "datasets",
+              "i": 0
+            }
+          ]
+        },
+        "01M7FT1BRVE42W8XKK37DM4Z3S": {
+          "verdict": "unknown",
+          "text": "介绍了数据集含真实飞行，但没说实验用了哪部分。",
+          "source": "infer",
+          "evidence": [
+            {
+              "field": "datasets",
+              "i": 0
+            }
+          ]
+        },
+        "01M7FT1BX9YEPW2QD5W8D3388H": {
+          "verdict": "na",
+          "text": "只把 RflyMAD 当外部参考，没有学习模型。",
+          "source": "summary",
+          "evidence": [
+            {
+              "field": "datasets",
+              "i": 0,
+              "sub": "RflyMAD is a more general data validation considered as the external fault data set of UAVs."
+            }
+          ]
+        }
+      },
+      "short": "真实飞行"
+    },
+    {
+      "id": "split",
+      "kind": "question",
+      "label": "按飞行划分训练和测试了吗？",
+      "answer": "verdict",
+      "width": 196,
+      "cells": {
+        "01M7FT1BYTB0F29XQAVTQM2S3W": {
+          "verdict": "yes",
+          "text": "按飞行互不重叠划分，阈值在测试前冻结。",
+          "source": "summary",
+          "evidence": [
+            {
+              "field": "datasets",
+              "i": 0,
+              "sub": "follow a strict anti-leakage protocol with flightdisjoint train/test splitting"
+            }
+          ]
+        },
+        "01M7FT1BVH20NRJF48VY1H87KD": {
+          "verdict": "yes",
+          "text": "按飞行任务 70/15/15 划分，各部分类别分布一致。",
+          "source": "summary",
+          "evidence": [
+            {
+              "field": "datasets",
+              "i": 2
+            }
+          ]
+        },
+        "01M7FT1BRVE42W8XKK37DM4Z3S": {
+          "verdict": "unknown",
+          "text": "提取结果里没有划分方式。",
+          "source": "infer",
+          "evidence": [],
+          "scope": "只查了提取结果"
+        },
+        "01M7FT1BTC0WW25A50SWG3JSRF": {
+          "verdict": "unknown",
+          "text": "提取结果里没有划分方式。",
+          "source": "infer",
+          "evidence": [],
+          "scope": "只查了提取结果"
+        },
+        "01M7FT1C0DJD5EAHKQNSTDBK27": {
+          "verdict": "unknown",
+          "text": "提取结果里没有划分方式。",
+          "source": "infer",
+          "evidence": [],
+          "scope": "只查了提取结果"
+        },
+        "01M7FT1C9V38RE9R28EXGP3JRV": {
+          "verdict": "na",
+          "text": "数据集论文，没有训练模型。",
+          "source": "infer",
+          "evidence": []
+        },
+        "01M7FT1BX9YEPW2QD5W8D3388H": {
+          "verdict": "na",
+          "text": "阈值规则，没有训练集。",
+          "source": "infer",
+          "evidence": []
+        }
+      },
+      "short": "按飞行划分"
+    },
+    {
+      "id": "imbalance",
+      "kind": "question",
+      "label": "怎么处理类别不平衡？",
+      "answer": "text",
+      "width": 236,
+      "pilot": [
+        "01M7FT1BTC0WW25A50SWG3JSRF",
+        "01M7FT1BVH20NRJF48VY1H87KD",
+        "01M7FT1BRVE42W8XKK37DM4Z3S"
+      ],
+      "cells": {
+        "01M7FT1BTC0WW25A50SWG3JSRF": {
+          "text": "用升力、力矩的物理先验约束特征学习，而不是数据增强或代价敏感学习。",
+          "source": "summary",
+          "evidence": [
+            {
+              "field": "prior_gap",
+              "i": 0
+            }
+          ]
+        },
+        "01M7FT1BVH20NRJF48VY1H87KD": {
+          "text": "CB-TCN 加入类别平衡，比 TCN 提高约 2 个百分点。",
+          "source": "summary",
+          "evidence": [
+            {
+              "field": "highlights",
+              "i": 7
+            }
+          ]
+        },
+        "01M7FT1BRVE42W8XKK37DM4Z3S": {
+          "text": "方法概括提到考虑了类别不平衡，但原文引用里没有依据。",
+          "source": "infer",
+          "evidence": [],
+          "unverified": true
+        },
+        "01M7FT1BYTB0F29XQAVTQM2S3W": {
+          "text": "不改训练，改评估：以 PR-AUC 为主要指标，在限定误报率下比较。",
+          "source": "summary",
+          "evidence": [
+            {
+              "field": "metrics",
+              "i": 0
+            },
+            {
+              "field": "metrics",
+              "i": 1,
+              "allow_unverified": true
+            }
+          ]
+        },
+        "01M7FT1C0DJD5EAHKQNSTDBK27": {
+          "text": "提取结果没有提到。",
+          "source": "infer",
+          "evidence": [],
+          "scope": "只查了提取结果"
+        },
+        "01M7FT1C9V38RE9R28EXGP3JRV": {
+          "text": "不适用：数据集论文。",
+          "source": "infer",
+          "evidence": []
+        },
+        "01M7FT1BX9YEPW2QD5W8D3388H": {
+          "text": "不适用：阈值规则。",
+          "source": "infer",
+          "evidence": []
+        }
+      },
+      "short": "类别不平衡"
+    },
+    {
+      "id": "value",
+      "kind": "rubric",
+      "label": "阅读价值",
+      "width": 120
+    },
+    {
+      "id": "rel",
+      "kind": "relations",
+      "label": "台面内引用",
+      "width": 200
+    }
+  ],
+  "claims": [
+    {
+      "id": "c1",
+      "type": "finding",
+      "text": "RflyMAD 上报告的高分（98.74%、93.20%）都来自仿真子集，只有 PIWich 在 Real 上做了初步验证。",
+      "evidence": [
+        {
+          "paper": "01M7FT1BRVE42W8XKK37DM4Z3S",
+          "axis": "results",
+          "field": "results",
+          "i": 0
+        },
+        {
+          "paper": "01M7FT1BVH20NRJF48VY1H87KD",
+          "axis": "results",
+          "field": "results",
+          "i": 4
+        },
+        {
+          "paper": "01M7FT1BTC0WW25A50SWG3JSRF",
+          "axis": "real",
+          "field": "datasets",
+          "i": 1
+        }
+      ]
+    },
+    {
+      "id": "c2",
+      "type": "finding",
+      "text": "按飞行划分、阈值冻结时，手工多尺度特征明显好于原始 IMU：PR-AUC 0.85 对 0.36–0.38。",
+      "evidence": [
+        {
+          "paper": "01M7FT1BYTB0F29XQAVTQM2S3W",
+          "axis": "results",
+          "field": "results",
+          "i": 0
+        },
+        {
+          "paper": "01M7FT1BYTB0F29XQAVTQM2S3W",
+          "axis": "results",
+          "field": "results",
+          "i": 1
+        }
+      ]
+    },
+    {
+      "id": "c3",
+      "type": "question",
+      "text": "端到端模型的高分会不会和划分方式有关？UAVFaultClassifier 没写怎么划分。",
+      "evidence": [
+        {
+          "paper": "01M7FT1BRVE42W8XKK37DM4Z3S",
+          "axis": "split"
+        },
+        {
+          "paper": "01M7FT1BVH20NRJF48VY1H87KD",
+          "axis": "split",
+          "field": "datasets",
+          "i": 2
+        }
+      ]
+    },
+    {
+      "id": "c4",
+      "type": "gap",
+      "text": "还没有论文在 Real 子集上、按飞行划分，比较手工特征和端到端特征。",
+      "goal": "g1",
+      "evidence": [
+        {
+          "axis": "real"
+        },
+        {
+          "axis": "split"
+        }
+      ]
+    }
+  ],
+  "decision": {
+    "status": "draft",
+    "options": [
+      "hand",
+      "tf",
+      "deep"
+    ],
+    "choice": "hand",
+    "text": "先用因果多尺度特征做基线，再在 Real 子集上按飞行划分，对比 CB-TCN。",
+    "confidence": "mid",
+    "basis": [
+      "c2",
+      "c4"
+    ],
+    "change_mind": "出现一篇在 RflyMAD Real 上、按飞行划分时端到端特征优于手工特征的论文。",
+    "revisit": "2026-12-22"
+  },
+  "history": [
+    {
+      "date": "2026-11-15",
+      "choice": "deep",
+      "text": "用 CNN-Transformer 端到端，准确率最高（98.74%）。",
+      "superseded_by": "当前草稿",
+      "reason": "发现高分都来自仿真子集（论断 1）。"
+    }
+  ],
+  "suggestions": [
+    {
+      "id": "s1",
+      "kind": "goal",
+      "title": "给目标 1 补一句“在真实飞行子集上验证”",
+      "detail": "打开课题设置并预填，保存前可以改。",
+      "target": "课题设置"
+    },
+    {
+      "id": "s2",
+      "kind": "query",
+      "title": "检索词加 flight-disjoint、sim-to-real",
+      "detail": "先查近一年篇数再决定，不花模型费用。",
+      "target": "检索词"
+    },
+    {
+      "id": "s3",
+      "kind": "fulltext",
+      "title": "为 4 篇缺全文的论文补 PDF",
+      "detail": "用当前浏览器逐篇补，单批最多 20 篇。",
+      "target": "补 PDF"
+    }
+  ],
+  "candidates": [
+    {
+      "id": "01M7FT1C8977MC19GYDSX5VW0G",
+      "why": "摘要提到 RflyMAD，是一个故障诊断基准，可能和论断 3、4 有关",
+      "signal": "文本相近"
+    },
+    {
+      "id": "01M7FT1C3HR9FQBJHX1M7F19PG",
+      "why": "摘要提到 RflyMAD，无监督方法，台面上还没有这一类",
+      "signal": "文本相近"
+    }
+  ],
+  "icons": [
+    "arrow-left",
+    "table-2",
+    "kanban",
+    "columns-2",
+    "plus",
+    "search",
+    "x",
+    "chevron-down",
+    "chevron-right",
+    "chevron-left",
+    "quote",
+    "sparkles",
+    "pen-line",
+    "file-text",
+    "gauge",
+    "link-2",
+    "lightbulb",
+    "circle-help",
+    "circle-dashed",
+    "flask-conical",
+    "check",
+    "minus",
+    "circle-alert",
+    "grip-vertical",
+    "external-link",
+    "moon",
+    "sun",
+    "flag",
+    "history",
+    "sliders-horizontal",
+    "command",
+    "keyboard",
+    "file-up",
+    "target",
+    "corner-down-left",
+    "book-open",
+    "layers",
+    "circle-x",
+    "circle-check",
+    "circle-minus",
+    "circle-slash",
+    "arrow-right",
+    "eye",
+    "sparkle",
+    "inbox",
+    "radar",
+    "trash-2",
+    "pencil"
+  ]
+}
