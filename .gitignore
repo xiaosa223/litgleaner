@@ -32,6 +32,8 @@ src/litgleaner/server/static/
 .playwright-mcp/
 .import_linter_cache/
 .mypy_cache/
+.wrangler/
+.qoder/
 
 # 本机 Claude Code 钩子配置
 .claude/
