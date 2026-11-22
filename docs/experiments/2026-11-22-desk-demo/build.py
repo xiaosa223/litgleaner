@@ -1,4 +1,4 @@
-"""Build the research-desk demo from a read-only LitGleaner database.
+"""Build the research-canvas demo from a read-only LitGleaner database.
 
 Usage:
   python3 -I docs/experiments/2026-11-22-desk-demo/build.py \
@@ -24,6 +24,8 @@ ICON_DIR = REPO / "web/node_modules/lucide-react/dist/esm/icons"
 TOKENS = REPO / "web/src/tokens.css"
 STATIC = ("index.html", "desk.css", "desk.js")
 LIST_FIELDS = ("datasets", "results", "limitations", "claims", "metrics", "highlights")
+EDGE_TYPES = ("support", "rebut", "cause", "premise", "contrast", "example", "related")
+NOTE_TAGS = ("idea", "question", "gap", "conclusion")
 
 
 class BuildError(Exception):
@@ -45,11 +47,10 @@ def one(con: sqlite3.Connection, sql: str, *args: object) -> Json | None:
     return dict(row) if row else None
 
 
-def load_paper(con: sqlite3.Connection, pid: str, topic: str) -> Json:
+def load_paper(con: sqlite3.Connection, pid: str) -> Json:
     paper = one(
         con,
-        "select id, title, abstract, authors, venue, published_at, citation_count "
-        "from paper where id=?",
+        "select id, title, abstract, authors, venue, published_at from paper where id=?",
         pid,
     )
     if paper is None:
@@ -57,14 +58,6 @@ def load_paper(con: sqlite3.Connection, pid: str, topic: str) -> Json:
     ext = one(con, "select data from extraction where paper_id=? order by id desc limit 1", pid)
     state = one(con, "select status from reading_state where paper_id=?", pid)
     full = one(con, "select status, pdf_sha256 from fulltext where paper_id=?", pid)
-    score = one(
-        con,
-        "select s.score, s.tier, s.provisional from score s "
-        "join assessment a on a.id=s.assessment_id where a.topic_id=? and a.paper_id=? "
-        "order by s.provisional asc, s.created_at desc limit 1",
-        topic,
-        pid,
-    )
     pdf = None
     if full and full["pdf_sha256"]:
         art = one(
@@ -74,14 +67,12 @@ def load_paper(con: sqlite3.Connection, pid: str, topic: str) -> Json:
     return {
         "id": pid,
         "title": paper["title"],
-        "abstract": paper["abstract"],
+        "abstract": paper["abstract"] or "",
         "authors": json.loads(paper["authors"] or "[]"),
         "venue": paper["venue"],
         "year": (paper["published_at"] or "")[:4],
-        "cited_by": paper["citation_count"],
         "status": state and state["status"],
         "fulltext": full and full["status"],
-        "score": score,
         "extraction": json.loads(ext["data"]) if ext else None,
         "pdf": pdf,
     }
@@ -94,63 +85,53 @@ def items(extraction: Json, field: str) -> list[Json]:
     return value if field in LIST_FIELDS else [value]
 
 
-def resolve(paper: Json, ref: Json, where: str) -> Json:
+def resolve_quote(paper: Json, ref: Json, where: str) -> Json:
     ext = paper["extraction"]
     if ext is None:
         raise BuildError(f"{where}: {paper['id']} has no extraction")
     pool = items(ext, ref["field"])
-    if ref.get("i", 0) >= len(pool):
-        raise BuildError(f"{where}: {ref['field']}[{ref.get('i', 0)}] missing")
-    item = pool[ref.get("i", 0)]
+    index = ref.get("i", 0)
+    if index >= len(pool):
+        raise BuildError(f"{where}: {ref['field']}[{index}] missing")
+    item = pool[index]
     quote = item.get("quote")
-    if not quote:
-        raise BuildError(f"{where}: {ref['field']} has no author quote")
-    if not item.get("verified") and not ref.get("allow_unverified"):
-        raise BuildError(
-            f"{where}: quote not verified; mark allow_unverified to show it as unverified"
-        )
+    if not quote or not item.get("verified"):
+        raise BuildError(f"{where}: excerpt must be a verified author quote")
     shown = ref.get("sub") or quote
     if norm(shown) not in norm(quote):
         raise BuildError(f"{where}: excerpt is not a substring of the author quote")
     bbox = None
     for hl in ext.get("highlights") or []:
-        if (
-            hl.get("page") == item.get("page")
-            and hl.get("bbox")
-            and norm(hl["quote"])[:60] in norm(quote)
-        ):
+        same_page = hl.get("page") == item.get("page")
+        if same_page and hl.get("bbox") and norm(hl["quote"])[:60] in norm(quote):
             bbox = hl["bbox"]
             break
-    return {
-        "quote": shown,
-        "page": item.get("page"),
-        "verified": bool(item.get("verified")),
-        "bbox": bbox,
-    }
+    return {"quote": shown, "page": item.get("page"), "bbox": bbox}
 
 
-def resolve_axis_cells(desk: Json, papers: dict[str, Json]) -> None:
-    for axis in desk["axes"]:
-        for pid, cell in (axis.get("cells") or {}).items():
-            if pid not in papers:
-                raise BuildError(f"axis {axis['id']}: unknown paper {pid}")
-            where = f"axis {axis['id']} / {papers[pid]['label']}"
-            cell["evidence"] = [
-                resolve(papers[pid], ref, where) for ref in cell.get("evidence", [])
-            ]
-
-
-def resolve_claims(desk: Json, papers: dict[str, Json]) -> None:
-    for claim in desk["claims"]:
-        for ev in claim["evidence"]:
-            if "field" in ev:
-                ev.update(resolve(papers[ev["paper"]], ev, f"claim {claim['id']}"))
+def check_graph(desk: Json, papers: dict[str, Json]) -> None:
+    ids = {node["id"] for node in desk["nodes"]}
+    if len(ids) != len(desk["nodes"]):
+        raise BuildError("duplicate node id")
+    for node in desk["nodes"]:
+        where = f"node {node['id']}"
+        if node["kind"] in ("paper", "excerpt") and node["paper"] not in papers:
+            raise BuildError(f"{where}: paper not on desk")
+        if node["kind"] == "excerpt":
+            node.update(resolve_quote(papers[node["paper"]], node.pop("ref"), where))
+        if node["kind"] == "note" and node["tag"] not in NOTE_TAGS:
+            raise BuildError(f"{where}: unknown note tag")
+    for edge in desk["edges"]:
+        if edge["from"] not in ids or edge["to"] not in ids:
+            raise BuildError(f"edge {edge['id']}: unknown endpoint")
+        if edge["type"] not in EDGE_TYPES:
+            raise BuildError(f"edge {edge['id']}: unknown type")
 
 
 def citations(con: sqlite3.Connection, ids: list[str]) -> list[Json]:
     marks = ",".join("?" * len(ids))
     rows = con.execute(
-        f"select citing_paper_id a, cited_paper_id b, count(*) n from citation "
+        f"select citing_paper_id a, cited_paper_id b from citation "
         f"where citing_paper_id in ({marks}) and cited_paper_id in ({marks}) "
         "and citing_paper_id != cited_paper_id group by 1, 2",
         [*ids, *ids],
@@ -164,61 +145,22 @@ def page_size(pdf: Path) -> list[float]:
     return [float(match.group(1)), float(match.group(2))] if match else [595.0, 842.0]
 
 
-def render_pages(papers: dict[str, Json], blobs: Path, out: Path) -> None:
+def render_pages(desk: Json, papers: dict[str, Json], blobs: Path, out: Path) -> None:
+    wanted: dict[str, set[int]] = {pid: {0} for pid, p in papers.items() if p["pdf"]}
+    for node in desk["nodes"]:
+        if node["kind"] == "excerpt" and node["paper"] in wanted and node["page"] is not None:
+            wanted[node["paper"]].add(node["page"])
     pages_dir = out / "pages"
     pages_dir.mkdir(parents=True, exist_ok=True)
-    wanted = {}
-    for paper in papers.values():
-        if paper["pdf"]:
-            wanted.setdefault(paper["id"], set()).add(0)
-    for paper in papers.values():
-        for page in paper.pop("_pages", set()):
-            if paper["pdf"]:
-                wanted[paper["id"]].add(page)
     for pid, pages in wanted.items():
         pdf = blobs / papers[pid]["pdf"]
         papers[pid]["page_size"] = page_size(pdf)
         papers[pid]["pages"] = sorted(pages)
         for page in pages:
-            target = pages_dir / f"{pid}-{page}"
-            subprocess.run(
-                [
-                    "pdftoppm",
-                    "-r",
-                    "110",
-                    "-png",
-                    "-singlefile",
-                    "-f",
-                    str(page + 1),
-                    "-l",
-                    str(page + 1),
-                    str(pdf),
-                    str(target),
-                ],
-                check=True,
-                capture_output=True,
-            )
-
-
-def collect_pages(desk: Json, papers: dict[str, Json]) -> None:
-    def note(pid: str, ev: Json) -> None:
-        if ev.get("page") is not None:
-            papers[pid].setdefault("_pages", set()).add(ev["page"])
-
-    for axis in desk["axes"]:
-        for pid, cell in (axis.get("cells") or {}).items():
-            for ev in cell["evidence"]:
-                note(pid, ev)
-    for paper in papers.values():
-        ext = paper["extraction"] or {}
-        for field in ("method", "datasets", "results"):
-            for item in items(ext, field):
-                if item.get("page") is not None:
-                    paper.setdefault("_pages", set()).add(item["page"])
-    for claim in desk["claims"]:
-        for ev in claim["evidence"]:
-            if "quote" in ev:
-                note(ev["paper"], ev)
+            number = str(page + 1)
+            target = str(pages_dir / f"{pid}-{page}")
+            command = ["pdftoppm", "-r", "110", "-png", "-singlefile", "-f", number, "-l", number]
+            subprocess.run([*command, str(pdf), target], check=True, capture_output=True)
 
 
 def icon_svg(name: str) -> str:
@@ -241,26 +183,20 @@ def build(args: argparse.Namespace) -> None:
     con = connect(args.db)
     papers = {}
     for entry in desk["papers"]:
-        paper = load_paper(con, entry["id"], desk["topic"]["id"])
-        paper.update(label=entry["label"], pile=entry["pile"])
-        papers[entry["id"]] = paper
-    for entry in desk["candidates"]:
-        paper = load_paper(con, entry["id"], desk["topic"]["id"])
-        if "RflyMAD" not in (paper["abstract"] or "") and "RflyMAD" not in paper["title"]:
-            raise BuildError(f"candidate {entry['id']} does not mention RflyMAD")
-        entry.update(
-            title=paper["title"],
-            venue=paper["venue"],
-            year=paper["year"],
-            abstract=(paper["abstract"] or "")[:600],
-        )
-    resolve_axis_cells(desk, papers)
-    resolve_claims(desk, papers)
-    collect_pages(desk, papers)
+        papers[entry["id"]] = {**load_paper(con, entry["id"]), "label": entry["label"]}
+    shelf = []
+    for pid in desk.pop("candidates"):
+        paper = load_paper(con, pid)
+        if "RflyMAD" not in paper["abstract"] and "RflyMAD" not in paper["title"]:
+            raise BuildError(f"candidate {pid} does not mention RflyMAD")
+        shelf.append({**paper, "label": paper["title"].split(":")[0][:22], "candidate": True})
+    check_graph(desk, papers)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    render_pages(papers, Path(args.blobs), out)
-    desk["papers"] = [papers[e["id"]] for e in desk["papers"]]
+    render_pages(desk, papers, Path(args.blobs), out)
+    for paper in [*papers.values(), *shelf]:
+        paper.pop("extraction", None)
+    desk["papers"] = [*papers.values(), *shelf]
     desk["citations"] = citations(con, list(papers))
     icons = {name: icon_svg(name) for name in desk.pop("icons")}
     payload = json.dumps({"desk": desk, "icons": icons}, ensure_ascii=False)
@@ -268,8 +204,11 @@ def build(args: argparse.Namespace) -> None:
     for name in STATIC:
         shutil.copy(HERE / name, out / name)
     shutil.copy(TOKENS, out / "tokens.css")
-    quotes = sum(len(c["evidence"]) for a in desk["axes"] for c in (a.get("cells") or {}).values())
-    print(f"built {out}: {len(papers)} papers, {quotes} axis quotes verified, {len(icons)} icons")
+    excerpts = sum(1 for node in desk["nodes"] if node["kind"] == "excerpt")
+    print(
+        f"built {out}: {len(desk['nodes'])} nodes, {len(desk['edges'])} edges, "
+        f"{excerpts} excerpts verified, {len(icons)} icons"
+    )
 
 
 def main() -> None:
