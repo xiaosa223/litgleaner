@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from litgleaner import bootstrap
 from litgleaner.adapters.llm.openai import OpenAIChatLLM
-from litgleaner.infra import model_settings
+from litgleaner.infra import atomic_file
 from litgleaner.infra.config import load_config
 from litgleaner.server.app import create_app
 from litgleaner.server.security import LocalSecurity
@@ -202,7 +202,7 @@ def test_status_masks_legacy_credentials_and_endpoint_userinfo_query(harness):
 
 def test_probe_exercises_structured_and_streaming_protocol_and_records_cost_only(model_ui):
     ui = model_ui
-    path = ui.harness.root / "config" / "llm.yaml"
+    path = ui.harness.root / "config" / "llm.local.yaml"
     previous = path.read_bytes()
     response = ui.client.post(SETTINGS + "/test", json=draft())
     assert response.status_code == 200 and response.json()["ok"]
@@ -306,7 +306,7 @@ def test_save_has_no_model_calls_enables_only_selected_tasks_and_reloads_next_re
     assert '"verified": true' in translated.text and '"cached": false' in translated.text
     assert ui.peer.requests[-1][1]["model"] == "probe-model"
     assert old.llm.routes["translate"].model == "cheap"
-    stored = (harness.root / "config" / "llm.yaml").read_text(encoding="utf-8")
+    stored = (harness.root / "config" / "llm.local.yaml").read_text(encoding="utf-8")
     credential = yaml.safe_load(stored)["providers"]["personal"]["credentials_env"][0]
     assert ui.secrets.values[credential] == SECRET and SECRET not in stored
 
@@ -319,7 +319,7 @@ def test_successful_save_does_not_reread_keychain_after_commit(model_ui):
     provider = next(item for item in response.json()["providers"] if item["name"] == "personal")
     assert provider["credential_set"] and SECRET not in response.text
     assert ui.runtime.snapshot().llm.routes["translate"].model == "probe-model"
-    path = ui.harness.root / "config" / "llm.yaml"
+    path = ui.harness.root / "config" / "llm.local.yaml"
     saved = yaml.safe_load(path.read_text(encoding="utf-8"))
     credential = saved["providers"]["personal"]["credentials_env"][0]
     assert ui.secrets.values[credential] == SECRET
@@ -328,13 +328,13 @@ def test_successful_save_does_not_reread_keychain_after_commit(model_ui):
 def test_save_failure_returns_stable_error_and_keeps_running_snapshot(model_ui, monkeypatch):
     ui = model_ui
     old = ui.runtime.snapshot()
-    path = ui.harness.root / "config" / "llm.yaml"
+    path = ui.harness.root / "config" / "llm.local.yaml"
     previous = path.read_bytes()
 
     def fail_write(_path, _content):
         raise OSError(SECRET)
 
-    monkeypatch.setattr(model_settings, "_atomic_write", fail_write)
+    monkeypatch.setattr(atomic_file, "atomic_write", fail_write)
     response = ui.client.put(SETTINGS, json=draft(tasks=["translate"]))
     assert response.status_code == 422 and response.json()["code"] == "configuration_error"
     assert SECRET not in response.text and ui.runtime.snapshot() is old
@@ -345,7 +345,7 @@ def test_save_failure_returns_stable_error_and_keeps_running_snapshot(model_ui, 
 def test_external_edit_returns_conflict_without_replacing_context_or_keys(model_ui):
     ui = model_ui
     old = ui.runtime.snapshot()
-    path = ui.harness.root / "config" / "llm.yaml"
+    path = ui.harness.root / "config" / "llm.local.yaml"
     external = path.read_bytes() + b"\n# edited outside the application\n"
     path.write_bytes(external)
     response = ui.client.put(SETTINGS, json=draft(tasks=["translate"]))

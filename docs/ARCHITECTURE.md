@@ -102,7 +102,8 @@
 ```text
 litgleaner/
 ├─ config/
-│  ├─ app.yaml  sources.yaml  channels.yaml  llm.yaml  retention.yaml
+│  ├─ app.yaml  sources.yaml  channels.yaml  llm.yaml  retention.yaml   # sources / llm 为只读基底
+│  ├─ llm.local.yaml  sources.local.yaml   # 界面保存的本机覆盖，只含差异，git 忽略（ADR 0034）
 │  ├─ journals/<set>.yaml        # 期刊清单，可被多个主题引用
 │  ├─ topics/<topic-id>.yaml     # 一个研究画像一个文件
 │  └─ rubrics/<rubric-id>.json   # 评价指标，唯一来源
@@ -1419,6 +1420,7 @@ language:
 | 配置拼写错误或默默失效 | Pydantic `extra="forbid"`，`litgleaner doctor` 启动自检 |
 | 数据库结构漂移 | Alembic 迁移，禁止手动改表 |
 | 数据被意外修改 | 领域模型不可变（frozen），`feedback` 等记录只追加 |
+| 程序把界面设置写回随仓库发布的基底配置 | `tests/architecture/`：`src/` 中出现 `"llm.yaml"`、`"sources.yaml"` 字面量就失败；界面保存只经 `infra/config_overlay.py` 写 `*.local.yaml`（[ADR 0034](adr/0034-local-settings-overlay.md)） |
 | 文件和函数膨胀 | 文件不超过 400 行，函数不超过 50 行（`tests/architecture/` 检查） |
 | 语言被写死 | 前端各语言消息表的键由类型检查保证一致；`tests/architecture/` 检查提示词文件不含写死的输出语言（第 15.6 节） |
 | PDF 原版视图的提示挤窄正文 | `web/` 的 `pnpm lint` 检查纵向布局与 PDF 容器宽度，`pnpm build` 自动执行。实际并排页宽和对齐由 `scripts/check_reading_workspace.cjs` 验证（第 12.8 节） |

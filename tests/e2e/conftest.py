@@ -130,6 +130,16 @@ class Harness:
         return sorted((self.root / "archive").rglob("*.json"))
 
 
+def copy_checked_in_config(destination: Path) -> Path:
+    shutil.copytree(
+        ROOT / "config", destination, ignore=shutil.ignore_patterns("*.local.yaml", "*.bak")
+    )
+    return destination
+
+
+LOCAL_SEED = "local_agents:\n  reasoning_effort: medium\n"
+
+
 def _write_config(root: Path) -> None:
     config = root / "config"
     (config / "rubrics").mkdir(parents=True)
@@ -221,6 +231,7 @@ def _write_config(root: Path) -> None:
 @pytest.fixture
 def harness(tmp_path: Path) -> Harness:
     _write_config(tmp_path)
+    (tmp_path / "config" / "llm.local.yaml").write_text(LOCAL_SEED, encoding="utf-8")
     clock = Clock()
     config = load_config(tmp_path / "config")
     upgrade_database(config.database_url)

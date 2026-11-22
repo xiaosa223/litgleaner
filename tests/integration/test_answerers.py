@@ -148,7 +148,7 @@ def test_catalog_cache_expires_after_600_seconds(ui, monkeypatch):
 
 
 def test_select_uses_cached_efforts_and_preserves_route_snapshots(ui):
-    path = ui.harness.root / "config" / "llm.yaml"
+    path = ui.harness.root / "config" / "llm.local.yaml"
     before = load_config(path.parent).llm
     assert (
         _put(ui, "api:ready", "catalogued", "high").json()["detail"]
@@ -210,7 +210,7 @@ def test_select_uses_cached_efforts_and_preserves_route_snapshots(ui):
 )
 def test_invalid_selection_leaves_file_and_runtime_untouched(ui, source, model, effort, detail):
     _sources(ui.client.get(PATH))
-    path = ui.harness.root / "config" / "llm.yaml"
+    path = ui.harness.root / "config" / "llm.local.yaml"
     before, snapshot = path.read_bytes(), ui.runtime.snapshot()
     response = _put(ui, source, model, effort)
     assert response.status_code == 422 and response.json()["detail"] == detail
@@ -219,7 +219,7 @@ def test_invalid_selection_leaves_file_and_runtime_untouched(ui, source, model, 
 
 
 def test_favorites_persist_unavailable_sources_without_rebuilding_gateway(ui):
-    path = ui.harness.root / "config" / "llm.yaml"
+    path = ui.harness.root / "config" / "llm.local.yaml"
     before, snapshot = path.read_bytes(), ui.runtime.snapshot()
     favorites = [{"source": "api:unavailable", "model": "custom model"}]
     response = ui.client.put(f"{PATH}/favorites", json={"favorites": favorites})
@@ -236,7 +236,7 @@ def test_favorites_persist_unavailable_sources_without_rebuilding_gateway(ui):
 
 
 def test_answerer_writes_check_disk_conflicts_and_csrf(ui):
-    path = ui.harness.root / "config" / "llm.yaml"
+    path = ui.harness.root / "config" / "llm.local.yaml"
     external = path.read_bytes() + b"\n# external edit\n"
     path.write_bytes(external)
     snapshot = ui.runtime.snapshot()

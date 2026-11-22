@@ -2,11 +2,9 @@ import os
 from collections.abc import Collection, Mapping
 from dataclasses import replace
 
-import yaml
-
 from litgleaner.domain.errors import ConfigError, InvalidRequest
-from litgleaner.infra.atomic_file import atomic_write, read_optional
 from litgleaner.infra.config import AdapterConfig, LoadedConfig, SourcesFile
+from litgleaner.infra.config_overlay import LocalOverlay
 from litgleaner.ports.secrets import SecretStore
 from litgleaner.ports.source_settings import SourceItemView, SourceSettingsView
 
@@ -58,8 +56,13 @@ def sources_view(
 class SourceConfigFile:
     def __init__(self, config: LoadedConfig) -> None:
         self.config = config
-        self.path = config.settings_dir / "sources.yaml"
-        self._expected = read_optional(self.path, "source_settings_read_failed")
+        self.overlay = LocalOverlay.for_stem(
+            config.settings_dir,
+            "sources",
+            "source_settings_read_failed",
+            "source_settings_changed_on_disk",
+        )
+        self.path = self.overlay.path
 
     def prepare(
         self, base: LoadedConfig, updates: Mapping[str, bool], secrets: SecretStore
@@ -82,15 +85,9 @@ class SourceConfigFile:
         return replace(base, sources=merged)
 
     def commit(self, candidate: LoadedConfig) -> None:
-        current = read_optional(self.path, "source_settings_read_failed")
-        if current != self._expected:
-            raise InvalidRequest("source_settings_changed_on_disk")
-        dumped = SourcesFile(sources=candidate.sources).model_dump(mode="json")
-        content = yaml.safe_dump(dumped, allow_unicode=True, sort_keys=False).encode("utf-8")
+        self.overlay.check_unchanged()
         try:
-            if current is not None:
-                atomic_write(self.path.with_suffix(".yaml.bak"), current)
-            atomic_write(self.path, content)
+            self.overlay.write_model(SourcesFile(sources=candidate.sources))
         except OSError:
             raise ConfigError("source_settings_save_failed") from None
-        self._expected, self.config = content, candidate
+        self.config = candidate

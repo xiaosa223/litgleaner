@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from tests.e2e.conftest import _write_config
+from tests.e2e.conftest import LOCAL_SEED, _write_config
 
 from litgleaner.domain.errors import ConfigError, InvalidRequest
 from litgleaner.infra import atomic_file, model_settings
@@ -56,6 +56,7 @@ def draft(**changes):
 @pytest.fixture
 def config_file(tmp_path):
     _write_config(tmp_path)
+    (tmp_path / "config" / "llm.local.yaml").write_text(LOCAL_SEED, encoding="utf-8")
     return ModelConfigFile(load_config(tmp_path / "config"), MemorySecrets())
 
 
@@ -63,6 +64,7 @@ def test_commit_is_reloadable_preserves_other_tasks_and_backs_up_exact_previous_
     file = config_file
     previous_secrets = dict(file.secrets.values)
     previous = file.path.read_bytes()
+    base_before = file.overlay.base_path.read_bytes()
     old_tasks = file.config.llm.tasks
     candidate, name = prepare(file.config, draft(), PROTOCOLS)
     file.commit(candidate, name, KEY)
@@ -76,6 +78,7 @@ def test_commit_is_reloadable_preserves_other_tasks_and_backs_up_exact_previous_
     assert KEY not in file.path.read_text(encoding="utf-8")
     assert KEY not in file.path.with_suffix(".yaml.bak").read_text(encoding="utf-8")
     assert file.secrets.values["EXISTING_KEY"] == previous_secrets["EXISTING_KEY"]
+    assert file.overlay.base_path.read_bytes() == base_before
 
 
 @pytest.mark.parametrize("missing", [True, False])
@@ -89,11 +92,11 @@ def test_first_model_save_without_existing_providers_enables_only_selected_tasks
     loaded = load_config(path.parent)
     assert set(loaded.llm.tasks) == {"translate"}
     assert set(loaded.llm.providers) == {"personal"}
-    assert file.path.with_suffix(".yaml.bak").exists() is not missing
+    assert file.path.name == "llm.local.yaml" and not file.path.with_suffix(".yaml.bak").exists()
     assert file.secrets.values[name] == KEY
 
 
-@pytest.mark.parametrize("failing_target", ["llm.yaml", "llm.yaml.bak"])
+@pytest.mark.parametrize("failing_target", ["llm.local.yaml", "llm.local.yaml.bak"])
 def test_atomic_replace_failure_preserves_config_and_removes_new_secret(
     config_file, monkeypatch, failing_target
 ):
@@ -114,7 +117,7 @@ def test_atomic_replace_failure_preserves_config_and_removes_new_secret(
     assert file.path.read_bytes() == previous and file.config is original
     assert file.secrets.values == previous_secrets
     assert ("delete", name) in file.secrets.calls
-    assert not list(file.path.parent.glob(".llm.yaml.*"))
+    assert not list(file.path.parent.glob(".llm.local.yaml.*"))
     assert KEY not in "".join(traceback.format_exception(caught.value))
 
 
@@ -165,7 +168,7 @@ def test_current_file_read_failure_is_redacted_before_secret_write(config_file, 
 
 
 def test_same_protocol_edit_preserves_compatibility_options_prices_and_custom_prompt(config_file):
-    path = config_file.path
+    path = config_file.overlay.base_path
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     options = {
         "base_url": "https://legacy.models.test/v1",
@@ -209,13 +212,14 @@ def test_non_default_config_directory_is_the_only_write_destination(tmp_path):
     alternate = tmp_path / "researcher-settings"
     (tmp_path / "config").rename(alternate)
     file = ModelConfigFile(load_config(alternate), MemorySecrets())
-    assert file.path == alternate / "llm.yaml"
+    assert file.path == alternate / "llm.local.yaml"
+    base_before = (alternate / "llm.yaml").read_bytes()
     candidate, name = prepare(file.config, draft(), PROTOCOLS)
     file.commit(candidate, name, KEY)
-    saved = yaml.safe_load((alternate / "llm.yaml").read_text(encoding="utf-8"))
+    saved = yaml.safe_load((alternate / "llm.local.yaml").read_text(encoding="utf-8"))
     assert saved["tasks"]["translate"]["provider"] == "personal"
     assert not (tmp_path / "config").exists()
-    assert (alternate / "llm.yaml.bak").exists()
+    assert (alternate / "llm.yaml").read_bytes() == base_before
 
 
 def test_updating_provider_used_by_other_tasks_requires_explicit_selection(config_file):

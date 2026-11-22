@@ -12,6 +12,7 @@ from litgleaner.adapters.llm.base import HttpLLM
 from litgleaner.bootstrap import FULLTEXT, LLMS, SOURCES, build_context
 from litgleaner.domain.errors import ConfigError
 from litgleaner.infra.config import load_config
+from tests.e2e.conftest import copy_checked_in_config
 
 ROOT = Path(__file__).parents[2]
 ENV = {
@@ -36,7 +37,7 @@ def _declared_llm_keys(config: Path) -> set[str]:
 
 @pytest.fixture
 def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    shutil.copytree(ROOT / "config", tmp_path / "config")
+    copy_checked_in_config(tmp_path / "config")
     shutil.copytree(ROOT / "prompts", tmp_path / "prompts")
     zotero = tmp_path / "zotero"
     zotero.mkdir()

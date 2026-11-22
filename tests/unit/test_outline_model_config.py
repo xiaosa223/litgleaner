@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
+from tests.e2e.conftest import copy_checked_in_config
 
 from litgleaner.bootstrap import build_llm
 from litgleaner.infra.config import AppSettings, LLMFile, load_config
@@ -79,8 +80,8 @@ def test_model_settings_still_reject_unknown_tasks_and_overlong_task_lists():
             )  # fmt: skip
 
 
-def test_outline_preparation_sets_only_selected_route_and_settings_show_readiness():
-    config = load_config(ROOT / "config")
+def test_outline_preparation_sets_only_selected_route_and_settings_show_readiness(tmp_path):
+    config = load_config(copy_checked_in_config(tmp_path / "config"))
     old_tasks = {name: task for name, task in config.llm.tasks.items() if name != "outline"}
     config = replace(
         config, llm=config.llm.model_copy(update={"tasks": old_tasks, "providers": {}})
@@ -111,7 +112,7 @@ def test_outline_preparation_sets_only_selected_route_and_settings_show_readines
 
 
 def test_old_llm_configuration_builds_without_outline_or_its_prompt(tmp_path):
-    config = load_config(ROOT / "config")
+    config = load_config(copy_checked_in_config(tmp_path / "config"))
     (tmp_path / "prompts").mkdir()
     (tmp_path / "prompts" / "triage.md").write_text("existing prompt", encoding="utf-8")
     llm = LLMFile.model_validate(

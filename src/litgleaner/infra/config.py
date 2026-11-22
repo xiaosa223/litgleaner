@@ -25,6 +25,7 @@ from litgleaner.domain.survey import SurveySettings
 from litgleaner.domain.topic import Topic
 from litgleaner.domain.topic_map import TopicMapSettings
 from litgleaner.domain.venues import VenueCatalog, VenueEntry, merge_entries
+from litgleaner.infra.config_overlay import load_layered_model
 
 
 class AdapterConfig(FrozenModel):
@@ -380,12 +381,10 @@ def load_config(config_dir: Path) -> LoadedConfig:
     return LoadedConfig(
         root=directory.parent,
         app=app,
-        sources=_load(directory / "sources.yaml", SourcesFile).sources,
+        sources=load_layered_model(directory, "sources", SourcesFile).sources,
         channels=channels.channels,
         routes=channels.routes,
-        llm=_load(directory / "llm.yaml", LLMFile)
-        if (directory / "llm.yaml").exists()
-        else LLMFile(),
+        llm=load_layered_model(directory, "llm", LLMFile),
         topics=topics,
         rubrics=rubrics,
         journal_sets=journals,

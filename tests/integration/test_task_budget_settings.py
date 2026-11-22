@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
-from tests.e2e.conftest import _write_config
+from tests.e2e.conftest import LOCAL_SEED, _write_config
 
 from litgleaner.application.stages.extract import extraction_producer_version
 from litgleaner.application.translation import translator_version
@@ -60,6 +60,7 @@ def file(tmp_path):
     for name, cap in CAPS.items():
         raw["tasks"][name]["daily_budget_usd"] = cap
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    (path.parent / "llm.local.yaml").write_text(LOCAL_SEED, encoding="utf-8")
     return ModelConfigFile(load_config(path.parent), MemorySecrets())
 
 
@@ -141,10 +142,10 @@ def test_bootstrap_loads_caps_without_changing_producer_or_calling_models(file):
     config = file.config
     store = Mock(spec=Store)
     original = build_llm(config, store, lambda: datetime(2026, 11, 12, tzinfo=UTC))
-    raw = yaml.safe_load(file.path.read_text())
+    raw = yaml.safe_load(file.overlay.base_path.read_text())
     for task in raw["tasks"].values():
         task["daily_budget_usd"] = 0.05
-    file.path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    file.overlay.base_path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     updated = build_llm(
         load_config(file.path.parent), store, lambda: datetime(2026, 11, 12, tzinfo=UTC)
     )
@@ -161,7 +162,7 @@ def test_bootstrap_loads_caps_without_changing_producer_or_calling_models(file):
 
 
 def _api_price_config(file, explicit_defaults, integer_prices, trailing_slash):
-    raw = yaml.safe_load(file.path.read_text())
+    raw = yaml.safe_load(file.overlay.base_path.read_text())
     options = {
         "base_url": "https://models.example.test/v1" + ("/" if trailing_slash else ""),
         "prices": {"configured-model": [1, 3] if integer_prices else [1.0, 3.0]},
@@ -174,7 +175,7 @@ def _api_price_config(file, explicit_defaults, integer_prices, trailing_slash):
     }
     for name in ("triage", "translate", "extract"):
         raw["tasks"][name].update(provider="personal", model="configured-model")
-    file.path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    file.overlay.base_path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return ModelConfigFile(load_config(file.path.parent), file.secrets)
 
 

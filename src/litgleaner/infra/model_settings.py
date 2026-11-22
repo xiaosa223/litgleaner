@@ -4,15 +4,13 @@ import uuid
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import replace
-from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-import yaml
 from pydantic import ValidationError
 
 from litgleaner.domain.errors import ConfigError, InvalidRequest
-from litgleaner.infra.atomic_file import atomic_write, read_optional
 from litgleaner.infra.config import AdapterConfig, LLMTask, LoadedConfig
+from litgleaner.infra.config_overlay import LocalOverlay
 from litgleaner.ports.model_settings import (
     CatalogDraft,
     ModelDraft,
@@ -237,36 +235,29 @@ def catalog_candidate(
     return replace(config, llm=settings), credential
 
 
-_atomic_write = atomic_write
-
-
-def _read_optional(path: Path) -> bytes | None:
-    return read_optional(path, "model_settings_read_failed")
-
-
 class ModelConfigFile:
     def __init__(self, config: LoadedConfig, secrets: SecretStore) -> None:
         self.config, self.secrets = config, secrets
-        self.path = config.settings_dir / "llm.yaml"
-        self._expected = _read_optional(self.path)
+        self.overlay = LocalOverlay.for_stem(
+            config.settings_dir,
+            "llm",
+            "model_settings_read_failed",
+            "model_settings_changed_on_disk",
+        )
+        self.path = self.overlay.path
 
     def commit(self, candidate: LoadedConfig, name: str | None, key: str | None) -> None:
-        current = _read_optional(self.path)
-        if current != self._expected:
-            raise InvalidRequest("model_settings_changed_on_disk")
-        content = yaml.safe_dump(candidate.llm.model_dump(mode="json"), allow_unicode=True).encode()
+        self.overlay.check_unchanged()
         try:
             if name and key:
                 self.secrets.set(name, key)
-            if current is not None:
-                _atomic_write(self.path.with_suffix(".yaml.bak"), current)
-            _atomic_write(self.path, content)
+            self.overlay.write_model(candidate.llm)
         except Exception:
             if name and key:
                 with suppress(Exception):
                     self.secrets.delete(name)
             raise ConfigError("model_settings_save_failed") from None
-        self._expected, self.config = content, candidate
+        self.config = candidate
 
     def catalog(
         self, source: CatalogDraft, protocols: tuple[str, ...]

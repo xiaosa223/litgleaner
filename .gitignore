@@ -9,6 +9,9 @@ data/
 # 设置页保存配置时自动生成的备份（如 config/llm.yaml.bak）
 *.bak
 
+# 界面保存的本机设置覆盖（ADR 0034）
+config/*.local.yaml
+
 # Python
 .venv/
 __pycache__/

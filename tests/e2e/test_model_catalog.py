@@ -110,7 +110,7 @@ def test_saving_without_price_stores_null_and_task_is_ready(catalog_ui):
     triage = next(item for item in response.json()["tasks"] if item["task"] == "triage")
     assert triage["ready"] is True
     saved = yaml.safe_load(
-        (catalog_ui.harness.root / "config" / "llm.yaml").read_text(encoding="utf-8")
+        (catalog_ui.harness.root / "config" / "llm.local.yaml").read_text(encoding="utf-8")
     )
     assert saved["providers"]["personal"]["options"]["prices"]["probe-model"] is None
 

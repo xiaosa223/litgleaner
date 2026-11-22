@@ -8,12 +8,13 @@ from pathlib import Path
 import pytest
 
 from litgleaner.infra.config import load_config
+from tests.e2e.conftest import copy_checked_in_config
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_checked_in_paper_qa_leaves_local_agent_opt_in():
-    llm = load_config(ROOT / "config").llm
+def test_checked_in_paper_qa_leaves_local_agent_opt_in(tmp_path):
+    llm = load_config(copy_checked_in_config(tmp_path / "config")).llm
     assert llm.local_agents.selected is None
     assert "ask" in llm.tasks
 

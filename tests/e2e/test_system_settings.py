@@ -12,7 +12,7 @@ from litgleaner.infra.run_lock import try_run_lock
 from litgleaner.server.app import create_app
 from litgleaner.server.security import LocalSecurity
 from litgleaner.service import ModelRuntime
-from tests.e2e.conftest import Harness, paper
+from tests.e2e.conftest import Harness, copy_checked_in_config, paper
 from tests.e2e.test_model_settings import MemorySecrets
 
 ROOT = Path(__file__).parents[2]
@@ -71,7 +71,9 @@ def test_source_settings_toggle_validates_credentials_and_rss_and_persists(harne
     updated = client.put("/api/settings/sources", json={"enabled": {"arxiv": True}})
     assert updated.status_code == 200
     assert "arxiv" in runtime.snapshot().sources
-    saved = yaml.safe_load((harness.root / "config" / "sources.yaml").read_text(encoding="utf-8"))
+    saved = yaml.safe_load(
+        (harness.root / "config" / "sources.local.yaml").read_text(encoding="utf-8")
+    )
     assert saved["sources"]["arxiv"]["enabled"] is True
 
 
@@ -95,7 +97,7 @@ def test_embedding_settings_preview_and_lock_contention(harness: Harness):
 def test_serve_context_boots_clean_repo_config_without_api_keys_or_manual_upgrade(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    shutil.copytree(ROOT / "config", tmp_path / "config")
+    copy_checked_in_config(tmp_path / "config")
     shutil.copytree(ROOT / "prompts", tmp_path / "prompts")
     empty_home = tmp_path / "empty_home"
     empty_home.mkdir()
