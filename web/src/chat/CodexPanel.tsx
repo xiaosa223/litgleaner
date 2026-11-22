@@ -3,10 +3,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
 import type { QaAttachment, QaScope, QaSelection } from "../qa";
 import { useToast } from "../ui";
+import type { AnswerersView } from "../modelPicker";
 import { Composer } from "./Composer";
+import { ModelPicker } from "./ModelPicker";
 import { codexAccept, codexAttachments, readCodexAttachment, type CodexItem, type CodexModel, type CodexSnapshot } from "./codexTypes";
 
-const EFFORT_LABEL: Record<string, string> = { none: "关闭", minimal: "最低", low: "低", medium: "中", high: "高", xhigh: "很高", max: "最高", ultra: "极高" };
 const ITEM_LABEL: Record<string, string> = {
   plan: "计划", reasoning: "思考摘要", commandExecution: "命令执行",
   mcpToolCall: "工具调用", fileChange: "文件修改", webSearch: "检索", collabAgentToolCall: "子 Agent",
@@ -211,20 +212,23 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
         onStop={view.can_control ? () => void control(api.stopCodexTurn) : undefined}
         placeholder={view.running ? "追加指令…" : "描述要交给 Codex 的任务"}
         note={scope.scope === "paper" ? "本轮提供当前论文和选区，可按需检索文库" : "Codex 可按需检索文库"}
-        controls={<div className="codex-controls">
-          <select aria-label="Codex 模型" value={model?.id ?? ""} disabled={!model || view.running || working}
-            onChange={(e) => { setModel(e.target.value); setEffort(""); }}>
-            {!model && <option value="">模型</option>}
-            {models.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
-          </select>
-          <select aria-label="思考强度" value={effort ?? ""} disabled={!model?.efforts.length || view.running || working}
-            onChange={(e) => setEffort(e.target.value)}>
-            {!effort && <option value="">思考</option>}
-            {model?.efforts.map((level) => <option key={level} value={level}>思考 · {EFFORT_LABEL[level] ?? level}</option>)}
-          </select>
-        </div>} />
+        controls={<ModelPicker view={codexPickerView(models, model, effort)} label="Codex 模型" disabled={!model || view.running || working}
+          onChoose={async (choice) => { setModel(choice.model ?? ""); setEffort(choice.effort ?? ""); }} />} />
     </div>
   );
+}
+
+function codexPickerView(models: CodexModel[], model: CodexModel | undefined, effort: string | null): AnswerersView | null {
+  if (!model) return null;
+  return {
+    sources: [{
+      id: "agent:codex", kind: "agent", name: "Codex", protocol: null, custom_model: false,
+      default_model: models.find((entry) => entry.default)?.id ?? model.id,
+      models: models.map((entry) => ({ id: entry.id, label: entry.label, efforts: entry.efforts })),
+    }],
+    current: { source: "agent:codex", model: model.id, effort: effort === model.effort ? null : effort },
+    favorites: [],
+  };
 }
 
 function message(error: unknown): string {

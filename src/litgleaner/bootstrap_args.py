@@ -16,7 +16,7 @@ from litgleaner.domain.chunker import ChunkerConfig
 from litgleaner.domain.embedding import EmbeddingSettings
 from litgleaner.domain.errors import ConfigError
 from litgleaner.domain.hashing import stable_hash
-from litgleaner.infra.config import AdapterConfig, LoadedConfig
+from litgleaner.infra.config import AdapterConfig, LLMTask, LoadedConfig
 from litgleaner.ports.fulltext import FullTextProvider
 from litgleaner.ports.secrets import SecretStore
 from litgleaner.ports.source_capture import SourceRecipe
@@ -119,6 +119,17 @@ def _llm_key(args: BuildArgs) -> str | None:
     if not key:
         raise ConfigError(f"大模型提供方 {args.name} 需要环境变量 {env}")
     return key
+
+
+def llm_provider_version(task: LLMTask, provider: AdapterConfig) -> str:
+    payload = {
+        "name": task.provider,
+        "adapter": provider.adapter,
+        "options": dict(provider.options),
+    }
+    if task.reasoning_effort is not None:
+        payload["reasoning_effort"] = task.reasoning_effort
+    return stable_hash(payload)
 
 
 def has_declared_llm_key(

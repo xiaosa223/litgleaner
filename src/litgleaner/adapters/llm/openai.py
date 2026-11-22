@@ -25,6 +25,9 @@ class OpenAIChatLLM(HttpLLM):
     def complete_stream(self, request: LLMRequest) -> Iterator[StructuredEvent]:
         return complete_stream(self, request)
 
+    def _reasoning_body(self, effort: str) -> dict[str, Any]:
+        return {"reasoning_effort": effort}
+
     def _auth_headers(self, api_key: str) -> dict[str, str]:
         return _bearer(api_key)
 
@@ -102,6 +105,9 @@ class OpenAIResponsesLLM(HttpLLM):
     protocol = "openai_responses"
     default_base_url = DEFAULT_BASE_URL
     default_max_tokens_field = "max_output_tokens"
+
+    def _reasoning_body(self, effort: str) -> dict[str, Any]:
+        return {"reasoning": {"effort": effort}}
 
     def _auth_headers(self, api_key: str) -> dict[str, str]:
         return _bearer(api_key)

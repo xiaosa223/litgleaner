@@ -9,6 +9,15 @@
 - 拾穗不内置上游源码。可选的独立浏览器适配器调用外部安装的 `papers` CLI；Chrome/Edge 扩展不依赖该 CLI 或上游浏览器。
 - `web/browser-extension/capture.mjs` 参照上游 [`instsci/publisher_pdf_router.py`](https://github.com/Rimagination/instsci/blob/7a233a4df767c7fe64f03491ef1b6abe84d08c34/instsci/publisher_pdf_router.py) 的 IEEE Xplore PDF 路由，只在当前 DOI 匹配且页面提供对应的 PDF 入口时使用。
 
+## T3 Code
+
+- 上游：[pingdotgg/t3code](https://github.com/pingdotgg/t3code)，MIT License，提交 `15d945faef4c14099ba3d82bcdb84e91b5a3c3cd`。
+- 只参照交互，不拷贝代码（[ADR 0033](docs/adr/0033-composer-model-picker.md)）。
+
+| 本项目文件 | 上游文件 | 方式 |
+|---|---|---|
+| `web/src/chat/ModelPicker.tsx`、`web/src/chat/ModelPickerParts.tsx`、`web/src/modelPicker.ts` | `apps/web/src/components/chat/ProviderModelPicker.tsx`、`ModelPickerContent.tsx`、`ComposerModelEffort.tsx`，默认快捷键 `packages/shared/src/keybindings.ts` | 参照：提供方栏、收藏、搜索、⌘1–9、⌘⇧M、⌘⇧↑↓、→ 进入思考强度列 |
+
 ## Agentero
 
 - 上游：Agentero，MIT License，Copyright (c) 2026 poco-ai

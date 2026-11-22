@@ -23,6 +23,9 @@ class GeminiLLM(HttpLLM):
     default_base_url = "https://generativelanguage.googleapis.com/v1beta"
     default_max_tokens_field = "maxOutputTokens"
 
+    def _reasoning_body(self, effort: str) -> dict[str, Any]:
+        return {"generationConfig": {"thinkingConfig": {"thinkingLevel": effort}}}
+
     def _auth_headers(self, api_key: str) -> dict[str, str]:
         return {"x-goog-api-key": api_key}
 

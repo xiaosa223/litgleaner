@@ -9,7 +9,6 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 
 from litgleaner.application import model_setup
 from litgleaner.domain.errors import InvalidRequest
-from litgleaner.ports.llm import ModelInfo
 from litgleaner.ports.model_settings import (
     CatalogDraft,
     MaxTokensField,
@@ -97,8 +96,15 @@ class CatalogBody(_Body):
 
 
 @dataclass(frozen=True)
+class CatalogModel:
+    id: str
+    input_price: float | None
+    output_price: float | None
+
+
+@dataclass(frozen=True)
 class CatalogResult:
-    models: tuple[ModelInfo, ...]
+    models: tuple[CatalogModel, ...]
     code: str | None = None
 
 
@@ -122,7 +128,10 @@ def install_model_routes(app: FastAPI) -> None:
     def list_models(request: Request, body: CatalogBody) -> CatalogResult:
         settings = _settings(request)
         try:
-            return CatalogResult(model_setup.list_models(settings, body.source()))
+            models = model_setup.list_models(settings, body.source())
+            return CatalogResult(
+                tuple(CatalogModel(item.id, item.input_price, item.output_price) for item in models)
+            )
         except InvalidRequest:
             raise
         except Exception:

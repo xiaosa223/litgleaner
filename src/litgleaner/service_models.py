@@ -1,17 +1,18 @@
 import threading
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any, cast
+from typing import Any
 
 from jsonschema import Draft202012Validator
 
 from litgleaner.adapters.llm.local_agent import LocalAgentLLM, discover_agents
 from litgleaner.application import embeddings
 from litgleaner.application.context import AppContext
-from litgleaner.application.llm_gateway import Prompt, TaskRoute
+from litgleaner.application.llm_gateway import LLMGateway, Prompt, TaskRoute
 from litgleaner.application.topic_setup import define_topic, revise_topic, with_confirmed_query
 from litgleaner.application.topics import ACTIVE, activate_topic, pause_topic
 from litgleaner.bootstrap import LLMS, build_llm, build_model_client, build_sources_bundle
+from litgleaner.bootstrap_args import has_declared_llm_key
 from litgleaner.domain.errors import (
     BudgetExceeded,
     ConfigError,
@@ -21,12 +22,14 @@ from litgleaner.domain.errors import (
 )
 from litgleaner.domain.glossary import Glossary, GlossaryTerm
 from litgleaner.domain.topic import Topic, TopicQuery
-from litgleaner.infra.config import LoadedConfig, LocalAgentPreferences, ReasoningEffort
+from litgleaner.infra.answerer_settings import AnswererSettings, agent_preferences
+from litgleaner.infra.config import LoadedConfig
 from litgleaner.infra.model_settings import ModelConfigFile, SecretOverlay, prepare, settings_view
 from litgleaner.infra.rubric_runtime import RubricRuntime
 from litgleaner.infra.run_lock import try_run_lock
 from litgleaner.infra.source_settings import SourceConfigFile, sources_view
 from litgleaner.infra.topic_files import TopicFiles
+from litgleaner.ports.answerers import AnswerersView, FavoriteRef
 from litgleaner.ports.llm import LLM, LLMCall, LLMRequest
 from litgleaner.ports.local_agents import AgentProbe, AgentSettingsView, AgentView
 from litgleaner.ports.model_settings import (
@@ -61,6 +64,14 @@ class ModelRuntime:
         )
         self._protocols = tuple(name for name in LLMS if not name.startswith("fake_"))
         self._discovered_agents: tuple[Any, ...] | None = None
+        self._answerers = AnswererSettings(
+            self._file,
+            self._lock,
+            agents=lambda refresh: self.agents_view(refresh=refresh),
+            ready=lambda name, provider: has_declared_llm_key(name, provider, secrets),
+            client=lambda candidate, name: build_model_client(candidate, name, secrets),
+            commit=self._save_answerer_config,
+        )
 
     def _publish_context(self, ctx: AppContext) -> None:
         self._ctx = ctx
@@ -101,19 +112,11 @@ class ModelRuntime:
             secrets = SecretOverlay(self._file.secrets, name, draft.api_key)
             try:
                 build_model_client(candidate, draft.provider, secrets).close()
-                gateway = build_llm(
-                    candidate,
-                    self._ctx.store,
-                    self._ctx.clock,
-                    secrets,
-                    allow_missing_keys=True,
-                )
+                gateway = self._build_gateway(candidate, secrets)
                 view = settings_view(candidate, secrets, self._protocols, set(gateway.routes))
             except ConfigError:
                 raise ConfigError("model_settings_invalid") from None
-            self._file.commit(candidate, name, draft.api_key)
-            self._sources.config = candidate
-            self._ctx = replace(self._ctx, llm=gateway)
+            self._commit_models(candidate, gateway, name, draft.api_key)
             return view
 
     def agents_view(self, *, refresh: bool = False) -> AgentSettingsView:
@@ -149,45 +152,52 @@ class ModelRuntime:
         model: str | None = None,
         reasoning_effort: str | None = None,
     ) -> AgentSettingsView:
-        discovered = {item.id: item for item in self._agents()}
-        if set(disabled) - discovered.keys() or (
-            selected is not None and selected not in discovered
-        ):
-            raise InvalidRequest("请选择列表中的本机 Agent")
-        if selected is not None:
-            item = discovered[selected]
-            if selected in disabled:
-                raise InvalidRequest("请先启用这个 Agent，再用于论文问答")
-            if not item.installed or not item.supported:
-                raise InvalidRequest("这个 Agent 暂时无法连接，请先安装或选择其他 Agent")
-        clean_model = None if not selected or not model or model == "default" else model.strip()
-        clean_effort = (
-            cast(ReasoningEffort, reasoning_effort)
-            if selected and reasoning_effort in {"low", "medium", "high", "xhigh"}
-            else None
-        )
-        preferences = LocalAgentPreferences(
-            selected=selected,
-            disabled=tuple(sorted(set(disabled))),
-            model=clean_model,
-            reasoning_effort=clean_effort,
-        )
         with self._lock:
+            agents = self.agents_view()
+            if set(disabled) - {item.id for item in agents.agents}:
+                raise InvalidRequest("请选择列表中的本机 Agent")
+            preferences = agent_preferences(
+                agents, selected, tuple(sorted(set(disabled))), model, reasoning_effort
+            )
             config = self._file.config
             candidate = replace(
                 config, llm=config.llm.model_copy(update={"local_agents": preferences})
             )
-            gateway = build_llm(
-                candidate,
-                self._ctx.store,
-                self._ctx.clock,
-                self._file.secrets,
-                allow_missing_keys=True,
-            )
-            self._file.commit(candidate, None, None)
-            self._sources.config = candidate
-            self._ctx = replace(self._ctx, llm=gateway)
+            self._commit_models(candidate, self._build_gateway(candidate, self._file.secrets))
         return self.agents_view()
+
+    def answerers_view(self, *, refresh: bool = False) -> AnswerersView:
+        return self._answerers.answerers_view(refresh=refresh)
+
+    def select_answerer(self, source: str, model: str | None, effort: str | None) -> AnswerersView:
+        return self._answerers.select_answerer(source, model, effort)
+
+    def save_favorites(self, favorites: tuple[FavoriteRef, ...]) -> AnswerersView:
+        return self._answerers.save_favorites(favorites)
+
+    def _build_gateway(self, candidate: LoadedConfig, secrets: SecretStore) -> LLMGateway:
+        return build_llm(
+            candidate, self._ctx.store, self._ctx.clock, secrets, allow_missing_keys=True
+        )
+
+    def _save_answerer_config(self, candidate: LoadedConfig, rebuild: bool) -> None:
+        try:
+            gateway = self._build_gateway(candidate, self._file.secrets) if rebuild else None
+        except ConfigError:
+            raise ConfigError("model_settings_invalid") from None
+        self._commit_models(candidate, gateway)
+
+    def _commit_models(
+        self,
+        candidate: LoadedConfig,
+        gateway: LLMGateway | None,
+        name: str | None = None,
+        key: str | None = None,
+    ) -> None:
+        self._file.commit(candidate, name, key)
+        self._sources.config = candidate
+        if gateway is not None:
+            self._ctx = replace(self._ctx, llm=gateway)
 
     def test_agent(self, agent: str) -> AgentProbe:
         info = next((item for item in self._agents() if item.id == agent), None)

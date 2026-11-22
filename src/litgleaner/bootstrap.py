@@ -54,7 +54,6 @@ from litgleaner.application.context import AppContext, ChannelBinding, RuntimeSe
 from litgleaner.application.llm_gateway import LLMGateway, Prompt, TaskRoute
 from litgleaner.bootstrap_args import BuildArgs, _llm_key
 from litgleaner.domain.errors import ConfigError
-from litgleaner.domain.hashing import stable_hash
 from litgleaner.infra.config import AdapterConfig, EmbeddingConfig, LoadedConfig
 from litgleaner.infra.db.store import SqlStore
 from litgleaner.infra.topic_files import DraftFiles
@@ -244,14 +243,11 @@ def build_llm(
             providers[setting.provider],
             setting.model,
             prompts[setting.prompt],
-            provider_version=stable_hash(
-                {
-                    "name": setting.provider,
-                    "adapter": config.llm.providers[setting.provider].adapter,
-                    "options": dict(config.llm.providers[setting.provider].options),
-                }
+            provider_version=bootstrap_args.llm_provider_version(
+                setting, config.llm.providers[setting.provider]
             ),
             daily_budget_usd=setting.daily_budget_usd,
+            reasoning_effort=setting.reasoning_effort,
         )
     selected = config.llm.local_agents.selected
     if selected is not None:

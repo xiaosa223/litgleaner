@@ -25,6 +25,7 @@ class LLMRequest:
     user: str
     schema: Mapping[str, Any]
     images: tuple[LLMImage, ...] = ()
+    reasoning_effort: str | None = None
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class TextRequest:
     model: str
     system: str
     user: str
+    reasoning_effort: str | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,7 @@ class ModelInfo:
     id: str
     input_price: float | None = None
     output_price: float | None = None
+    reasoning_levels: tuple[str, ...] = ()
 
 
 @runtime_checkable

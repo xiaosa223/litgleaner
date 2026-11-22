@@ -35,6 +35,7 @@ from litgleaner.ports.model_settings import ModelSettings
 from litgleaner.ports.rubric_settings import RubricSettings
 from litgleaner.ports.source_settings import SystemSettings
 from litgleaner.ports.topic_settings import TopicSettings
+from litgleaner.server.answerers import install_answerer_routes
 from litgleaner.server.citations import install_citation_routes
 from litgleaner.server.codex_workspace import install_codex_workspace
 from litgleaner.server.exports import install_export_routes
@@ -310,6 +311,7 @@ def _install_routes(
     _inbox_routes(app)
     install_model_routes(app)
     install_agent_routes(app)
+    install_answerer_routes(app)
     app.state.codex_workspace = install_codex_workspace(app, security, agent_directory)
     install_system_settings_routes(app)
     install_qa_routes(app, wake_interactive)

@@ -26,6 +26,9 @@ class AnthropicMessagesLLM(HttpLLM):
     def complete_stream(self, request: LLMRequest) -> Iterator[StructuredEvent]:
         return complete_stream(self, request)
 
+    def _reasoning_body(self, effort: str) -> dict[str, Any]:
+        return {"output_config": {"effort": effort}}
+
     def _auth_headers(self, api_key: str) -> dict[str, str]:
         return {"x-api-key": api_key, "anthropic-version": API_VERSION}
 

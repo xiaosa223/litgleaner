@@ -89,6 +89,23 @@ PAGERS: Mapping[str, Callable[[GetJson], Iterator[list[Any]]]] = {
 }
 
 
+def _reasoning_levels(item: Mapping[str, Any]) -> tuple[str, ...]:
+    levels: dict[str, None] = {}
+    for field in ("supported_reasoning_levels", "reasoning_levels"):
+        values = item.get(field)
+        if not isinstance(values, list):
+            continue
+        for entry in values:
+            value = (
+                entry.get("effort")
+                if field == "supported_reasoning_levels" and isinstance(entry, Mapping)
+                else entry
+            )
+            if isinstance(value, str) and value in {"low", "medium", "high", "xhigh"}:
+                levels[value] = None
+    return tuple(levels)
+
+
 def read_catalog(protocol: str, get: GetJson) -> tuple[ModelInfo, ...]:
     """按协议翻页读取，最多 MAX_PAGES 页、MAX_MODELS 个，按出现顺序去重。"""
     found: dict[str, ModelInfo] = {}
@@ -96,7 +113,9 @@ def read_catalog(protocol: str, get: GetJson) -> tuple[ModelInfo, ...]:
         for item in items:
             model_id = item.get("id") if isinstance(item, Mapping) else None
             if isinstance(model_id, str) and model_id.strip() and model_id not in found:
-                found[model_id] = ModelInfo(model_id, *_prices(item))
+                found[model_id] = ModelInfo(
+                    model_id, *_prices(item), reasoning_levels=_reasoning_levels(item)
+                )
             if len(found) >= MAX_MODELS:
                 return tuple(found.values())
         if number + 1 >= MAX_PAGES:

@@ -222,13 +222,22 @@ class HttpLLM:
             self._options.max_output_tokens,
         )
         data = self._http.post_json(
-            self._path(request.model), deep_merge(body, self._options.extra_body)
+            self._path(request.model), self._request_body(body, request.reasoning_effort)
         )
         try:
             return self._response(data, request.model)
         except LitGleanerError as error:
             error.model_usage = self._known_usage(data, request.model)
             raise
+
+    def _request_body(self, body: dict[str, Any], effort: str | None) -> dict[str, Any]:
+        merged = deep_merge(body, self._options.extra_body)
+        if effort is None:
+            return merged
+        return deep_merge(merged, self._reasoning_body(effort))
+
+    def _reasoning_body(self, effort: str) -> dict[str, Any]:
+        raise NotImplementedError
 
     def _response(self, data: Any, model: str) -> LLMResponse:
         try:
@@ -264,7 +273,14 @@ class HttpLLM:
 
         最后一个事件是 StreamDone；出错时先给出 StreamDone（带已知用量）再抛出。
         """
-        as_request = LLMRequest(request.task, request.model, request.system, request.user, {})
+        as_request = LLMRequest(
+            request.task,
+            request.model,
+            request.system,
+            request.user,
+            {},
+            reasoning_effort=request.reasoning_effort,
+        )
         yield from self._stream(as_request, self._stream_body(as_request))
 
     def _stream(self, request: LLMRequest, body: dict[str, Any]) -> Generator[StreamEvent]:
@@ -273,7 +289,7 @@ class HttpLLM:
         state = StreamState()
         lines = self._http.post_lines(
             self._stream_path(request.model),
-            deep_merge(body, self._options.extra_body),
+            self._request_body(body, request.reasoning_effort),
             params=self._stream_params(),
         )
         announced = False

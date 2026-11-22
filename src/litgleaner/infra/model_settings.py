@@ -135,6 +135,7 @@ def _task_settings(config: LoadedConfig, draft: ModelDraft) -> dict[ModelTask, L
     ):
         raise InvalidRequest("model_task_budget_invalid")
     tasks = dict(config.llm.tasks)
+    provider = config.llm.providers.get(draft.provider)
     for name in draft.tasks:
         old = config.llm.tasks.get(name)
         try:
@@ -144,6 +145,14 @@ def _task_settings(config: LoadedConfig, draft: ModelDraft) -> dict[ModelTask, L
                 prompt=old.prompt if old else name,
                 daily_budget_usd=budgets.get(
                     name, old.daily_budget_usd if old else (0.2 if name == "relate" else None)
+                ),
+                reasoning_effort=(
+                    old.reasoning_effort
+                    if old
+                    and (old.provider, old.model) == (draft.provider, draft.model)
+                    and provider
+                    and provider.adapter == draft.protocol
+                    else None
                 ),
             )
         except ValidationError:

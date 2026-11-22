@@ -52,17 +52,6 @@
 .chat-thread small { color: var(--faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-thread span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.chat-who { position: relative; max-width: 58%; }
-.chat-who > button { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; border: 0; background: var(--fill); color: var(--text); font-size: 12px; padding: 4px 10px; border-radius: 999px; }
-.chat-who-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-who .menu { right: 0; left: auto; width: min(280px, calc(100vw - 24px)); max-height: 75vh; overflow-y: auto; }
-.chat-who-sec { font-size: 11px; font-weight: 600; color: var(--muted); padding: 4px 8px 2px; }
-.chat-who-controls { border-top: 1px solid var(--line); margin-top: 6px; padding: 8px 8px 4px; display: flex; flex-direction: column; gap: 8px; }
-.chat-who-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-.chat-who-field select.pick { width: 100%; font-size: 12px; padding: 5px 8px; }
-.chat-who-custom input.field { width: 100%; font-size: 12px; padding: 4px 8px; }
-.chat-effort-seg { width: 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.chat-effort-seg button { padding: 3px 4px; font-size: 12px; min-height: 26px; white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) { .chat-turn { animation: none; } .chat-scroll { scroll-behavior: auto; } }
 .chat-head select.chat-title { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: var(--text); font: 600 13px var(--sans); padding: 5px 6px; margin-left: -4px; border-radius: 8px; cursor: pointer; }
@@ -77,7 +66,6 @@
 .codex-approval > div { display: flex; gap: 6px; }
 .chat-row-with-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; }
 .chat-row-with-controls textarea { grid-row: 1; grid-column: 1 / -1; }
-.codex-controls { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.codex-controls select { min-width: 0; max-width: 100%; padding: 3px 5px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); background: var(--surface); font: 12px var(--sans); }
+.chat-row-with-controls .mp-chip { grid-column: 2; justify-self: end; }
 .chat-stop { grid-column: 3; background: var(--fill); color: var(--text); }
 .chat-row-with-controls .chat-send:last-child { grid-column: 4; }

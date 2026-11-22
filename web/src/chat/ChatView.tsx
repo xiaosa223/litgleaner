@@ -6,7 +6,7 @@ import { qaStatus, type QaAttachment, type QaCitation, type QaScope, type QaSele
 import { useToast } from "../ui";
 import { Wait } from "../Wait";
 import { Answer } from "./Answer";
-import { AnswererPicker, useAnswerer } from "./Answerer";
+import { AnswererChip, useAnswerers } from "./Answerer";
 import { Composer } from "./Composer";
 import { CodexPanel } from "./CodexPanel";
 import { LiveAnswer } from "./LiveAnswer";
@@ -85,7 +85,7 @@ interface ChatProps {
 }
 
 export function ChatView(props: ChatProps) {
-  const answerer = useAnswerer();
+  const answerer = useAnswerers();
   const key = "litgleaner:codex:mode";
   const [mode, setMode] = useState(() => localStorage.getItem(key));
   useEffect(() => {
@@ -97,14 +97,14 @@ export function ChatView(props: ChatProps) {
       window.removeEventListener("storage", sync);
     };
   }, [key]);
-  const ready = answerer.view?.agents.some((agent) => agent.id === "codex" && agent.installed && agent.enabled);
+  const ready = answerer.view?.sources.some((source) => source.id === "agent:codex");
   const toggle = (next: boolean) => {
     const value = next ? "codex" : "question";
     setMode(value);
     localStorage.setItem(key, value);
     window.dispatchEvent(new Event(key));
   };
-  const native = Boolean(ready && (mode === "codex" || (mode === null && answerer.view?.selected === "codex")));
+  const native = Boolean(ready && (mode === "codex" || (mode === null && answerer.view?.current.source === "agent:codex")));
   const switchMode = ready ? (
     <button className="ghost sm codex-mode" type="button" onClick={() => toggle(!native)}>
       {native ? "问答" : "Codex"}
@@ -123,7 +123,7 @@ export function ChatView(props: ChatProps) {
   );
 }
 
-function VerifiedChat({ scope, threads, quote, onClearQuote, onJump, onAnswered, savedQuestions = [], onSaved, showThreads, composer, materials, suggestions, scopeSwitch, answerer, switchMode }: ChatProps & { answerer: ReturnType<typeof useAnswerer>; switchMode: ReactNode }) {
+function VerifiedChat({ scope, threads, quote, onClearQuote, onJump, onAnswered, savedQuestions = [], onSaved, showThreads, composer, materials, suggestions, scopeSwitch, answerer, switchMode }: ChatProps & { answerer: ReturnType<typeof useAnswerers>; switchMode: ReactNode }) {
   const paperId = scope.scope === "paper" ? scope.paperId : null;
   const { views, live, loading, sending, outgoing, modelMissing, error, reload, send } = useThread(threads.current, threads.ensure);
   const [localDraft, setLocalDraft] = useState("");
@@ -221,7 +221,6 @@ function VerifiedChat({ scope, threads, quote, onClearQuote, onJump, onAnswered,
           </>
         ) : <span className="chat-title">{title}</span>}
         {showThreads && !renaming && <button className="ghost iconbtn" title="新对话" aria-label="新对话" onClick={threads.startNew}><MessageSquarePlus size={15} aria-hidden /></button>}
-        {!renaming && <AnswererPicker view={answerer.view} onView={answerer.setView} />}
         {!renaming && switchMode}
       </div>
       <div className="chat-scroll">
@@ -256,7 +255,7 @@ function VerifiedChat({ scope, threads, quote, onClearQuote, onJump, onAnswered,
         </div>
       </div>
       <Composer draft={draft} onDraft={setDraft} onSend={() => void ask()} sending={sending} quote={quote} onClearQuote={onClearQuote}
-        attachments={attachments} onAttachments={setAttachments}
+        attachments={attachments} onAttachments={setAttachments} controls={<AnswererChip answerers={answerer} />}
         placeholder={quote ? "针对这段提问" : scope.scope === "paper" ? "针对整篇提问" : "问你读过的论文"} inputRef={input}
         note="提问会使用模型额度；草稿未经核验，以核验后的回答为准。" />
     </div>

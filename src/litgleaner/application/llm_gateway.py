@@ -69,6 +69,7 @@ class TaskRoute:
     prompt: Prompt
     provider_version: str = ""
     daily_budget_usd: float | None = None
+    reasoning_effort: str | None = None
 
 
 @dataclass(frozen=True)
@@ -179,6 +180,7 @@ class LLMGateway:
             wrap_untrusted(untrusted),
             schema,
             images=images,
+            reasoning_effort=route.reasoning_effort,
         )
         return StructuredCompletion(self, request, paper_id, streaming=streaming)
 
@@ -220,6 +222,7 @@ class LLMGateway:
             model=route.model,
             system=route.prompt.render(variables),
             user=wrap_untrusted(untrusted),
+            reasoning_effort=route.reasoning_effort,
         )
         return TextStream(self, task, request, paper_id)
 

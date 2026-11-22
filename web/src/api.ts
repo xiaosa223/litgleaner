@@ -8,6 +8,7 @@ import type { Identified } from "./identify";
 import type { InstitutionalPdf } from "./institutionalPdf";
 import type { CatalogBody, CatalogResult, ModelBody, ModelSettingsView, ProbeResult } from "./modelForm";
 import type { AgentProbeResult, AgentSettingsBody, AgentSettingsView } from "./localAgents";
+import type { AnswerersView, Choice, FavoriteRef } from "./modelPicker";
 import type { CodexModel, CodexSnapshot, CodexTurnBody } from "./chat/codexTypes";
 import type { QaScope, QaSubmission, QaThread, QaView } from "./qa";
 import type { DraftPreview, DraftStatus, DraftView, QueryBody } from "./topicQuery";
@@ -306,6 +307,9 @@ export const api = {
   agents: (refresh = false) => get<AgentSettingsView>(`/api/settings/agents${refresh ? "?refresh=true" : ""}`),
   saveAgents: (body: AgentSettingsBody) => send<AgentSettingsView>("PUT", "/api/settings/agents", body),
   testAgent: (agent: string) => send<AgentProbeResult>("POST", "/api/settings/agents/test", { agent }),
+  answerers: (refresh = false) => get<AnswerersView>(`/api/answerers${refresh ? "?refresh=true" : ""}`),
+  selectAnswerer: (choice: Choice) => send<AnswerersView>("PUT", "/api/answerers/current", choice),
+  saveAnswererFavorites: (favorites: FavoriteRef[]) => send<AnswerersView>("PUT", "/api/answerers/favorites", { favorites }),
   /** 用草稿参数实际调用一次模型：会产生很少的费用，不保存任何东西。 */
   testModel: (body: ModelBody) => send<ProbeResult>("POST", "/api/settings/models/test", body),
   saveModel: (body: ModelBody) => send<ModelSettingsView>("PUT", "/api/settings/models", body),

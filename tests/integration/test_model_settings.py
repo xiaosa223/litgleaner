@@ -245,3 +245,19 @@ def test_settings_view_exposes_saved_model_prices_for_roundtrip(config_file):
     )
     translate = next(item for item in view.tasks if item.task == "translate")
     assert (translate.input_price, translate.output_price) == (0.25, 1.5)
+
+
+def test_same_model_settings_preserve_reasoning_effort_when_editing_budget(config_file):
+    candidate, credential = prepare(config_file.config, draft(), PROTOCOLS)
+    config_file.commit(candidate, credential, KEY)
+    raw = yaml.safe_load(config_file.path.read_bytes())
+    raw["tasks"]["translate"]["reasoning_effort"] = "high"
+    config_file.path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    saved = load_config(config_file.path.parent)
+    edited, _ = prepare(saved, draft(api_key=None, task_budgets_usd={"translate": 0.5}), PROTOCOLS)
+    task = edited.llm.tasks["translate"]
+    assert task.daily_budget_usd == 0.5
+    assert task.reasoning_effort == "high"
+
+    changed, _ = prepare(saved, draft(api_key=None, model="another-model"), PROTOCOLS)
+    assert changed.llm.tasks["translate"].reasoning_effort is None
