@@ -1,6 +1,7 @@
 """阅读进度和批注。批注是用户写的，可以修改；删除只做标记，便于找回。"""
 
 import json
+from collections.abc import Iterable
 from typing import Any, cast
 
 from sqlalchemy import Row, select, update
@@ -16,7 +17,7 @@ from litgleaner.domain.reading import (
     ReadingStatus,
     Rect,
 )
-from litgleaner.infra.db.database import Database
+from litgleaner.infra.db.database import Database, requested_ids
 from litgleaner.infra.db.schema import annotation, reading_state
 
 
@@ -43,12 +44,21 @@ class SqlReaderRepo:
         self._db = db
 
     def get_state(self, paper_id: str) -> ReadingState | None:
-        rows = self._db.fetch(select(reading_state).where(reading_state.c.paper_id == paper_id))
-        if not rows:
-            return None
-        row = rows[0]
-        position = json.loads(row.position) if row.position else None
-        return ReadingState(row.paper_id, cast(ReadingStatus, row.status), position, row.updated_at)
+        return self.states_of((paper_id,)).get(paper_id)
+
+    def states_of(self, paper_ids: Iterable[str]) -> dict[str, ReadingState]:
+        rows = self._db.fetch(
+            select(reading_state).where(reading_state.c.paper_id.in_(requested_ids(paper_ids)))
+        )
+        return {
+            row.paper_id: ReadingState(
+                row.paper_id,
+                cast(ReadingStatus, row.status),
+                json.loads(row.position) if row.position else None,
+                row.updated_at,
+            )
+            for row in rows
+        }
 
     def set_state(
         self, paper_id: str, status: ReadingStatus, position: dict[str, Any] | None, now: str

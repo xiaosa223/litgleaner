@@ -6,10 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 
 from litgleaner.domain.correction import Correction
-from litgleaner.infra.db.database import Database
+from litgleaner.infra.db.database import Database, requested_ids
 from litgleaner.infra.db.schema import paper_correction
-
-_CHUNK = 500
 
 
 class SqlCorrectionRepo:
@@ -28,14 +26,12 @@ class SqlCorrectionRepo:
         )
 
     def latest(self, paper_ids: Iterable[str]) -> Mapping[str, Mapping[str, str]]:
-        ids = sorted(set(paper_ids))
+        rows = self._db.fetch(
+            select(paper_correction)
+            .where(paper_correction.c.paper_id.in_(requested_ids(paper_ids)))
+            .order_by(paper_correction.c.created_at, paper_correction.c.id)
+        )
         result: dict[str, dict[str, str]] = {}
-        for start in range(0, len(ids), _CHUNK):
-            rows = self._db.fetch(
-                select(paper_correction)
-                .where(paper_correction.c.paper_id.in_(ids[start : start + _CHUNK]))
-                .order_by(paper_correction.c.created_at, paper_correction.c.id)
-            )
-            for row in rows:  # 时间升序，后写的覆盖先写的
-                result.setdefault(row.paper_id, {})[row.field] = row.value
+        for row in rows:
+            result.setdefault(row.paper_id, {})[row.field] = row.value
         return result

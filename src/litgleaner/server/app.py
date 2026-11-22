@@ -36,6 +36,7 @@ from litgleaner.ports.rubric_settings import RubricSettings
 from litgleaner.ports.source_settings import SystemSettings
 from litgleaner.ports.topic_settings import TopicSettings
 from litgleaner.server.answerers import install_answerer_routes
+from litgleaner.server.canvases import install_canvas_routes
 from litgleaner.server.citations import install_citation_routes
 from litgleaner.server.codex_workspace import install_codex_workspace
 from litgleaner.server.exports import install_export_routes
@@ -320,6 +321,7 @@ def _install_routes(
     install_memory_routes(app)
     install_relation_routes(app)
     install_citation_routes(app)
+    install_canvas_routes(app)
     install_topic_routes(app)
     install_rubric_routes(app)
     install_export_routes(app)

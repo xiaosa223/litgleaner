@@ -9,7 +9,7 @@ from sqlalchemy.dialects.sqlite import insert
 
 from litgleaner.domain.identity import Alias
 from litgleaner.domain.paper import Paper
-from litgleaner.infra.db.database import Database
+from litgleaner.infra.db.database import Database, requested_ids
 from litgleaner.infra.db.schema import (
     artifact,
     extraction,
@@ -151,14 +151,8 @@ class SqlPaperRepo:
         return _to_paper(rows[0]) if rows else None
 
     def get_many(self, paper_ids: Iterable[str]) -> dict[str, Paper]:
-        keys = tuple(dict.fromkeys(paper_ids))
-        found: dict[str, Paper] = {}
-        for start in range(0, len(keys), 500):
-            chunk = keys[start : start + 500]
-            for row in self._db.fetch(select(paper).where(paper.c.id.in_(chunk))):
-                item = _to_paper(row)
-                found[item.id] = item
-        return found
+        rows = self._db.fetch(select(paper).where(paper.c.id.in_(requested_ids(paper_ids))))
+        return {item.id: item for item in map(_to_paper, rows)}
 
     def aliases_of(self, paper_id: str) -> tuple[Alias, ...]:
         rows = self._db.fetch(
@@ -199,24 +193,24 @@ class SqlPaperRepo:
         return self.fulltexts_of((paper_id,)).get(paper_id)
 
     def fulltexts_of(self, paper_ids: Iterable[str]) -> dict[str, FullTextState]:
-        keys = tuple(dict.fromkeys(paper_ids))
-        found: dict[str, FullTextState] = {}
-        for start in range(0, len(keys), 500):
-            chunk = keys[start : start + 500]
-            for row in self._db.fetch(select(fulltext).where(fulltext.c.paper_id.in_(chunk))):
-                found[row.paper_id] = FullTextState(
-                    paper_id=row.paper_id,
-                    status=row.status,
-                    pdf_sha256=row.pdf_sha256,
-                    doc_key=row.doc_key,
-                    provider=row.provider,
-                    license_basis=row.license_basis,
-                    quality=row.quality,
-                    source_sha256=row.source_sha256,
-                    source_format=row.source_format,
-                    source_provider=row.source_provider,
-                )
-        return found
+        rows = self._db.fetch(
+            select(fulltext).where(fulltext.c.paper_id.in_(requested_ids(paper_ids)))
+        )
+        return {
+            row.paper_id: FullTextState(
+                paper_id=row.paper_id,
+                status=row.status,
+                pdf_sha256=row.pdf_sha256,
+                doc_key=row.doc_key,
+                provider=row.provider,
+                license_basis=row.license_basis,
+                quality=row.quality,
+                source_sha256=row.source_sha256,
+                source_format=row.source_format,
+                source_provider=row.source_provider,
+            )
+            for row in rows
+        }
 
     def save_fulltext(self, state: FullTextState, now: str) -> None:
         values = {

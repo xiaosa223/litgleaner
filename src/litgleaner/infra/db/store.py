@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 
 from litgleaner.infra.db.admission_repo import SqlAdmissionRepo
 from litgleaner.infra.db.candidate_repo import SqlCandidateRepo
+from litgleaner.infra.db.canvas_repo import SqlCanvasRepo
 from litgleaner.infra.db.catalog_repo import SqlCatalogRepo
 from litgleaner.infra.db.citation_repo import SqlCitationRepo
 from litgleaner.infra.db.concept_link_repo import SqlConceptLinkRepo
@@ -95,6 +96,7 @@ class SqlStore:
         self._reader = SqlReaderRepo(self._db)
         self._translations = SqlTranslationRepo(self._db)
         self._inbox = SqlInboxRepo(self._db)
+        self._canvases = SqlCanvasRepo(self._db)
         self._catalog = SqlCatalogRepo(self._db)
         self._search = SqlSearchRepo(self._db)
         self._source_captures = SqlCaptureRepo(self._db)
@@ -199,6 +201,10 @@ class SqlStore:
     @property
     def topic_outlines(self) -> SqlOutlineRepo:
         return self._topic_outlines
+
+    @property
+    def canvases(self) -> SqlCanvasRepo:
+        return self._canvases
 
     def atomic(self) -> AbstractContextManager[None]:
         return self._db.atomic()

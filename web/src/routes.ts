@@ -7,7 +7,8 @@ export type Route =
   | { name: "knowledge" }
   | { name: "review" }
   | { name: "settings" }
-  | { name: "paper"; paperId: string };
+  | { name: "paper"; paperId: string }
+  | { name: "canvas"; canvasId: string };
 
 const enc = encodeURIComponent;
 
@@ -20,6 +21,7 @@ export const paths = {
   review: "/knowledge/review",
   settings: "/settings",
   paper: (id: string) => `/papers/${enc(id)}`,
+  canvas: (id: string) => `/canvases/${enc(id)}`,
 } as const;
 
 function decode(value: string): string | null {
@@ -37,6 +39,7 @@ export function parseRoute(pathname: string): Route {
   if (raw !== undefined) {
     if (id === null) return { name: "today" };
     if (head === "papers") return { name: "paper", paperId: id };
+    if (head === "canvases") return { name: "canvas", canvasId: id };
     if (head === "topics") return { name: "topic", topicId: id };
     if (head === "knowledge" && id === "review") return { name: "review" };
     return { name: "today" };

@@ -16,6 +16,7 @@ from sqlalchemy import (
     false,
 )
 
+from litgleaner.infra.db.schema_canvas import define_canvas
 from litgleaner.infra.db.schema_citation import define_citation
 from litgleaner.infra.db.schema_embedding import define_embedding
 from litgleaner.infra.db.schema_knowledge import define_knowledge
@@ -35,6 +36,7 @@ from litgleaner.infra.db.source_capture_schema import define_capture
 metadata = MetaData()
 paper_embedding = define_embedding(metadata)
 survey_preview, survey_work, survey_round = define_survey(metadata)
+canvas, canvas_node, canvas_edge, canvas_note_revision = define_canvas(metadata)
 topic_map = define_topic_map(metadata)
 topic_outline = define_outline(metadata)
 memory_admission, relate_batch, paper_relation = define_relations(metadata)

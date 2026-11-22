@@ -22,6 +22,7 @@ test("各页面地址", () => {
 test("带编号的地址解码编号，生成的地址能解析回来", () => {
   assert.deepEqual(parseRoute("/papers/01ABC"), { name: "paper", paperId: "01ABC" });
   assert.deepEqual(parseRoute(paths.paper("a/b c")), { name: "paper", paperId: "a/b c" });
+  assert.deepEqual(parseRoute(paths.canvas("01CV")), { name: "canvas", canvasId: "01CV" });
   assert.deepEqual(parseRoute(paths.topic("eeg 基础")), { name: "topic", topicId: "eeg 基础" });
 });
 

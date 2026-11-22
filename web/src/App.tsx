@@ -12,6 +12,7 @@ import { Today } from "./pages/Today";
 import { TopicPage, Topics } from "./pages/Topics";
 import { useMedia, usePref } from "./prefs";
 import { Reader } from "./Reader";
+import { CanvasPage } from "./canvas/CanvasPage";
 import { useRoute, useQueryField, updateQuery } from "./router";
 import { SearchPalette } from "./SearchPalette";
 import { Shell } from "./Shell";
@@ -64,7 +65,8 @@ export function App() {
     <GoalProfiles.Provider value={inbox.state === "ready" ? inbox.data.topics : []}>
       {route.name === "paper" && <Reader key={route.paperId} paperId={route.paperId} />}
       {route.name === "review" && <ReviewSession />}
-      {route.name !== "paper" && route.name !== "review" && (
+      {route.name === "canvas" && <CanvasPage key={route.canvasId} canvasId={route.canvasId} />}
+      {route.name !== "paper" && route.name !== "review" && route.name !== "canvas" && (
         <Shell route={route} onAdd={add} onSearch={() => setSearching(true)}>
           {route.name === "today" && <Today inbox={inbox} reload={reload} onAdd={add} />}
           {route.name === "topics" && <Topics inbox={inbox} />}

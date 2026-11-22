@@ -9,6 +9,10 @@ _SEARCH_TRIGGERS = ("search_", "qa_search_", "knowledge_search_")
 _NORMALIZE = "litgleaner_search_normalize_v1"
 
 QA_THREAD_TRIGGERS = {"qa_validate_thread"}
+CANVAS_TABLES = {"canvas", "canvas_node", "canvas_edge", "canvas_note_revision"}
+CANVAS_TRIGGERS = {
+    f"canvas_note_revision_no_{action}" for action in ("update", "delete", "replace")
+}
 
 CAPTURE_TABLES = {"source_capture_attempt", "source_capture_input"}
 LEARNING_TABLES = {

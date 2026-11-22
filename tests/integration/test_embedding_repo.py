@@ -373,6 +373,7 @@ def test_0018_preserves_prior_facts_schema_fts_keys_triggers_and_roundtrips(tmp_
         | migrations.CAPTURE_TRIGGERS
         | migrations.LEARNING_TRIGGERS
         | migrations.QA_THREAD_TRIGGERS
+        | migrations.CANVAS_TRIGGERS
     )
     engine = create_engine(url)
     try:

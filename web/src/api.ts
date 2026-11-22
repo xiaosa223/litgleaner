@@ -1,5 +1,8 @@
 // 所有请求同源发出；改变状态的请求带 CSRF 令牌（第 15.5 节）。
 import type { ProfileGuess } from "./topicProfile";
+import type {
+  Canvas, CanvasChange, CanvasSummary, CanvasView, EdgeCreate, EdgePatch, LayoutItem, NodeCreate, NodePatch,
+} from "./canvas/types";
 import type { GuidePage, MasteryState, MergeView, MetadataField, MetadataView, Rating } from "./guidance";
 import type {
   ConceptState, Grouping, MyConceptsPage, PaperConceptState, PendingPage, PersonalDetail, RecallView, ReviewSession, ReviewSummary, Stance, StatusFilter,
@@ -400,4 +403,27 @@ export const topicApi = {
   previewRubric: (id: string, body: RubricUpdateBody) => send<RankingPreview>("POST", `${topicPath(id)}/rubric/preview`, body),
   saveRubric: (id: string, body: RubricUpdateBody) => send<SavedTopicRubric>("PUT", `${topicPath(id)}/rubric`, body),
   reassessRubric: (id: string) => send<{ queued: number }>("POST", `${topicPath(id)}/rubric/reassess`, {}),
+};
+
+const canvasPath = (id: string) => `/api/canvases/${encodeURIComponent(id)}`;
+const canvasNodePath = (id: string) => `/api/canvas-nodes/${encodeURIComponent(id)}`;
+const canvasEdgePath = (id: string) => `/api/canvas-edges/${encodeURIComponent(id)}`;
+
+/** 研究台面（第 12.10 节）：画布、卡片、连线；每次修改返回最新的推理检查。 */
+export const canvasApi = {
+  list: (topicId: string) => get<CanvasSummary[]>(`${topicPath(topicId)}/canvases`),
+  create: (topicId: string, question: string, goalIds: string[]) =>
+    send<Canvas>("POST", `${topicPath(topicId)}/canvases`, { question, goal_ids: goalIds }),
+  view: (id: string, signal?: AbortSignal) => get<CanvasView>(canvasPath(id), signal),
+  update: (id: string, body: { question?: string; goal_ids?: string[] }) => send<Canvas>("PATCH", canvasPath(id), body),
+  remove: (id: string) => send<void>("DELETE", canvasPath(id)),
+  layout: (id: string, items: LayoutItem[]) => send<void>("PUT", `${canvasPath(id)}/layout`, { items }),
+  addNode: (id: string, body: NodeCreate) => send<CanvasChange>("POST", `${canvasPath(id)}/nodes`, body),
+  patchNode: (nodeId: string, body: NodePatch) => send<CanvasChange>("PATCH", canvasNodePath(nodeId), body),
+  removeNode: (nodeId: string) => send<CanvasChange>("DELETE", canvasNodePath(nodeId)),
+  restoreNode: (nodeId: string) => send<CanvasChange>("POST", `${canvasNodePath(nodeId)}/restore`),
+  addEdge: (id: string, body: EdgeCreate) => send<CanvasChange>("POST", `${canvasPath(id)}/edges`, body),
+  patchEdge: (edgeId: string, body: EdgePatch) => send<CanvasChange>("PATCH", canvasEdgePath(edgeId), body),
+  removeEdge: (edgeId: string) => send<CanvasChange>("DELETE", canvasEdgePath(edgeId)),
+  restoreEdge: (edgeId: string) => send<CanvasChange>("POST", `${canvasEdgePath(edgeId)}/restore`),
 };

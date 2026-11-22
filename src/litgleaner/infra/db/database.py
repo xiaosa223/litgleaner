@@ -3,16 +3,22 @@
 当前事务按线程隔离：常驻服务里 HTTP 请求和调度在不同线程，彼此不能借用对方的事务。
 """
 
+import json
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Connection, Executable, Row, create_engine, event
+from sqlalchemy import Connection, Executable, Row, Select, create_engine, event, func, select
 from sqlalchemy.engine import Engine, make_url
 
 from litgleaner.infra.db.search_index import register_search_functions
+
+
+def requested_ids(ids: Iterable[str]) -> Select[tuple[str]]:
+    items = func.json_each(json.dumps(tuple(dict.fromkeys(ids)))).table_valued("value")
+    return select(items.c.value)
 
 
 def ensure_parent_dir(url: str) -> None:

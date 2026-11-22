@@ -25,6 +25,7 @@
     "@embedpdf/plugin-tiling": "2.14.4",
     "@embedpdf/plugin-viewport": "2.14.4",
     "@embedpdf/plugin-zoom": "2.14.4",
+    "@xyflow/react": "13.0.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "katex": "^0.19.1",

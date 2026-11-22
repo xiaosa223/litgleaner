@@ -19,6 +19,7 @@ import { SettingsTab } from "./TopicSettings";
 import { MapTab, RouteTab } from "./TopicRoute";
 import { SurveyTab } from "./TopicSurvey";
 import { Wait } from "../Wait";
+import { CanvasList } from "../canvas/CanvasList";
 
 function createError(error: unknown): string {
   if (error instanceof ApiError && error.message === "topic_save_failed") return "课题没有保存成功：数据目录可能不可写，检查后再试。";
@@ -163,8 +164,8 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
   );
 }
 
-type Tab = "query" | "survey" | "route" | "map" | "export" | "rubric" | "papers" | "settings";
-const TAB_ORDER: Tab[] = ["survey", "route", "map", "export", "query", "rubric", "papers", "settings"];
+type Tab = "query" | "survey" | "route" | "map" | "desk" | "export" | "rubric" | "papers" | "settings";
+const TAB_ORDER: Tab[] = ["survey", "route", "map", "desk", "export", "query", "rubric", "papers", "settings"];
 
 export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: Async<Inbox>; reload: () => void }) {
   const hash = useLocationHash();
@@ -181,7 +182,7 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
     return <div className="screen-in">{crumb}<div className="empty"><h2>没有找到这个课题</h2><p>课题文件可能被删除或改名了。</p></div></div>;
   }
   const count = inbox.state === "ready" ? inbox.data.recommendation_counts[topic.id] ?? 0 : 0;
-  const labels: Record<Tab, string> = { survey: "调研进度", route: "阅读路线", map: "课题地图", export: "对比与综述", query: "检索词", rubric: "评分准则", papers: `每日推荐 ${count}`, settings: "课题设置" };
+  const labels: Record<Tab, string> = { survey: "调研进度", route: "阅读路线", map: "课题地图", desk: "台面", export: "对比与综述", query: "检索词", rubric: "评分准则", papers: `每日推荐 ${count}`, settings: "课题设置" };
   const tabs = TAB_ORDER.map((key): [Tab, string] => [key, labels[key]]);
   const tab = chosen ?? (topic.terms === 0 ? "query" : "survey");
   const { label } = topicStatus(topic);
@@ -198,6 +199,7 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
       {tab === "survey" && <SurveyTab topicId={topic.id} goals={topic.goals} onRoute={() => setTab("route")} />}
       {tab === "route" && <RouteTab topicId={topic.id} />}
       {tab === "map" && <MapTab topicId={topic.id} />}
+      {tab === "desk" && <CanvasList topicId={topic.id} goals={topic.goals} />}
       {tab === "export" && <ExportTab topicId={topic.id} />}
       {/* 一直挂着，切到别的标签再回来时没保存的修改还在 */}
       <div hidden={tab !== "query"}>
