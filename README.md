@@ -26,6 +26,8 @@ ls -R data/demo/archive        # 查看 JSON 归档
 uv run litgleaner serve        # 只监听本机，打印启动链接并打开浏览器；同时每 5 分钟运行一次流程
 ```
 
+macOS 桌面应用（内置 Python 运行时和领读器，双击即用）：安装与从源码打包见 [docs/INSTALL.md](docs/INSTALL.md)。
+
 ## 常用操作
 
 | 想做什么 | 怎么做 |

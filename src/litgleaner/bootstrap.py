@@ -195,7 +195,7 @@ def _build[T](
 
 
 def _load_prompts(config: LoadedConfig) -> dict[str, Prompt]:
-    directory = config.path(config.app.prompts_dir)
+    directory = config.prompts_path
     names = {task.prompt for task in config.llm.tasks.values()}
     if config.llm.local_agents.selected is not None and "ask" not in config.llm.tasks:
         names.add("ask")

@@ -17,12 +17,7 @@ from litgleaner.application.rubric_ops import reassess, rescore
 from litgleaner.application.stages.archive import write_archive
 from litgleaner.application.survey import preview as preview_survey
 from litgleaner.application.survey import queue as queue_survey
-from litgleaner.application.topics import (
-    WorkPlan,
-    activate_topic,
-    backfill_topic,
-    pause_topic,
-)
+from litgleaner.application.topics import WorkPlan, activate_topic, backfill_topic, pause_topic
 from litgleaner.bootstrap import build_context, zotero_status
 from litgleaner.cli_library import export_app, feishu_app, memory_app, stale_command, zotero_app
 from litgleaner.cli_shared import DEFAULT_CONFIG as _DEFAULT_CONFIG
@@ -160,9 +155,10 @@ def serve(
     config: ConfigOption = _DEFAULT_CONFIG,
     port: Annotated[int, typer.Option(help="监听端口，0 表示随机", min=0, max=65535)] = 0,
     open_browser: Annotated[bool, typer.Option("--open/--no-open", help="启动后打开浏览器")] = True,
+    bundle: cli_shared.BundleOption = None,
 ) -> None:
     """启动常驻服务：领读器（只监听本机）加定时运行流程。Ctrl-C 停止。"""
-    loaded, ctx = cli_shared.serve_context_or_exit(config)
+    loaded, ctx = cli_shared.serve_context_or_exit(config, bundle_dir=bundle)
     service = Service(loaded, ctx, port=port)
     service.start()
     _echo(f"领读器已启动，用这个链接打开（每次启动都会变）：\n{service.launch_url}")

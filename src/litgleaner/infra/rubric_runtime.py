@@ -8,7 +8,7 @@ from litgleaner.application.context import AppContext
 from litgleaner.application.rubric_ops import rescore_topics
 from litgleaner.application.topics import save_rubric_snapshot
 from litgleaner.domain.venues import parse_venue_csv
-from litgleaner.infra.config import build_venue_catalog
+from litgleaner.infra.journal_sets import build_venue_catalog
 from litgleaner.infra.rubric_files import save_rubric_files
 from litgleaner.infra.venue_files import import_venue_file
 from litgleaner.ports.rubric_settings import (

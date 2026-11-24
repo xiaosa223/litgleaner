@@ -1,0 +1,48 @@
+# 安装桌面应用
+
+拾穗的桌面应用把本机服务、Python 运行时和领读器打包在一起，双击就能用，不需要另外安装 Python 或 Node（[ADR 0030](adr/0030-electron-desktop-app.md)）。现在是测试版，没有做 Apple 签名和公证。
+
+## macOS
+
+1. 下载与你的电脑匹配的安装包：Apple 芯片（M 系列）用 `LitGleaner-<版本>-arm64.dmg`，Intel 芯片用 `LitGleaner-<版本>-x64.dmg`。
+2. 打开 dmg，把 LitGleaner 拖进“应用程序”。
+3. 第一次打开时系统会提示“无法验证开发者”。这时点“完成”，然后打开“系统设置 → 隐私与安全性”，在页面下方找到 LitGleaner，点“仍要打开”，再输入登录密码确认。之后再打开就不会提示了。
+
+打开后窗口先显示“正在启动本机服务”。第一次启动要准备数据目录和数据库，通常几秒钟。
+
+### 数据放在哪里
+
+| 内容 | 位置 |
+|---|---|
+| 配置 | `~/Library/Application Support/litgleaner/config/` |
+| 数据库、PDF 和备份 | `~/Library/Application Support/litgleaner/data/` |
+| 服务日志 | `~/Library/Application Support/litgleaner/logs/service.log` |
+| 窗口状态（浏览器缓存） | `~/Library/Application Support/litgleaner/shell/` |
+
+第一次启动时会把默认配置复制到 `config/`，之后只读写这一份。升级应用不会覆盖你的配置；提示词随应用更新。密钥存进 macOS 钥匙串，配置文件里只写密钥名。
+
+### 关闭和退出
+
+关掉窗口后拾穗仍在后台运行，定时检索和飞书按钮照常工作；点程序坞图标或菜单栏的麦穗图标可以重新打开。要完全退出，用菜单栏图标里的“退出拾穗”或按 ⌘Q。
+
+### 升级
+
+有新版本时下载新的 dmg 覆盖安装。服务启动时如果发现数据库需要升级，会先自动备份再迁移。
+
+### 启动失败
+
+窗口会弹出错误信息和日志位置。请把 `service.log` 末尾的内容附在问题报告里；日志里不记录密钥和领读器的访问令牌。
+
+## 从源码打包
+
+需要 `uv`、Node 22 以上和 `pnpm`。在仓库根目录执行：
+
+```bash
+uv sync
+(cd web && pnpm install)
+(cd desktop && pnpm install && pnpm dist)
+```
+
+`pnpm dist` 依次跑外壳测试、编译外壳、准备运行时（`scripts/stage.mjs`：构建前端和 wheel，复制 uv 管理的独立 CPython，按 `uv.lock` 装依赖，组装默认配置和提示词），再用 electron-builder 生成 `desktop/release/LitGleaner-<版本>-<架构>.dmg`。只想在开发时用 Electron 窗口打开，执行 `pnpm stage` 一次之后用 `pnpm start`。
+
+为另一种芯片打包时给 stage 加 `--arch x64` 或 `--arch arm64`，再用 `electron-builder --mac --x64` 或 `--arm64`；跨架构打包的运行时不做启动自检，要在对应的电脑上实测。

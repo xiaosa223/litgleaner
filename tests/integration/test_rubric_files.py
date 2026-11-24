@@ -7,7 +7,7 @@ from litgleaner.domain.errors import InvalidRequest
 from litgleaner.domain.rubric_presets import RUBRIC_PRESETS
 from litgleaner.domain.topic import Topic
 from litgleaner.domain.venues import parse_venue_csv
-from litgleaner.infra.config import build_venue_catalog, load_journal_sets
+from litgleaner.infra.journal_sets import build_venue_catalog, load_journal_sets
 from litgleaner.infra.rubric_files import save_rubric_files
 from litgleaner.infra.topic_files import TopicFiles
 from litgleaner.infra.venue_files import import_venue_file

@@ -37,3 +37,9 @@ src/litgleaner/server/static/
 
 # 本机 Claude Code 钩子配置
 .claude/
+
+# 桌面外壳：依赖、编译产物、打包暂存与安装包
+desktop/node_modules/
+desktop/dist/
+desktop/build/
+desktop/release/

@@ -1,6 +1,5 @@
 """配置加载和校验。错误在启动时一次报清楚，并指出是哪个文件。"""
 
-import json
 import locale
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -8,8 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-import yaml
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.embedding import EmbeddingSettings
@@ -24,8 +22,10 @@ from litgleaner.domain.rubric import Rubric
 from litgleaner.domain.survey import SurveySettings
 from litgleaner.domain.topic import Topic
 from litgleaner.domain.topic_map import TopicMapSettings
-from litgleaner.domain.venues import VenueCatalog, VenueEntry, merge_entries
+from litgleaner.domain.venues import VenueCatalog
+from litgleaner.infra.config_files import load_config_file
 from litgleaner.infra.config_overlay import load_layered_model
+from litgleaner.infra.journal_sets import build_venue_catalog, load_journal_sets
 
 
 class AdapterConfig(FrozenModel):
@@ -213,11 +213,6 @@ class LLMFile(FrozenModel):
         return favorites
 
 
-class JournalSet(FrozenModel):
-    issns: tuple[str, ...] = ()
-    entries: tuple[VenueEntry, ...] = ()
-
-
 @dataclass(frozen=True)
 class LoadedConfig:
     root: Path
@@ -234,10 +229,15 @@ class LoadedConfig:
     config_dir: Path | None = None
     memory: MemoryConfig = field(default_factory=MemoryConfig)
     venue_catalog: VenueCatalog = field(default_factory=VenueCatalog)
+    bundle_dir: Path | None = None
 
     @property
     def settings_dir(self) -> Path:
         return self.config_dir or self.root / "config"
+
+    @property
+    def prompts_path(self) -> Path:
+        return (self.bundle_dir or self.root) / self.app.prompts_dir
 
     @property
     def database_url(self) -> str:
@@ -264,24 +264,6 @@ class LoadedConfig:
         )
 
 
-def _read(path: Path) -> Any:
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as error:
-        raise ConfigError(f"无法读取配置文件 {path}：{error}") from error
-    try:
-        return json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
-    except (json.JSONDecodeError, yaml.YAMLError) as error:
-        raise ConfigError(f"配置文件 {path} 格式错误：{error}") from error
-
-
-def _load[ModelT: FrozenModel](path: Path, model: type[ModelT]) -> ModelT:
-    try:
-        return model.model_validate(_read(path))
-    except ValidationError as error:
-        raise ConfigError(f"配置文件 {path} 校验失败：\n{error}") from error
-
-
 # 同目录下的术语表和检索式草稿不是主题文件
 _NOT_TOPICS = (".glossary.yaml", ".draft.yaml")
 
@@ -291,7 +273,7 @@ def _load_topics(directory: Path) -> dict[str, Topic]:
     for path in sorted(directory.glob("*.yaml")):
         if path.name.endswith(_NOT_TOPICS):
             continue
-        topic = _load(path, Topic)
+        topic = load_config_file(path, Topic)
         if topic.id != path.stem:
             raise ConfigError(f"主题文件 {path} 的 id 必须和文件名一致，当前为 {topic.id}")
         topics[topic.id] = topic
@@ -305,14 +287,14 @@ def _load_glossaries(directory: Path, topics: Mapping[str, Topic]) -> dict[str, 
         topic_id = path.name.removesuffix(".glossary.yaml")
         if topic_id not in topics:
             raise ConfigError(f"术语表 {path} 对应的主题 {topic_id} 不存在")
-        glossaries[topic_id] = _load(path, Glossary)
+        glossaries[topic_id] = load_config_file(path, Glossary)
     return glossaries
 
 
 def _load_rubrics(directory: Path) -> dict[str, Rubric]:
     rubrics: dict[str, Rubric] = {}
     for path in sorted(directory.glob("*.json")):
-        rubric = _load(path, Rubric)
+        rubric = load_config_file(path, Rubric)
         if rubric.id != path.stem:
             raise ConfigError(f"指标文件 {path} 的 id 必须和文件名一致，当前为 {rubric.id}")
         rubrics[rubric.id] = rubric
@@ -356,22 +338,10 @@ def _zone(name: str) -> ZoneInfo:
         raise ConfigError(f"无效的时区：{name}") from error
 
 
-def load_journal_sets(directory: Path) -> dict[str, JournalSet]:
-    paths = sorted(directory.glob("*.yaml"), key=lambda path: (path.stem == "venues", path.name))
-    return {path.stem: _load(path, JournalSet) for path in paths}
-
-
-def build_venue_catalog(journals: Mapping[str, JournalSet]) -> VenueCatalog:
-    entries: tuple[VenueEntry, ...] = ()
-    for journal in journals.values():
-        entries = merge_entries(entries, journal.entries, "merge")
-    return VenueCatalog(entries=entries)
-
-
-def load_config(config_dir: Path) -> LoadedConfig:
+def load_config(config_dir: Path, *, bundle_dir: Path | None = None) -> LoadedConfig:
     directory = config_dir.resolve()
-    app = _load(directory / "app.yaml", AppSettings)
-    channels = _load(directory / "channels.yaml", ChannelsFile)
+    app = load_config_file(directory / "app.yaml", AppSettings)
+    channels = load_config_file(directory / "channels.yaml", ChannelsFile)
     topics = _load_topics(directory / "topics")
     rubrics = _load_rubrics(directory / "rubrics")
     journal_files = load_journal_sets(directory / "journals")
@@ -392,7 +362,8 @@ def load_config(config_dir: Path) -> LoadedConfig:
         timezone=_zone(app.timezone),
         glossaries=_load_glossaries(directory / "topics", topics),
         config_dir=directory,
-        memory=_load(directory / "memory.yaml", MemoryConfig)
+        memory=load_config_file(directory / "memory.yaml", MemoryConfig)
         if (directory / "memory.yaml").exists()
         else MemoryConfig(),
+        bundle_dir=bundle_dir.resolve() if bundle_dir is not None else None,
     )

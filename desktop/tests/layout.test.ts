@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { dataLayout, packagedRuntime, serveArguments } from "../src/layout.ts";
+
+test("data lives in the system app data directory, shell profile kept apart", () => {
+  const data = dataLayout("/Users/x/Library/Application Support");
+  assert.equal(data.root, "/Users/x/Library/Application Support/litgleaner");
+  assert.equal(data.config, join(data.root, "config"));
+  assert.notEqual(data.shellProfile, data.config);
+});
+
+test("serve gets the data config and the read-only bundle, never opens a browser", () => {
+  const runtime = packagedRuntime("/App/Contents/Resources", "darwin");
+  assert.equal(runtime.python, "/App/Contents/Resources/python/bin/python3");
+  const args = serveArguments(runtime, dataLayout("/AppData"));
+  assert.deepEqual(args.slice(0, 4), ["-m", "litgleaner.cli", "serve", "--no-open"]);
+  assert.equal(args[args.indexOf("--config") + 1], "/AppData/litgleaner/config");
+  assert.equal(args[args.indexOf("--bundle") + 1], "/App/Contents/Resources/bundle");
+});
+
+test("windows runtime uses python.exe at the runtime root", () => {
+  assert.equal(packagedRuntime("C:\\R", "win32").python, join("C:\\R", "python", "python.exe"));
+});

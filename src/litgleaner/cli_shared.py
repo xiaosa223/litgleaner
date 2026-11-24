@@ -20,6 +20,7 @@ from litgleaner.bootstrap import CONTACT_EMAIL, build_context
 from litgleaner.domain.errors import ConfigError, LitGleanerError
 from litgleaner.domain.survey import SurveyPreview
 from litgleaner.infra.config import LoadedConfig, load_config
+from litgleaner.infra.config_seed import seed_config
 from litgleaner.infra.db.backup import upgrade_with_backup
 from litgleaner.infra.db.migrate import is_up_to_date
 from litgleaner.infra.run_lock import try_all_run_locks
@@ -27,6 +28,9 @@ from litgleaner.infra.run_lock import try_run_lock as _try_run_lock
 
 ConfigOption = Annotated[
     Path, typer.Option("--config", envvar="LITGLEANER_CONFIG", help="配置目录")
+]
+BundleOption = Annotated[
+    Path | None, typer.Option("--bundle", envvar="LITGLEANER_BUNDLE", help="安装包只读资源目录")
 ]
 DEFAULT_CONFIG = Path("config")
 SinceOption = Annotated[
@@ -53,16 +57,20 @@ def echo(message: str) -> None:
     typer.echo(message)
 
 
-def load_or_exit(path: Path) -> LoadedConfig:
+def load_or_exit(path: Path, *, bundle_dir: Path | None = None) -> LoadedConfig:
     try:
-        return load_config(path)
+        if bundle_dir is not None:
+            seed_config(bundle_dir, path)
+        return load_config(path, bundle_dir=bundle_dir)
     except ConfigError as error:
         typer.secho(str(error), fg=typer.colors.RED, err=True)
         raise typer.Exit(2) from error
 
 
-def context_or_exit(path: Path, *, allow_missing_llm_keys: bool = False) -> AppContext:
-    config = load_or_exit(path)
+def context_or_exit(
+    path: Path, *, allow_missing_llm_keys: bool = False, bundle_dir: Path | None = None
+) -> AppContext:
+    config = load_or_exit(path, bundle_dir=bundle_dir)
     if not is_up_to_date(config.database_url):
         typer.secho("数据库不是最新版本，请先执行：litgleaner db upgrade", fg="red", err=True)
         raise typer.Exit(2)
@@ -73,8 +81,10 @@ def context_or_exit(path: Path, *, allow_missing_llm_keys: bool = False) -> AppC
         raise typer.Exit(2) from error
 
 
-def serve_context_or_exit(path: Path) -> tuple[LoadedConfig, AppContext]:
-    config = load_or_exit(path)
+def serve_context_or_exit(
+    path: Path, *, bundle_dir: Path | None = None
+) -> tuple[LoadedConfig, AppContext]:
+    config = load_or_exit(path, bundle_dir=bundle_dir)
     if not is_up_to_date(config.database_url):
         with run_lock(config):
             try:
@@ -87,7 +97,7 @@ def serve_context_or_exit(path: Path) -> tuple[LoadedConfig, AppContext]:
             except LitGleanerError as error:
                 typer.secho(str(error), fg="red", err=True)
                 raise typer.Exit(1) from error
-    return config, context_or_exit(path, allow_missing_llm_keys=True)
+    return config, context_or_exit(path, allow_missing_llm_keys=True, bundle_dir=bundle_dir)
 
 
 @contextmanager

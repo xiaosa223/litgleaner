@@ -5,7 +5,7 @@ import yaml
 from litgleaner.domain.errors import ConfigError
 from litgleaner.domain.venues import VenueEntry, VenueImportMode, merge_entries
 from litgleaner.infra.atomic_file import read_optional, write_with_backup
-from litgleaner.infra.config import JournalSet, load_journal_sets
+from litgleaner.infra.journal_sets import JournalSet, load_journal_sets
 
 
 def import_venue_file(

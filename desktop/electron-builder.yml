@@ -1,0 +1,32 @@
+appId: io.github.xiaosa223.litgleaner
+productName: LitGleaner
+copyright: Copyright © LitGleaner contributors
+directories:
+  output: release
+  buildResources: build-resources
+files:
+  - dist/**
+  - assets/**
+  - package.json
+extraResources:
+  - from: build/stage/python
+    to: python
+  - from: build/stage/bundle
+    to: bundle
+asar: true
+npmRebuild: false
+nodeGypRebuild: false
+mac:
+  category: public.app-category.education
+  icon: build-resources/icon.png
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  extendInfo:
+    CFBundleDisplayName: 拾穗 LitGleaner
+    LSApplicationCategoryType: public.app-category.education
+  target:
+    - target: dmg
+dmg:
+  title: 拾穗 LitGleaner
+  artifactName: LitGleaner-${version}-${arch}.${ext}

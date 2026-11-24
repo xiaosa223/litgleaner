@@ -76,6 +76,8 @@ uv run python scripts/probe_sources.py     # 真实网络联调信号源，不�
 uv run litgleaner serve                    # 常驻服务：领读器 + 定时运行流程
 (cd web && pnpm lint)                     # 前端构建架构检查
 (cd web && pnpm test)                      # 前端测试（Node 自带测试运行器）
+(cd desktop && pnpm test && pnpm typecheck)  # 桌面外壳测试与类型检查
+(cd desktop && pnpm dist)                  # 准备内置运行时并打 macOS 安装包，产物在 desktop/release/
 ```
 
 提交前的四项检查（与 README 一致）：
