@@ -759,9 +759,9 @@ routes:
 每篇论文显示：
 
 - 标题、作者、期刊和期刊分级、日期、DOI 链接；阅读价值分和等级；命中的所有主题。
-- **为什么推给你**：按 `goal_links` 逐条列出“对应目标 g1：可以借鉴什么”。
-- **作者原话**：一到两条核实过的引用，带页码；与模型概括在视觉上分开，模型概括标明“模型概括”。
-- **全文获取途径**：开放获取、需要校园网（出版商链接）或暂无全文。
+- **为什么推给你**：按 `goal_links` 逐条列出“对应目标 g1：可以借鉴什么”（随卡片携带目标名称与理由，与模型概括区分）。
+- **作者原话**：一到两条核实过的引用，带 1 基页码（`sourced_quotes`）；与模型概括在视觉上分开，模型概括标明“模型概括”。
+- **全文获取途径**：开放获取（`oa`）、需要校园网（`campus`）或暂无全文（`missing`）。
 - 临时分注明“只读了摘要”；`undetermined` 注明哪些维度无法判断。
 - 私有渠道带操作：「去读」（打开领读器中的这篇论文）、「稍后读」「不感兴趣」；开启 Zotero 同步时另有「加入 Zotero」；`need_fulltext` 的论文另有「上传全文」。
 
@@ -796,7 +796,7 @@ LLM 输出来自不可信的论文内容：所有输出都限制长度；发给�
 - 其他异常（如超时、进程崩溃）无法确定对方是否收到：状态保持 `sending`，下次进入死信，**不自动重发**。确认后用 `litgleaner delivery resolve` 标记已收到或重发。
 - 渠道支持幂等键时（如飞书消息的 uuid）一律带上。
 
-**推送量受控**：路由的 `limit` 是上限。未读积压（`reading_state=queued` 超过阈值）时，每次推送按比例减少篇数，只保留 `must_read`，并在卡片上注明“你还有 N 篇待读”。推送频率默认每天一次，用户可以改为每周或暂停。
+**推送量受控**：路由的 `limit` 是上限，可配 `backlog_threshold`（默认 20）和 `backlog_scale`（默认 0.5）。未读积压（`reading_state=queued` 超过 `backlog_threshold`）时，本次推送按 `max(1, ceil(limit * backlog_scale))` 缩减上限、只保留 `must_read`，并在私有渠道卡片顶部注明“你还有 N 篇待读”。推送频率默认每天一次，用户可以改为每周或暂停。
 
 ### 11.6 反馈回流
 
@@ -1266,8 +1266,8 @@ LLM 输出来自不可信的论文内容：所有输出都限制长度；发给�
 ## 14. 方法对比表与引用导出
 
 ```bash
-litgleaner export table --topic example-topic --format md|csv [--tier must_read,digest]
-litgleaner export refs  --topic example-topic --format bibtex|csl-json|gbt7714 [--read-only]
+litgleaner export table --topic example-topic --format md|csv [--tier must_read,digest] [--only-read|--read-only]
+litgleaner export refs  --topic example-topic --format bibtex|csl-json|gbt7714 [--only-read|--read-only]
 litgleaner export outline --topic example-topic   # 综述骨架
 ```
 

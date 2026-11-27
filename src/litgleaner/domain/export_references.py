@@ -42,6 +42,7 @@ class ReferenceExport:
     csl_json: str
     unverified_ids: tuple[str, ...]
     warnings: tuple[str, ...]
+    gbt7714: str = ""
 
 
 def _records(papers: ReferenceInput) -> ReferenceInput:
@@ -166,11 +167,56 @@ def _bibtex(paper: Paper, identifiers: dict[str, str], published: date | None, k
     )
 
 
+def _plain(value: str) -> str:
+    return " ".join(
+        "".join(" " if ord(char) < 32 or ord(char) == 127 else char for char in value).split()
+    )
+
+
+def _gbt_authors(names: tuple[str, ...]) -> str:
+    cleaned = tuple(_plain(name) for name in names if _plain(name))
+    authors = ", ".join(cleaned[:3])
+    if len(cleaned) > 3:
+        omission = "等" if any("\u3400" <= char <= "\u9fff" for char in authors) else "et al."
+        authors += ", " + omission
+    return authors + ("" if not authors or authors.endswith(".") else ".")
+
+
+def _gbt7714(
+    paper: Paper, identifiers: dict[str, str], published: date | None, kind: str, number: int
+) -> str:
+    marker = {
+        "article": "J/OL",
+        "inproceedings": "C/OL",
+        "book": "M/OL",
+        "incollection": "M/OL",
+    }.get(kind, "EB/OL")
+    authors = _gbt_authors(paper.authors)
+    title = f"{_plain(paper.title)}[{marker}]"
+    heading = f"{authors} {title}" if authors else title
+    publication = ", ".join(
+        value
+        for value in (_plain(paper.venue or ""), str(published.year) if published else "")
+        if value
+    )
+    if kind == "incollection" and _plain(paper.venue or ""):
+        heading += "//" + publication
+        publication = ""
+    url = (
+        "https://doi.org/" + quote(identifiers["doi"], safe="/")
+        if "doi" in identifiers
+        else _url(identifiers)
+    )
+    parts = [heading, publication, url]
+    return f"[{number}] " + ". ".join(part for part in parts if part) + ".\n"
+
+
 def render_references(papers: ReferenceInput) -> ReferenceExport:
     warnings: list[str] = []
     unverified: list[str] = []
     bibtex: list[str] = []
     csl: list[dict[str, object]] = []
+    gbt: list[str] = []
     for paper, aliases in _records(papers):
         identifiers = _identifiers(paper.id, aliases, warnings)
         if not identifiers:
@@ -180,9 +226,11 @@ def render_references(papers: ReferenceInput) -> ReferenceExport:
         csl_kind, bib_kind = _reference_type(paper, warnings)
         bibtex.append(_bibtex(paper, identifiers, published, bib_kind))
         csl.append(_csl(paper, identifiers, published, csl_kind))
+        gbt.append(_gbt7714(paper, identifiers, published, bib_kind, len(gbt) + 1))
     return ReferenceExport(
         "\n".join(bibtex),
         json.dumps(csl, ensure_ascii=False, indent=2) + "\n",
         tuple(unverified),
         tuple(warnings),
+        "".join(gbt),
     )

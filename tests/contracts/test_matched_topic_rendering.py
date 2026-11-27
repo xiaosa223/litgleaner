@@ -93,7 +93,7 @@ def test_topic_markup_stays_plain_text_and_does_not_create_links_or_actions():
         if element["tag"] == "column_set"
         for column in element["columns"]
     ]
-    assert actions == ["callback", "callback"]
+    assert actions == ["callback", "callback", "callback"]
     assert all(element["tag"] != "markdown" for element in data["body"]["elements"])
 
 

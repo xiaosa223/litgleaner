@@ -3,9 +3,10 @@
 import re
 from collections.abc import Mapping
 from datetime import datetime, time, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.topic import Topic
@@ -26,8 +27,22 @@ class Route(FrozenModel):
     topic: str
     channel: str
     schedule: str
-    tiers: tuple[str, ...] = Field(min_length=1)
-    limit: int = Field(gt=0)
+    tiers: tuple[str, ...] = Field(default=("must_read",), min_length=1)
+    limit: int = Field(default=20, gt=0)
+    kind: Literal["digest", "review"] = "digest"
+    backlog_threshold: int = Field(default=20, ge=0)
+    backlog_scale: float = Field(default=0.5, gt=0, le=1, allow_inf_nan=False)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _digest_limits(cls, value: object) -> object:
+        if (
+            isinstance(value, Mapping)
+            and value.get("kind", "digest") != "review"
+            and ("tiers" not in value or "limit" not in value)
+        ):
+            raise ValueError("digest 路由必须配置 tiers 和 limit")
+        return value
 
     @field_validator("schedule")
     @classmethod

@@ -18,7 +18,7 @@ from litgleaner.ports.export import TopicExportQuery, TopicExportSnapshot
 from litgleaner.ports.store import Extraction, FullTextState, ScoredAssessment
 
 TableFormat = Literal["md", "csv"]
-ReferenceFormat = Literal["bibtex", "csl-json"]
+ReferenceFormat = Literal["bibtex", "csl-json", "gbt7714"]
 
 
 @dataclass(frozen=True)
@@ -129,12 +129,19 @@ def comparison_row(
     )
 
 
-def comparison(ctx: AppContext, topic_id: str, *, tier: str | None = None) -> TopicComparison:
+def comparison(
+    ctx: AppContext, topic_id: str, *, tier: str | None = None, only_read: bool = False
+) -> TopicComparison:
     """暂停课题也能导出；不补抽事实，不重评，不读文档 blob。"""
     topic = _topic(ctx, topic_id)
     tiers = _tiers(ctx, topic, tier)
     saved = snapshot(ctx, topic)
-    rows = tuple(comparison_row(ctx, topic, paper, saved) for paper in saved.papers)
+    rows = tuple(
+        comparison_row(ctx, topic, paper, saved)
+        for paper in saved.papers
+        if not only_read
+        or ((reading := saved.reading.get(paper.id)) is not None and reading.status == "read")
+    )
     selected = tuple(row for row in rows if not tiers or row.tier in tiers)
     return TopicComparison(topic.id, topic.topic_hash, len(rows), tiers, selected)
 
@@ -169,6 +176,11 @@ def table_text(result: TopicComparison, format: TableFormat) -> str:
 
 
 def reference_text(result: TopicReferences, format: ReferenceFormat) -> str:
-    if format not in ("bibtex", "csl-json"):
-        raise InvalidRequest("引用格式必须是 bibtex 或 csl-json")
-    return result.references.bibtex if format == "bibtex" else result.references.csl_json
+    formats = {
+        "bibtex": result.references.bibtex,
+        "csl-json": result.references.csl_json,
+        "gbt7714": result.references.gbt7714,
+    }
+    if format not in formats:
+        raise InvalidRequest("引用格式必须是 bibtex、csl-json 或 gbt7714")
+    return formats[format]

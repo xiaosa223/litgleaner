@@ -45,7 +45,14 @@ def record_action(
         actor=actor,
         external_id=external_id,
     )
-    return ctx.store.feedback.add(record, ctx.now_iso())
+    with ctx.store.atomic():
+        added = ctx.store.feedback.add(record, ctx.now_iso())
+        if added and action.action == "queue_for_later":
+            state = ctx.store.reader.get_state(action.paper_id)
+            if state is None or state.status in {"abandoned", "reading"}:
+                position = dict(state.position) if state and state.position is not None else None
+                ctx.store.reader.set_state(action.paper_id, "queued", position, ctx.now_iso())
+        return added
 
 
 def find_paper(ctx: AppContext, reference: str) -> str:
@@ -92,6 +99,8 @@ def paper_states(ctx: AppContext, paper_ids: list[str]) -> dict[str, PaperState]
         action = ctx.store.feedback.latest_action(paper_id)
         if action == "dismiss":
             states[paper_id] = "dismissed"
+        elif action == "queue_for_later":
+            states[paper_id] = "queued"
         elif action == "save_to_library":
             saved = library and ctx.store.feedback.get_entry(paper_id, library)
             states[paper_id] = "saved" if saved else "queued"

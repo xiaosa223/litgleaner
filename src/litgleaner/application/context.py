@@ -31,6 +31,7 @@ from litgleaner.ports.fulltext import FullTextProvider, StructuredFormat
 from litgleaner.ports.library import ReferenceLibrary
 from litgleaner.ports.parser import Parser, StructuredParser
 from litgleaner.ports.publisher import Publisher, Renderer
+from litgleaner.ports.seed_library import SeedCollectionReader
 from litgleaner.ports.source import Source
 from litgleaner.ports.source_capture import SourceCapture
 from litgleaner.ports.store import Store
@@ -87,6 +88,7 @@ class AppContext:
     browser_bridge: BrowserBridge | None = None
     academic_browser: AcademicBrowser | None = None
     library: ReferenceLibrary | None = None
+    seed_reader: SeedCollectionReader | None = None
     embedder: Embedder | None = None
     documents: DocumentText | None = None  # 上传文档的文字抽取（ADR 0012）
     source_capture: SourceCapture | None = None

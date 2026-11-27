@@ -201,13 +201,14 @@ def export_table(
     topic: Annotated[str, typer.Option(help="当前研究课题编号")],
     format: Annotated[str, typer.Option(help="格式：md 或 csv")] = "md",
     tier: Annotated[str | None, typer.Option(help="按当前有效等级筛选，逗号分隔")] = None,
+    only_read: Annotated[bool, typer.Option("--only-read", "--read-only", help="仅已读")] = False,
     config: ConfigOption = DEFAULT_CONFIG,
 ) -> None:
     """从已有提取和当前评分导出对比表；可重定向保存文件，不调用模型。"""
     if format not in ("md", "csv"):
         raise typer.BadParameter("格式必须是 md 或 csv", param_hint="--format")
     try:
-        result = comparison(context_or_exit(config), topic, tier=tier)
+        result = comparison(context_or_exit(config), topic, tier=tier, only_read=only_read)
         typer.echo(table_text(result, cast(TableFormat, format)), nl=False)
     except (InvalidRequest, NotFound) as error:
         typer.secho(str(error), fg="red", err=True)
@@ -218,13 +219,13 @@ def export_table(
 @friendly
 def export_refs(
     topic: Annotated[str, typer.Option(help="当前研究课题编号")],
-    format: Annotated[str, typer.Option(help="格式：bibtex 或 csl-json")] = "bibtex",
-    only_read: Annotated[bool, typer.Option(help="仅包含手动或阅读流程标为已读的论文")] = False,
+    format: Annotated[str, typer.Option(help="格式：bibtex、csl-json 或 gbt7714")] = "bibtex",
+    only_read: Annotated[bool, typer.Option("--only-read", "--read-only", help="仅已读")] = False,
     config: ConfigOption = DEFAULT_CONFIG,
 ) -> None:
     """从来源元数据导出引用；需要人工核对的论文另列在标准错误输出。"""
-    if format not in ("bibtex", "csl-json"):
-        raise typer.BadParameter("格式必须是 bibtex 或 csl-json", param_hint="--format")
+    if format not in ("bibtex", "csl-json", "gbt7714"):
+        raise typer.BadParameter("格式必须是 bibtex、csl-json 或 gbt7714", param_hint="--format")
     try:
         result = references(context_or_exit(config), topic, only_read=only_read)
         typer.echo(reference_text(result, cast(ReferenceFormat, format)), nl=False)

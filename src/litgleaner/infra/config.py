@@ -200,6 +200,7 @@ class LLMFile(FrozenModel):
             "guide",
             "evaluate",
             "profile",
+            "review",
         ],
         LLMTask,
     ] = Field(default_factory=dict)

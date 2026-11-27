@@ -3,6 +3,7 @@
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from litgleaner.application import digest_metadata
 from litgleaner.application.cards import card_from_dict
 from litgleaner.application.context import AppContext, ChannelBinding
 from litgleaner.application.library import paper_states
@@ -19,8 +20,14 @@ def digest_view(ctx: AppContext, digest: DigestRecord, channel: ChannelBinding) 
     cards: list[PaperCard | PublicCard] = [
         card_from_dict(data) for data in ctx.store.outputs.digest_cards(digest.id)
     ]
+    frozen = digest_metadata.load(ctx, digest.id)
     if channel.visibility == "public":
-        cards = [to_public_card(card) for card in cards if isinstance(card, PaperCard)]
+        cards = (
+            []
+            if frozen.kind == "review"
+            else [to_public_card(card) for card in cards if isinstance(card, PaperCard)]
+        )
+    metadata = frozen if channel.visibility == "private" else None
     return DigestView(
         digest_id=digest.id,
         topic_name=topic.name if topic else digest.topic_id,
@@ -28,6 +35,9 @@ def digest_view(ctx: AppContext, digest: DigestRecord, channel: ChannelBinding) 
         visibility=channel.visibility,
         cards=tuple(cards),
         states=paper_states(ctx, [c.paper_id for c in cards if isinstance(c, PaperCard)]),
+        kind=metadata.kind if metadata else "digest",
+        backlog_count=metadata.backlog_count if metadata else 0,
+        review=metadata.review if metadata else None,
     )
 
 
@@ -65,6 +75,11 @@ class PublishStage(Stage):
         if digest is None:
             raise ValueError(f"Digest 不存在：{digest_id}")
         channel = ctx.channels[name]
+        if (
+            channel.visibility != "private"
+            and digest_metadata.load(ctx, digest.id).kind == "review"
+        ):
+            raise PermanentError("周回顾仅能发送到私有渠道")
         rendered = channel.renderer.render(digest_view(ctx, digest, channel))
         if not ctx.store.outputs.claim_delivery(digest_id, name, ctx.now_iso()):
             raise PermanentError(

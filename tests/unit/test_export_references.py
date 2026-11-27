@@ -44,6 +44,56 @@ def test_empty_export_is_valid_empty_csl_and_bibtex():
     assert json.loads(result.csl_json) == []
     assert result.bibtex == ""
     assert result.unverified_ids == result.warnings == ()
+    assert result.gbt7714 == ""
+
+
+def test_gbt7714_is_numbered_deterministic_and_uses_only_source_metadata():
+    journal = paper("a", publication_types=("journal-article",))
+    preprint = paper("b", authors=(), venue=None, published_at=None)
+    inputs = (
+        (preprint, (Alias("arxiv", "2401.12345v2"),)),
+        (paper("unknown"), ()),
+        (journal, (Alias("doi", "10.1234/ABC"),)),
+    )
+    result = render_references(inputs)
+    assert result.gbt7714 == (
+        "[1] Wei Li, Smith, Alice. An Original Title[J/OL]. Original Venue, 2025. "
+        "https://doi.org/10.1234/abc.\n"
+        "[2] An Original Title[EB/OL]. https://arxiv.org/abs/2401.12345.\n"
+    )
+    assert result == render_references(tuple(reversed(inputs)))
+    assert result.unverified_ids == ("unknown",)
+
+
+def test_gbt7714_never_guesses_date_or_type_and_cleans_control_characters():
+    item = paper(title="A\nTitle\x00", published_at="2025", publication_types=("review",))
+    result = render_references(((item, (Alias("doi", "10.1234/abc"),)),))
+    assert "A Title[EB/OL]" in result.gbt7714
+    assert "2025" not in result.gbt7714
+    assert len(result.gbt7714.splitlines()) == 1
+
+
+@pytest.mark.parametrize(
+    ("authors", "expected"),
+    [
+        (("张一", "李二", "王三", "赵四"), "张一, 李二, 王三, 等."),
+        (("A One", "B Two", "C Three", "D Four"), "A One, B Two, C Three, et al."),
+        (("A One", "B Two", "C Three"), "A One, B Two, C Three."),
+    ],
+)
+def test_gbt7714_omits_authors_after_the_third_without_rewriting_names(authors, expected):
+    result = render_references(((paper(authors=authors), (Alias("doi", "10.1234/a"),)),))
+    assert result.gbt7714.startswith("[1] " + expected)
+
+
+def test_gbt7714_chapter_uses_analytic_separator_only_with_known_container():
+    chapter = paper(publication_types=("book-chapter",), authors=(), venue="Handbook")
+    result = render_references(((chapter, (Alias("doi", "10.1234/a"),)),))
+    assert result.gbt7714 == (
+        "[1] An Original Title[M/OL]//Handbook, 2025. https://doi.org/10.1234/a.\n"
+    )
+    result = render_references(((replace(chapter, venue=None), (Alias("doi", "10.1234/a"),)),))
+    assert "//2025" not in result.gbt7714 and "[M/OL]. 2025." in result.gbt7714
 
 
 def test_missing_or_invalid_identifiers_are_separately_reported():

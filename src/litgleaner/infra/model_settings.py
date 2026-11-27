@@ -34,6 +34,7 @@ TASKS: tuple[ModelTask, ...] = (
     "guide",
     "evaluate",
     "profile",
+    "review",
 )
 
 

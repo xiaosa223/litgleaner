@@ -57,7 +57,9 @@ def completed(ctx: AppContext, card: AnswerCard) -> bool:
     )
 
 
-def _question(ctx: AppContext, concept_id: str, name: str, prompt: ReviewPrompt) -> RecallQuestion:
+def recall_question(
+    ctx: AppContext, concept_id: str, name: str, prompt: ReviewPrompt
+) -> RecallQuestion:
     form = prompt.form
     kind: QuestionKind = "understand"
     if prompt.form == "reanswer" and prompt.answers:
@@ -110,7 +112,7 @@ def save(
             created_at=ctx.now_iso(),
             concept_id=concept_id,
             review_key=review_key,
-            review_question=_question(ctx, concept_id, name, prompt),
+            review_question=recall_question(ctx, concept_id, name, prompt),
         )
     )
     return view(ctx, card)

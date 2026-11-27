@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
 import type { TopicSummary } from "../topicView";
-import { backfillText, formFrom, isDirty, LIMITS, profileBody, settingsError, type BackfillPlan, type ProfileForm, type TopicDetail } from "../topicSettings";
+import { addSeedDoi, backfillText, formFrom, isDirty, LIMITS, profileBody, settingsError, type BackfillPlan, type ProfileForm, type TopicDetail } from "../topicSettings";
 import { useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { Wait } from "../Wait";
@@ -51,14 +51,32 @@ function Tracking({ topic, onChanged, goQuery }: { topic: TopicSummary; onChange
 
 function Profile({ detail, onSaved }: { detail: TopicDetail; onSaved: (saved: TopicDetail, changed: boolean) => void }) {
   const toast = useToast();
-  const [form, setForm] = useState<ProfileForm>(() => formFrom(detail));
+  const [form, setForm] = useState<ProfileForm>(() => ({
+    ...formFrom(detail),
+    seed_dois: detail.seed_dois ?? [],
+    seed_collection: detail.seed_collection ?? "",
+  }));
+  const [seedInput, setSeedInput] = useState("");
+  const [seedError, setSeedError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const errorLine = useRef<HTMLDivElement>(null);
-  const dirty = isDirty(form, detail);
+  const normalizedDetail: TopicDetail = {
+    ...detail,
+    seed_dois: detail.seed_dois ?? [],
+    seed_collection: detail.seed_collection ?? null,
+  };
+  const dirty = isDirty(form, normalizedDetail);
   useEffect(() => { if (error) errorLine.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }, [error]);
   const set = (key: "name" | "background" | "content") => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
   const setGoal = (i: number, text: string) => setForm({ ...form, goals: form.goals.map((g, j) => (j === i ? { ...g, text } : g)) });
+  const addSeed = () => {
+    const res = addSeedDoi(form.seed_dois ?? [], seedInput);
+    setSeedError(res.error);
+    if (res.error) return;
+    setForm({ ...form, seed_dois: res.dois });
+    setSeedInput("");
+  };
   const inFlight = useRef(false); // 按钮变灰前的连点也只发一次，否则新目标会被编两次号
   const save = async () => {
     const { body, error: invalid } = profileBody(form);
@@ -94,6 +112,32 @@ function Profile({ detail, onSaved }: { detail: TopicDetail; onSaved: (saved: To
             </div>
           ))}
           {form.goals.length < LIMITS.goals && <button className="ghost sm" onClick={() => setForm({ ...form, goals: [...form.goals, { id: null, text: "" }] })}>添加目标</button>}
+        </div>
+        <div role="group" aria-labelledby="s-seeds" style={{ marginTop: 14 }}>
+          <div className="block-label" id="s-seeds">种子论文（可选，供起草检索词与统计期刊）</div>
+          {(form.seed_dois ?? []).map((doi) => (
+            <div className="query-row" key={doi}>
+              <div className="query-fields two">
+                <span className="anchor-paper">{doi}</span>
+                <button type="button" className="ghost sm" aria-label={`删除种子 ${doi}`}
+                  onClick={() => setForm({ ...form, seed_dois: (form.seed_dois ?? []).filter((d) => d !== doi) })}>删除</button>
+              </div>
+            </div>
+          ))}
+          <div className="query-fields two" style={{ marginTop: 6 }}>
+            <input className="field" aria-label="添加种子 DOI" value={seedInput}
+              onChange={(e) => { setSeedInput(e.target.value); setSeedError(null); }}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addSeed(); } }}
+              placeholder="种子论文 DOI，例如 10.1109/EXAMPLE.2026.0000001" />
+            <button type="button" className="ghost sm" disabled={!seedInput.trim()} onClick={addSeed}>添加种子</button>
+          </div>
+          <Note text={seedError} bad />
+          <div className="form-row" style={{ marginTop: 8 }}>
+            <label htmlFor="s-seed-col">本地文献管理分组（可选）</label>
+            <input id="s-seed-col" className="field" maxLength={200} value={form.seed_collection ?? ""}
+              onChange={(e) => setForm({ ...form, seed_collection: e.target.value })}
+              placeholder="例如 课题/核心文献" />
+          </div>
         </div>
       </fieldset>
       <div ref={errorLine}><Note text={error} bad /></div>

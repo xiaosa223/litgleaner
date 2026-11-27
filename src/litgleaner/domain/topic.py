@@ -38,6 +38,7 @@ class TopicQuery(FrozenModel):
 
 class TopicSeeds(FrozenModel):
     dois: tuple[str, ...] = ()
+    collection: str | None = None
     anchor_dois: tuple[str, ...] = ()
     authors: tuple[str, ...] = ()
 

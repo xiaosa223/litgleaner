@@ -12,6 +12,7 @@ from litgleaner.infra.db.schema import digest, digest_item, feedback, library_en
 from litgleaner.ports.store import FeedbackRecord, LibraryRecord
 
 SAVE_ACTION = "save_to_library"
+_CARD_ACTIONS = (SAVE_ACTION, "dismiss", "queue_for_later")
 
 
 class SqlFeedbackRepo:
@@ -61,7 +62,7 @@ class SqlFeedbackRepo:
         """每篇论文最后一次操作。ULID 按时间递增，同一秒内也有序。"""
         newest = (
             select(feedback.c.paper_id, func.max(feedback.c.id).label("id"))
-            .where(feedback.c.action.in_((SAVE_ACTION, "dismiss")))
+            .where(feedback.c.action.in_(_CARD_ACTIONS))
             .group_by(feedback.c.paper_id)
             .subquery()
         )
@@ -91,7 +92,7 @@ class SqlFeedbackRepo:
     def latest_action(self, paper_id: str) -> str | None:
         rows = self._db.fetch(
             select(feedback.c.action)
-            .where(feedback.c.paper_id == paper_id, feedback.c.action.in_((SAVE_ACTION, "dismiss")))
+            .where(feedback.c.paper_id == paper_id, feedback.c.action.in_(_CARD_ACTIONS))
             .order_by(feedback.c.id.desc())
             .limit(1)
         )

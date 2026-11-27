@@ -78,12 +78,14 @@ def buttons(data: dict[str, Any]) -> list[dict[str, Any]]:
 def test_private_card_has_save_and_dismiss_buttons_with_short_values():
     data = build_card(view(card()))
     assert data["schema"] == "2.0" and data["config"]["update_multi"] is True
-    save, dismiss, doi = buttons(data)
+    save, later, dismiss, doi = buttons(data)
     assert save["text"]["content"] == "加入 Zotero"
     assert save["behaviors"] == [
         {"type": "callback", "value": {"a": "save", "p": "01PAPER", "d": "01DIGEST"}}
     ]
     assert dismiss["behaviors"][0]["value"]["a"] == "dismiss"
+    assert later["text"]["content"] == "稍后读"
+    assert later["behaviors"][0]["value"]["a"] == "later"
     assert doi["behaviors"] == [
         {"type": "open_url", "default_url": "https://doi.org/10.1000/a%20b"}
     ]
@@ -101,16 +103,17 @@ def test_untrusted_text_is_plain_text_and_clipped():
 def test_public_card_has_no_buttons_and_states_replace_buttons():
     assert buttons(build_card(view(to_public_card(card()), visibility="public"))) == []
     saved = build_card(view(card(), states={"01PAPER": "saved"}))
-    assert buttons(saved) == []
+    assert [button["text"]["content"] for button in buttons(saved)] == ["打开原文"]
     assert any(
         "已加入 Zotero" in e["text"]["content"] for e in elements(saved) if e["tag"] == "div"
     )
 
 
-def test_oversized_card_is_a_permanent_error():
+def test_oversized_private_card_stays_bounded_with_reader_notice():
     many = [card(paper_id=f"P{i}", summary="长" * 300, innovation="新" * 300) for i in range(40)]
-    with pytest.raises(PermanentError, match=str(MAX_CARD_BYTES)):
-        FeishuCardRenderer().render(view(*many))
+    rendered = FeishuCardRenderer().render(view(*many))
+    assert len(rendered.body.encode()) <= MAX_CARD_BYTES
+    assert "请在阅读器查看" in rendered.body
 
 
 class FakeIm:

@@ -178,7 +178,7 @@ def test_paused_offline_exports_do_not_mutate_or_read_blobs_or_network(exported,
     assert harness.ctx.store.stats() == before and harness.llm_calls() == calls
 
 
-@pytest.mark.parametrize("format", ["bad", "gbt7714"])
+@pytest.mark.parametrize("format", ["bad", "unknown"])
 def test_unknown_or_unconfigured_reference_formats_are_rejected(exported, format):
     harness, _ids = exported
     with pytest.raises(InvalidRequest):
@@ -225,7 +225,10 @@ def test_download_formats_missing_list_and_headers_match_saved_scope(export_ui):
     view = client.get(BASE + "/references").json()
     assert [paper["id"] for paper in view["needs_verification"]] == [ids["Missing"]]
     assert client.get(BASE + "/references", params={"only_read": True}).json()["total"] == 1
-    assert client.get(BASE + "/exports/refs", params={"format": "gbt7714"}).status_code == 422
+    response = client.get(BASE + "/exports/refs", params={"format": "gbt7714"})
+    assert response.status_code == 200 and response.text.startswith("[1] ")
+    assert response.headers["content-type"] == "text/plain; charset=utf-8"
+    assert response.headers["content-disposition"].endswith('"litgleaner-references.txt"')
     assert client.get(BASE + "/exports/table", params={"tier": "unknown"}).status_code == 422
     assert client.get("/api/topics/missing/references").status_code == 404
 
@@ -249,7 +252,7 @@ def test_cli_stdout_is_machine_readable_and_manual_verification_uses_stderr(expo
 @pytest.mark.parametrize(
     "arguments",
     [
-        ["refs", "--format", "gbt7714"],
+        ["refs", "--format", "unknown"],
         ["table", "--format", "json"],
         ["table", "--tier", "unknown"],
         ["refs", "--topic", "missing"],
@@ -260,3 +263,24 @@ def test_cli_rejects_invalid_inputs_without_traceback(export_ui, arguments):
     topic_args = [] if "--topic" in arguments else ["--topic", TOPIC]
     result = CliRunner().invoke(cli_app, ["export", *arguments, *topic_args])
     assert result.exit_code == 2 and "Traceback" not in result.output
+
+
+@pytest.mark.parametrize("flag", ["--only-read", "--read-only"])
+def test_read_filter_covers_table_and_gbt_cli_and_http(export_ui, flag):
+    harness, ids, client = export_ui
+    before = harness.llm_calls()
+    selected = topic_export.comparison(harness.ctx, TOPIC, only_read=True)
+    assert selected.total == 1 and [row.paper_id for row in selected.rows] == [ids["High"]]
+    runner = CliRunner()
+    refs = runner.invoke(cli_app, ["export", "refs", "--topic", TOPIC, "--format", "gbt7714", flag])
+    assert refs.exit_code == 0, refs.output
+    assert refs.stdout.count("[1]") == 1 and "[2]" not in refs.stdout
+    table = runner.invoke(cli_app, ["export", "table", "--topic", TOPIC, "--format", "csv", flag])
+    assert table.exit_code == 0, table.output
+    assert len(list(csv.reader(io.StringIO(table.stdout)))) == 2
+    client.get("/launch", params={"token": "topic-export"})
+    response = client.get(BASE + "/comparison-table", params={"only_read": True})
+    assert response.status_code == 200 and response.json()["total"] == 1
+    download = client.get(BASE + "/exports/table", params={"only_read": True, "format": "csv"})
+    assert len(list(csv.reader(io.StringIO(download.text)))) == 2
+    assert harness.llm_calls() == before

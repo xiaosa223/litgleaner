@@ -52,6 +52,7 @@ from litgleaner.adapters.sources.rss import RssSource
 from litgleaner.adapters.sources.semantic_scholar import SemanticScholarSource
 from litgleaner.adapters.zotero.fulltext import ZoteroFullText
 from litgleaner.adapters.zotero.local_api import default_key_file, read_local_key
+from litgleaner.adapters.zotero.seed import build_seed_reader as _seed_reader
 from litgleaner.adapters.zotero.source import ZoteroSource
 from litgleaner.adapters.zotero.writer_local import ZoteroLocalLibrary
 from litgleaner.application.context import AppContext, ChannelBinding, RuntimeSettings
@@ -372,6 +373,7 @@ def build_context(
         llm=build_llm(config, store, now, allow_missing_keys=allow_missing_llm_keys),
         channels=_build_channels(config),
         library=build_library(config),
+        seed_reader=_seed_reader(config.sources, config.app.fulltext, config.app.library),
         embedder=build_embedder(config),
         documents=LocalDocumentText(),
         blobs=blobs,

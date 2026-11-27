@@ -12,10 +12,14 @@ from litgleaner.domain.digest import PaperCard, strip_urls
 from litgleaner.domain.identity import Alias, normalize_arxiv_id, normalize_doi
 from litgleaner.domain.paper import Paper
 
-Action = Literal["save_to_library", "dismiss"]
-ACTIONS: tuple[Action, ...] = ("save_to_library", "dismiss")
+Action = Literal["save_to_library", "dismiss", "queue_for_later"]
+ACTIONS: tuple[Action, ...] = ("save_to_library", "dismiss", "queue_for_later")
 # 按钮回调值要短：外部即时通讯渠道都限制回调数据长度。
-_ACTION_CODES: dict[str, Action] = {"save": "save_to_library", "dismiss": "dismiss"}
+_ACTION_CODES: dict[str, Action] = {
+    "save": "save_to_library",
+    "dismiss": "dismiss",
+    "later": "queue_for_later",
+}
 _CODE_OF: dict[Action, str] = {action: code for code, action in _ACTION_CODES.items()}
 _ID = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
 NOTE_TEXT_LIMIT = 2000

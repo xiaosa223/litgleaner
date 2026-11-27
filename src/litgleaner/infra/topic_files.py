@@ -16,6 +16,7 @@ from litgleaner.domain.errors import ConfigError, InvalidRequest
 from litgleaner.domain.glossary import Glossary
 from litgleaner.domain.topic import Topic
 from litgleaner.domain.topic_draft import TopicDraft
+from litgleaner.infra.config_files import topic_aliases
 
 logger = logging.getLogger(__name__)
 
@@ -65,9 +66,30 @@ def _replace(path: Path, content: bytes) -> None:
 
 def _read_topic(path: Path) -> Topic | None:
     try:
-        return Topic.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
-    except (OSError, yaml.YAMLError, ValidationError):
+        return Topic.model_validate(topic_aliases(yaml.safe_load(path.read_text(encoding="utf-8"))))
+    except (OSError, yaml.YAMLError, ValidationError, ConfigError):
         return None
+
+
+def _with_comments(original: bytes, topic: Topic) -> bytes:
+    text = original.decode("utf-8")
+    nodes = yaml.compose(text)
+    comments: dict[str | None, list[str]] = {}
+    blocks = list(nodes.value) if isinstance(nodes, yaml.MappingNode) else []
+    for number, line in enumerate(text.splitlines()):
+        if not line.startswith("#"):
+            continue
+        following = next((key.value for key, _ in blocks if key.start_mark.line > number), None)
+        comments.setdefault(following, []).append(line)
+    output = topic_yaml(topic).decode("utf-8").splitlines()
+    result: list[str] = []
+    for line in output:
+        key = line.split(":", 1)[0] if line and not line[0].isspace() else ""
+        result.extend(comments.pop(key, ()))
+        result.append(line)
+    for remaining in comments.values():
+        result.extend(remaining)
+    return ("\n".join(result) + "\n").encode("utf-8")
 
 
 def _read_glossary(path: Path) -> Glossary | None:
@@ -114,7 +136,8 @@ class TopicFiles:
             raise InvalidRequest("topic_changed_on_disk")
         old_terms: bytes | None = None
         try:
-            _replace(path.with_suffix(".yaml.bak"), path.read_bytes())
+            original = path.read_bytes()
+            _replace(path.with_suffix(".yaml.bak"), original)
             if glossary is not None:
                 old_terms = terms.read_bytes() if terms.exists() else None
                 if old_terms is not None:
@@ -123,7 +146,7 @@ class TopicFiles:
         except OSError:
             raise ConfigError("topic_save_failed") from None
         try:
-            _replace(path, topic_yaml(after))
+            _replace(path, _with_comments(original, after))
         except OSError:
             if glossary is not None:
                 self._restore(terms, old_terms)

@@ -6,10 +6,12 @@
 """
 
 import json
+from dataclasses import replace
 from typing import Any
 from urllib.parse import quote
 
 from litgleaner.domain.digest import DigestView, PaperCard, PublicCard
+from litgleaner.domain.digest_text import private_details, review_details
 from litgleaner.domain.errors import PermanentError
 from litgleaner.domain.library import Action, CardAction, encode_action
 from litgleaner.ports.publisher import Rendered
@@ -19,7 +21,7 @@ MAX_CARD_BYTES = 28_000
 SAVE_LABEL = "加入 Zotero"
 _STATE_TEXT = {
     "saved": "✅ 已加入 Zotero",
-    "queued": "⏳ 已记下，等待加入 Zotero（Zotero 没开时，打开后下次运行自动加入）",
+    "queued": "⏳ 已记下，稍后读",
     "dismissed": "已标记为不感兴趣",
 }
 
@@ -58,6 +60,9 @@ def _lines(card: PaperCard | PublicCard, *, private: bool) -> list[dict[str, Any
     meta = " · ".join(part for part in (authors, card.venue, card.published_at) if part)
     if meta:
         blocks.append(_text(_clip(meta, 200) or "", "notation", "grey"))
+    if private and isinstance(card, PaperCard):
+        blocks.extend(_text(_clip(line) or "") for line in private_details(card))
+        blocks.append(_text("模型概括：", "notation", "grey"))
     for name, value in (
         ("总结", card.summary),
         ("创新", card.innovation),
@@ -80,28 +85,47 @@ def _lines(card: PaperCard | PublicCard, *, private: bool) -> list[dict[str, Any
 
 def _actions(card: PaperCard, view: DigestView) -> list[dict[str, Any]]:
     state = view.states.get(card.paper_id)
-    if state:
-        return [_text(_STATE_TEXT[state], "notation", "green" if state == "saved" else "grey")]
+    status = (
+        [_text(_STATE_TEXT[state], "notation", "green" if state == "saved" else "grey")]
+        if state
+        else []
+    )
     buttons = []
     choices: tuple[tuple[Action, str, str], ...] = (
         ("save_to_library", SAVE_LABEL, "primary_filled"),
+        ("queue_for_later", "稍后读", "default"),
         ("dismiss", "不感兴趣", "default"),
     )
     for action, label, kind in choices:
+        if state == "saved" or (state == "dismissed" and action == "dismiss"):
+            continue
+        if state == "queued" and action == "queue_for_later":
+            continue
         value = encode_action(CardAction(action, card.paper_id, view.digest_id))
         buttons.append(_button(label, kind, {"type": "callback", "value": value}))
     if card.doi:
         url = f"https://doi.org/{quote(card.doi, safe='/')}"
         buttons.append(_button("打开原文", "default", {"type": "open_url", "default_url": url}))
-    return [{"tag": "column_set", "columns": [_column(button) for button in buttons]}]
+    return [*status, {"tag": "column_set", "columns": [_column(button) for button in buttons]}]
 
 
 def _column(element: dict[str, Any]) -> dict[str, Any]:
     return {"tag": "column", "width": "auto", "elements": [element]}
 
 
+def _review_lines(view: DigestView) -> list[dict[str, Any]]:
+    if view.visibility != "private" or view.kind != "review" or view.review is None:
+        return [_text(_clip(line) or "") for line in review_details(view)]
+    summary = replace(view, review=replace(view.review, statements=()))
+    blocks = [_text(_clip(line) or "") for line in review_details(summary)]
+    for statement in view.review.statements:
+        blocks.append(_text("模型概括：" + (_clip(statement.text) or "")))
+        blocks.append(_text("依据论文：" + "、".join(statement.paper_ids), "notation", "grey"))
+    return blocks
+
+
 def build_card(view: DigestView) -> dict[str, Any]:
-    elements: list[dict[str, Any]] = []
+    elements: list[dict[str, Any]] = _review_lines(view)
     for index, card in enumerate(view.cards):
         if index:
             elements.append({"tag": "hr"})
@@ -116,7 +140,10 @@ def build_card(view: DigestView) -> dict[str, Any]:
         # 卡片要在按钮点过之后由程序更新，必须是共享卡片。
         "config": {"update_multi": True},
         "header": {
-            "title": {"tag": "plain_text", "content": f"{view.topic_name} · {view.period}"},
+            "title": {
+                "tag": "plain_text",
+                "content": _clip(f"{view.topic_name} · {view.period}", 200),
+            },
             "template": "blue",
         },
         "body": {"elements": elements},
@@ -125,9 +152,34 @@ def build_card(view: DigestView) -> dict[str, Any]:
 
 class FeishuCardRenderer:
     def render(self, view: DigestView) -> Rendered:
-        body = json.dumps(build_card(view), ensure_ascii=False, separators=(",", ":"))
+        body = _bounded_body(view)
         if len(body.encode("utf-8")) > MAX_CARD_BYTES:
             raise PermanentError(
                 f"飞书卡片超过 {MAX_CARD_BYTES} 字节（{len(body.encode())}），请减小路由的 limit"
             )
         return Rendered(title=f"{view.topic_name} · {view.period}", body=body)
+
+
+def _bounded_body(view: DigestView) -> str:
+    current = view
+    omitted = 0
+    while True:
+        card = build_card(current)
+        if omitted:
+            card["body"]["elements"].append(_text(f"其余 {omitted} 项请在阅读器查看"))
+        body = json.dumps(card, ensure_ascii=False, separators=(",", ":"))
+        if len(body.encode()) <= MAX_CARD_BYTES or current.visibility != "private":
+            return body
+        if current.cards:
+            current = replace(current, cards=current.cards[:-1])
+        elif current.review and current.review.recalls:
+            current = replace(
+                current, review=replace(current.review, recalls=current.review.recalls[:-1])
+            )
+        elif current.review and current.review.statements:
+            current = replace(
+                current, review=replace(current.review, statements=current.review.statements[:-1])
+            )
+        else:
+            return body
+        omitted += 1

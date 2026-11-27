@@ -28,6 +28,8 @@ def _require(ctx: AppContext, topic_id: str) -> Topic:
 def activate_topic(ctx: AppContext, topic_id: str) -> None:
     """只处理之后发现的论文。历史论文要显式 backfill，暂停期间改过定义也一样，避免意外费用。"""
     topic = _require(ctx, topic_id)
+    if not topic.query.terms:
+        raise InvalidRequest("topic_query_missing")
     existing = ctx.store.judgments.get_topic_state(topic_id)
     now = ctx.now_iso()
     unchanged = existing is not None and existing.topic_hash == topic.topic_hash

@@ -23,6 +23,7 @@ ModelTask = Literal[
     "guide",
     "evaluate",
     "profile",
+    "review",
 ]
 
 

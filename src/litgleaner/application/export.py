@@ -42,7 +42,8 @@ def _readme(snapshot: ExportSnapshot, concepts: list[ExportConcept], include_pdf
         "用户回答卡片（含全部修订）、模型评价和掌握程度写在各论文和概念文件中，三种内容分开标明。",
         f"PDF 导出：{'包含已有且校验通过的原 PDF' if include_pdfs else '默认不包含 PDF'}。"
         "缺失与无法读取的 PDF 见 manifest.json。",
-        "references.bib 与 references.csl.json 只收录具有有效标识符的来源元数据；"
+        "references.bib、references.csl.json 与 references.gbt7714.txt "
+        "只收录具有有效标识符的来源元数据；"
         "其余论文列在 NEEDS-VERIFICATION.md，论文 Markdown 仍完整导出。",
         "## 论文",
     ]
@@ -97,6 +98,7 @@ def _content(
     refs = render_references(tuple((item.paper, item.aliases) for item in snapshot.papers))
     yield _text("references.bib", refs.bibtex)
     yield _text("references.csl.json", refs.csl_json)
+    yield _text("references.gbt7714.txt", refs.gbt7714)
     lines = ["# 需要人工核对", "这些论文的标识符缺失、无效或冲突，未进入正式引用文件。"]
     lines += [f"- [{label(id_)}]({export_name('papers', id_)})" for id_ in refs.unverified_ids]
     lines += [f"- {label(warning)}" for warning in refs.warnings]

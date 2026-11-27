@@ -254,8 +254,6 @@ class ModelRuntime:
         with self._lock:
             if not active:
                 pause_topic(self._ctx, topic_id)
-            elif not self._topic(topic_id).query.terms:
-                raise InvalidRequest("topic_query_missing")
             else:
                 activate_topic(self._ctx, topic_id)
 

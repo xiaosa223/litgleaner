@@ -1,10 +1,12 @@
 """选文阶段：生成不可变的 Digest。内容一旦生成，后续改分数也不会变。"""
 
 from collections.abc import Iterable, Mapping
+from math import ceil
 from typing import Any
 
 from ulid import ULID
 
+from litgleaner.application import digest_metadata, digest_review
 from litgleaner.application.cards import build_card
 from litgleaner.application.context import AppContext
 from litgleaner.application.stages.base import Stage
@@ -16,16 +18,21 @@ from litgleaner.ports.store import DigestItem, DigestRecord, JobSpec, RankQuery,
 
 
 def _candidates(ctx: AppContext, route: Route, topic: Topic) -> tuple[ScoredAssessment, ...]:
+    if route.kind == "review":
+        return digest_review.overdue(ctx, route, topic)
     rubric = ctx.rubrics[topic.rubric]
+    overloaded = len(ctx.store.reader.papers_with_status("queued")) > route.backlog_threshold
+    tiers = ("must_read",) if overloaded and "must_read" in route.tiers else route.tiers
+    limit = max(1, ceil(route.limit * route.backlog_scale)) if overloaded else route.limit
     return ctx.store.judgments.rank_candidates(
         RankQuery(
             topic_id=topic.id,
             topic_hash=topic.topic_hash,
             semantic_hash=rubric.semantic_hash,
             policy_hash=ctx.rubric_policy_hash(rubric),
-            tiers=route.tiers,
+            tiers=tiers,
             channel=route.channel,
-            limit=route.limit,
+            limit=limit,
         )
     )
 
@@ -34,10 +41,31 @@ def _route_topics(ctx: AppContext, route: Route) -> tuple[Topic, ...]:
     channel = ctx.channels.get(route.channel)
     if channel is None:
         return ()
+    if route.kind == "review" and channel.visibility != "private":
+        return ()
     topics = expand_topics(route.topic, active_topics(ctx))
     if channel.visibility == "public":
         return tuple(topic for topic in topics if topic.public)
     return topics
+
+
+def _metadata(
+    ctx: AppContext,
+    route: Route,
+    topic: Topic,
+    period: str,
+    found: tuple[ScoredAssessment, ...],
+) -> digest_metadata.DigestMetadata:
+    key = "plans/" + stable_hash([route.id, topic.id, period])
+    if digest_metadata.exists(ctx, key):
+        return digest_metadata.load(ctx, key)
+    metadata = digest_metadata.DigestMetadata(
+        kind=route.kind,
+        backlog_count=len(ctx.store.reader.papers_with_status("queued")),
+        review=digest_review.build(ctx, route, topic, found) if route.kind == "review" else None,
+    )
+    digest_metadata.save(ctx, key, metadata)
+    return metadata
 
 
 class SelectStage(Stage):
@@ -52,7 +80,7 @@ class SelectStage(Stage):
                 if ctx.store.outputs.digest_exists(route.id, topic.id, slot):
                     continue
                 found = _candidates(ctx, route, topic)
-                if found:
+                if found or route.kind == "review":
                     ids = stable_hash([item.assessment.id for item in found])
                     yield JobSpec(
                         key=f"select:{route.id}:{topic.id}:{slot}:{ids}",
@@ -68,7 +96,7 @@ class SelectStage(Stage):
             return
         rubric = ctx.rubrics[topic.rubric]
         found = _candidates(ctx, route, topic)
-        if not found:  # 候选已被同渠道的其他路由或主题取走
+        if not found and route.kind != "review":
             return
         # 能再次成为候选的已推论文，只有临时分推过、现已正式评估升级的
         upgraded = ctx.store.outputs.pushed_in_channel(
@@ -83,4 +111,5 @@ class SelectStage(Stage):
             for scored in found
         ]
         record = DigestRecord(str(ULID()), route.id, topic.id, route.channel, period)
+        digest_metadata.save(ctx, record.id, _metadata(ctx, route, topic, period, found))
         ctx.store.outputs.create_digest(record, items, ctx.now_iso())

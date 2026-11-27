@@ -451,15 +451,20 @@ export const topicApi = {
   previewMap: (id: string) => send<MapPreview>("POST", `${topicPath(id)}/map/preview`, {}),
   startMap: (id: string, planHash: string) => send<MapStatus>("POST", `${topicPath(id)}/map`, { plan_hash: planHash }),
   mapJob: (id: string, jobKey: string) => get<MapStatus>(`${topicPath(id)}/map/jobs/${encodeURIComponent(jobKey)}`),
-  comparison: (id: string, tier?: string) =>
-    get<TopicComparison>(`${topicPath(id)}/comparison-table${tier ? `?tier=${encodeURIComponent(tier)}` : ""}`),
-  downloadTable: (id: string, format: "md" | "csv", tier?: string) => {
-    const q = new URLSearchParams({ format, ...(tier ? { tier } : {}) });
+  comparison: (id: string, tier?: string, onlyRead = false) => {
+    const q = new URLSearchParams();
+    if (tier) q.set("tier", tier);
+    if (onlyRead) q.set("only_read", "true");
+    const suffix = q.toString();
+    return get<TopicComparison>(`${topicPath(id)}/comparison-table${suffix ? `?${suffix}` : ""}`);
+  },
+  downloadTable: (id: string, format: "md" | "csv", tier?: string, onlyRead = false) => {
+    const q = new URLSearchParams({ format, ...(tier ? { tier } : {}), ...(onlyRead ? { only_read: "true" } : {}) });
     return downloadGet(`${topicPath(id)}/exports/table?${q}`);
   },
   references: (id: string, onlyRead = false) =>
     get<TopicReferences>(`${topicPath(id)}/references?only_read=${onlyRead}`),
-  downloadRefs: (id: string, format: "bibtex" | "csl-json", onlyRead = false) =>
+  downloadRefs: (id: string, format: "bibtex" | "csl-json" | "gbt7714", onlyRead = false) =>
     downloadGet(`${topicPath(id)}/exports/refs?${new URLSearchParams({ format, only_read: String(onlyRead) })}`),
   outline: (id: string) => get<OutlineView>(`${topicPath(id)}/outline`),
   previewOutline: (id: string) => send<OutlinePreview>("POST", `${topicPath(id)}/outline/preview`, {}),

@@ -5,15 +5,16 @@
 ## 命令
 
 ```bash
-uv run litgleaner export table --topic example-topic --format md
+uv run litgleaner export table --topic example-topic --format md [--only-read | --read-only]
 uv run litgleaner export table --topic example-topic --format csv --tier must_read,digest
 uv run litgleaner export refs --topic example-topic --format bibtex
 uv run litgleaner export refs --topic example-topic --format csl-json --only-read
+uv run litgleaner export refs --topic example-topic --format gbt7714 --read-only
 ```
 
-标准输出只有选定格式的文件内容，可自行重定向保存。引用命令把需要人工核对的论文编号、标题及格式警告单独写到标准错误，避免混入 BibTeX 或 CSL-JSON。`--only-read` 明确表示只包含阅读状态为 `read` 的论文。
+标准输出只有选定格式的文件内容，可自行重定向保存。引用命令把需要人工核对的论文编号、标题及格式警告单独写到标准错误，避免混入 BibTeX、CSL-JSON 或 GB/T 7714 文本。`--only-read` 与 `--read-only` 为同义选项，明确表示只包含阅读状态为 `read` 的论文；对比表与引用导出均支持只导出已读论文。
 
-架构示例中的 `--read-only` 尚未定义语义，本实现不把它默认为已读筛选；CLI 暂不接受这个选项。GB/T 7714 按 ADR 0009 是可选适配器，当前未配置，不接受 `gbt7714` 格式；不把其他格式伪装成合规的国标引用。
+`gbt7714` 为确定性纯本地格式化器：只使用已核验的 DOI / arXiv 与来源元数据生成按序号排列的 GB/T 7714-2015 条目；标识符缺失或存在歧义的条目仍归入 `needs_verification` 单列核对，不做猜测补全。
 
 ## API
 
@@ -21,12 +22,12 @@ uv run litgleaner export refs --topic example-topic --format csl-json --only-rea
 
 | 路径 | 结果 |
 |---|---|
-| `/api/topics/{topic_id}/comparison-table?tier=must_read,digest` | JSON 对比行、课题指纹、筛选前总数和选定等级 |
-| `/api/topics/{topic_id}/exports/table?format=md` | Markdown 下载；`format=csv` 返回 CSV |
-| `/api/topics/{topic_id}/references` | 引用内容、格式警告和 `needs_verification` 原始元数据列表 |
-| `/api/topics/{topic_id}/exports/refs?format=bibtex` | 纯 BibTeX 下载；`format=csl-json` 返回 CSL-JSON |
+| `/api/topics/{topic_id}/comparison-table?tier=must_read,digest&only_read=false` | JSON 对比行、课题指纹、筛选前总数和选定等级 |
+| `/api/topics/{topic_id}/exports/table?format=md&only_read=false` | Markdown 下载；`format=csv` 返回 CSV |
+| `/api/topics/{topic_id}/references` | 引用内容（含 `bibtex`、`csl_json`、`gbt7714`）、格式警告和 `needs_verification` 原始元数据列表 |
+| `/api/topics/{topic_id}/exports/refs?format=bibtex` | 纯 BibTeX 下载；`format=csl-json` 返回 CSL-JSON；`format=gbt7714` 返回 GB/T 7714-2015 纯文本 `.txt` |
 
-两个引用接口支持 `only_read=true`。下载使用固定 ASCII 文件名、`Cache-Control: no-store` 和 `X-Content-Type-Options: nosniff`；纯引用下载的 `X-Litgleaner-Needs-Verification` 表示被单列核对的条目数，具体名单从对应课题的 `/references` 读取。JSON 视图也可作为带核对名单的完整导出保存。未知课题返回 404，无效等级或格式返回 422。
+对比与引用接口均支持 `only_read=true`。下载使用固定 ASCII 文件名、`Cache-Control: no-store` 和 `X-Content-Type-Options: nosniff`；纯引用下载的 `X-Litgleaner-Needs-Verification` 表示被单列核对的条目数，具体名单从对应课题的 `/references` 读取。JSON 视图也可作为带核对名单的完整导出保存。未知课题返回 404，无效等级或格式返回 422。
 
 ## 范围与来源
 
@@ -39,4 +40,4 @@ uv run litgleaner export refs --topic example-topic --format csl-json --only-rea
 - Markdown 对 HTML、表格分隔符、换行和链接语法转义；CSV 使用标准字段转义，并防止标题或编号被表格软件解释成公式。
 - 正式引用复用 [个人导出](PERSONAL-EXPORT.md) 的来源元数据渲染器，只使用有效且无歧义的标识符。缺失或冲突标识符单列核对；不联网补全、不猜作者姓/名或书目信息。
 
-课题页查看和下载按钮尚未接线。[综述骨架](OUTLINE.md) 使用独立 `outline` 按需任务，需预览和显式确认，不由这些只读请求触发。
+课题页“对比与综述”标签已接入全部查看、只看已读筛选及下载按钮。[综述骨架](OUTLINE.md) 使用独立 `outline` 按需任务，需预览和显式确认，不由这些只读请求触发。

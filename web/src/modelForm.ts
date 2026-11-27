@@ -1,7 +1,7 @@
 // 模型原地配置的纯逻辑：预设、表单校验、请求体、状态摘要（第 15.4、15.5 节，docs/MODEL-SETUP.md）。
 // 预设只填协议和地址；模型名从提供方的列表里选，价格能从列表读到就自动填，读不到就留空记为未知（ADR 0013）。
 
-export type ModelTask = "triage" | "extract" | "assess" | "translate" | "ask" | "map" | "outline" | "relate" | "draft" | "guide" | "evaluate" | "profile";
+export type ModelTask = "triage" | "extract" | "assess" | "translate" | "ask" | "map" | "outline" | "relate" | "draft" | "guide" | "evaluate" | "profile" | "review";
 
 export const TASKS: { task: ModelTask; label: string; hint: string }[] = [
   { task: "translate", label: "翻译", hint: "阅读时按段落翻译" },
@@ -16,6 +16,7 @@ export const TASKS: { task: ModelTask; label: string; hint: string }[] = [
   { task: "map", label: "课题地图", hint: "把调研到的论文分组" },
   { task: "outline", label: "综述骨架", hint: "根据已读论文起草综述提纲" },
   { task: "relate", label: "论文关系核实", hint: "核对两篇论文之间的关系" },
+  { task: "review", label: "主题周报回顾", hint: "每周把各课题新进展与到期记忆整理成简短回顾" },
 ];
 const ALL_TASKS = TASKS.map((item) => item.task);
 export const taskLabel = (task: string) => TASKS.find((item) => item.task === task)?.label ?? task;

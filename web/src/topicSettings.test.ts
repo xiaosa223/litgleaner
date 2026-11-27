@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { backfillText, formFrom, isDirty, profileBody, settingsError, type TopicDetail } from "./topicSettings.ts";
+import { addSeedDoi, backfillText, formFrom, isDirty, profileBody, settingsError, type TopicDetail } from "./topicSettings.ts";
 
 const detail: TopicDetail = {
   id: "t", name: "脑电", background: "背景", content: "内容",
@@ -52,4 +52,16 @@ test("回填说明：没有要筛的、费用未知、有估价", () => {
 test("被课题调研持有的论文单独说明，不算进要重新筛选的篇数", () => {
   assert.match(backfillText({ papers: 0, estimated_usd: null, plan: "p", held: 70 }), /70 篇正由课题调研处理/);
   assert.match(backfillText({ papers: 3, estimated_usd: 0.001, plan: "p", held: 2 }), /3 篇.*另有 2 篇/);
+});
+
+test("可选种子 DOI 与本地分组在编辑表与请求体里往返并做 DOI 校验", () => {
+  const withSeeds: TopicDetail = { ...detail, seed_dois: ["10.1000/a"], seed_collection: "课题/核心" };
+  const form = formFrom(withSeeds);
+  assert.equal(isDirty(form, withSeeds), false);
+  const added = addSeedDoi(form.seed_dois ?? [], "https://doi.org/10.1000/B");
+  assert.equal(added.error, null);
+  assert.deepEqual(added.dois, ["10.1000/a", "10.1000/b"]);
+  assert.match(addSeedDoi(added.dois, "not-a-doi").error!, /DOI/);
+  assert.equal(isDirty({ ...form, seed_dois: added.dois }, withSeeds), true);
+  assert.deepEqual(profileBody({ ...form, seed_dois: added.dois, seed_collection: "  " }).body?.seed_collection, null);
 });

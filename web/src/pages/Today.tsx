@@ -95,7 +95,8 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
         <section>
           <h2 className="block-title">
             待读 {queued.length}
-            {queued.length > QUEUE_LIMIT && <a className="more" onClick={() => navigate(paths.library)}>全部</a>}
+            {queued.length >= 10 && <span className="tag" style={{ marginLeft: 8, fontWeight: 400 }}>积压较多，可先读必读篇</span>}
+            {queued.length > QUEUE_LIMIT && <a className="more" onClick={() => navigate(`${paths.library}?status=queued`)}>全部</a>}
           </h2>
           {queued.slice(0, QUEUE_LIMIT).map((item) => <PaperCard key={item.paper_id} item={item} onChange={reload} />)}
         </section>

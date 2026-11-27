@@ -94,6 +94,33 @@ class SqlOutputRepo:
         row = rows[0]
         return DigestRecord(row.id, row.route_id, row.topic_id, row.channel, row.period)
 
+    def pushes_since(self, since: str, topic_id: str, channel: str) -> tuple[RecentPush, ...]:
+        rows = self._db.fetch(
+            select(
+                digest.c.id,
+                digest.c.topic_id,
+                digest.c.period,
+                delivery.c.updated_at,
+                digest_item.c.paper_id,
+                digest_item.c.card,
+            )
+            .join(digest_item, digest_item.c.digest_id == digest.c.id)
+            .join(delivery, delivery.c.digest_id == digest.c.id)
+            .where(
+                digest.c.topic_id == topic_id,
+                delivery.c.channel == channel,
+                delivery.c.status == "sent",
+                delivery.c.updated_at >= since,
+            )
+            .order_by(delivery.c.updated_at.desc(), digest.c.id.desc(), digest_item.c.position)
+        )
+        return tuple(
+            RecentPush(
+                row.id, row.topic_id, row.period, row.updated_at, row.paper_id, json.loads(row.card)
+            )
+            for row in rows
+        )
+
     def digest_cards(self, digest_id: str) -> tuple[Mapping[str, Any], ...]:
         rows = self._db.fetch(
             select(digest_item.c.card)

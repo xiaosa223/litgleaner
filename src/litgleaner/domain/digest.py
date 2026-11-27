@@ -21,6 +21,44 @@ class MatchedTopic:
 
 
 @dataclass(frozen=True)
+class DigestGoalLink:
+    goal_id: str
+    goal_text: str
+    reuse: str
+
+
+@dataclass(frozen=True)
+class DigestQuote:
+    quote: str
+    page: int | None = None
+
+
+@dataclass(frozen=True)
+class ReviewStatement:
+    text: str
+    paper_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ReviewRecall:
+    concept_id: str
+    name: str
+    question: str | None
+    answer: str | None = None
+    paper_id: str | None = None
+    paper_title: str | None = None
+
+
+@dataclass(frozen=True)
+class ReviewDigest:
+    pushed_count: int = 0
+    read_count: int = 0
+    overdue_ids: tuple[str, ...] = ()
+    statements: tuple[ReviewStatement, ...] = ()
+    recalls: tuple[ReviewRecall, ...] = ()
+
+
+@dataclass(frozen=True)
 class PaperCard:
     paper_id: str
     title: str
@@ -43,6 +81,9 @@ class PaperCard:
     undetermined: tuple[str, ...] = ()  # 无法判断的维度名称；不在公开白名单里
     upgraded: bool = False  # 之前以临时分推过，读完全文后升级再推一次
     matched_topics: tuple[MatchedTopic, ...] = ()  # 随推送冻结，仅用于私有渠道
+    goal_links: tuple[DigestGoalLink, ...] = ()
+    sourced_quotes: tuple[DigestQuote, ...] = ()
+    fulltext_access: Literal["oa", "campus", "missing"] = "missing"
 
 
 @dataclass(frozen=True)
@@ -90,3 +131,6 @@ class DigestView:
     visibility: str
     cards: tuple[PaperCard | PublicCard, ...]
     states: Mapping[str, PaperState] = field(default_factory=dict)  # 键是 paper_id
+    kind: Literal["digest", "review"] = "digest"
+    backlog_count: int = 0
+    review: ReviewDigest | None = None

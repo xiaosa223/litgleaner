@@ -40,10 +40,12 @@ def test_empty_export_is_useful_without_models_or_budget_and_does_not_mutate(har
         "README.md",
         "references.bib",
         "references.csl.json",
+        "references.gbt7714.txt",
         "NEEDS-VERIFICATION.md",
         "manifest.json",
     }
     assert json.loads(files["references.csl.json"]) == []
+    assert files["references.gbt7714.txt"] == b""
     manifest = json.loads(files["manifest.json"])
     assert manifest["papers"] == manifest["concepts"] == 0
     assert manifest["answer_cards"] == 0
@@ -92,6 +94,7 @@ def test_all_papers_and_versions_export_with_explicit_field_sources(harness):
     assert export_name("papers", other) in files
     assert ctx.store.stats() == before and harness.llm_calls() == 0
     assert json.loads(files["references.csl.json"])[0]["DOI"] == "10.1000/export"
+    assert "https://doi.org/10.1000/export" in files["references.gbt7714.txt"].decode()
     assert other in files["NEEDS-VERIFICATION.md"].decode()
 
 

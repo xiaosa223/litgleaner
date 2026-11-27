@@ -1,16 +1,27 @@
 // 课题设置：研究描述的编辑表、启用与暂停、按新描述重新筛选已有论文（第 7.1、7.3 节）。
 // 纯函数，可单测。接口说明见 docs/TOPIC-DRAFT.md。
+import { parseDoi } from "./topicQuery.ts";
 import { money, type TopicSummary } from "./topicView.ts";
 
 /** GET /api/topics/{id} */
 export interface TopicDetail {
   id: string; name: string; background: string; content: string;
   goals: { id: string; text: string }[]; status: TopicSummary["status"]; terms: number;
+  seed_dois?: string[];
+  seed_collection?: string | null;
 }
 
-export interface ProfileForm { name: string; background: string; content: string; goals: { id: string | null; text: string }[] }
+export interface ProfileForm {
+  name: string; background: string; content: string; goals: { id: string | null; text: string }[];
+  seed_dois?: string[];
+  seed_collection?: string;
+}
 
-export interface ProfileBody { name: string; background: string; content: string; goals: { id: string | null; text: string }[] }
+export interface ProfileBody {
+  name: string; background: string; content: string; goals: { id: string | null; text: string }[];
+  seed_dois?: string[];
+  seed_collection?: string | null;
+}
 
 export interface BackfillPlan { papers: number; estimated_usd: number | null; plan: string; held?: number }
 
@@ -20,12 +31,24 @@ export const LIMITS = { name: 100, text: 8000, goal: 1000, goals: 20 } as const;
 export const formFrom = (topic: TopicDetail): ProfileForm => ({
   name: topic.name, background: topic.background, content: topic.content,
   goals: topic.goals.map((goal) => ({ id: goal.id, text: goal.text })),
+  ...(topic.seed_dois !== undefined ? { seed_dois: [...topic.seed_dois] } : {}),
+  ...(topic.seed_collection !== undefined ? { seed_collection: topic.seed_collection ?? "" } : {}),
 });
 
 const clean = (form: ProfileForm): ProfileBody => ({
   name: form.name.trim(), background: form.background.trim(), content: form.content.trim(),
   goals: form.goals.map((goal) => ({ id: goal.id, text: goal.text.trim() })).filter((goal) => goal.text),
+  ...(form.seed_dois !== undefined ? { seed_dois: form.seed_dois.map((d) => d.trim()).filter(Boolean) } : {}),
+  ...(form.seed_collection !== undefined ? { seed_collection: form.seed_collection.trim() || null } : {}),
 });
+
+export function addSeedDoi(current: readonly string[], raw: string): { dois: string[]; error: string | null } {
+  const doi = parseDoi(raw);
+  if (!doi) return { dois: [...current], error: "请输入有效 DOI，例如 10.1109/EXAMPLE.2026.0000001" };
+  if (current.includes(doi)) return { dois: [...current], error: "这个种子 DOI 已经在列表里了。" };
+  if (current.length >= 20) return { dois: [...current], error: "种子 DOI 最多 20 篇。" };
+  return { dois: [...current, doi], error: null };
+}
 
 export const isDirty = (form: ProfileForm, topic: TopicDetail) =>
   JSON.stringify(clean(form)) !== JSON.stringify(clean(formFrom(topic)));

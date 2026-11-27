@@ -90,9 +90,12 @@ def _download(text: str, filename: str, media_type: str, missing: int = 0) -> Re
 def _install_topic_exports(app: FastAPI) -> None:
     @app.get("/api/topics/{topic_id}/comparison-table")
     def table_view(
-        ctx: Context, topic_id: str, tier: str | None = Query(default=None, max_length=1000)
+        ctx: Context,
+        topic_id: str,
+        tier: str | None = Query(default=None, max_length=1000),
+        only_read: bool = False,
     ) -> TopicComparison:
-        return comparison(ctx, topic_id, tier=tier)
+        return comparison(ctx, topic_id, tier=tier, only_read=only_read)
 
     @app.get("/api/topics/{topic_id}/exports/table")
     def table_download(
@@ -100,8 +103,9 @@ def _install_topic_exports(app: FastAPI) -> None:
         topic_id: str,
         format: TableFormat = "md",
         tier: str | None = Query(default=None, max_length=1000),
+        only_read: bool = False,
     ) -> Response:
-        result = comparison(ctx, topic_id, tier=tier)
+        result = comparison(ctx, topic_id, tier=tier, only_read=only_read)
         kind = "text/markdown" if format == "md" else "text/csv"
         return _download(table_text(result, format), f"litgleaner-comparison.{format}", kind)
 
@@ -114,8 +118,8 @@ def _install_topic_exports(app: FastAPI) -> None:
         ctx: Context, topic_id: str, format: ReferenceFormat = "bibtex", only_read: bool = False
     ) -> Response:
         result = references(ctx, topic_id, only_read=only_read)
-        suffix = "bib" if format == "bibtex" else "csl.json"
-        kind = "text/plain" if format == "bibtex" else "application/json"
+        suffix = {"bibtex": "bib", "csl-json": "csl.json", "gbt7714": "txt"}[format]
+        kind = "application/json" if format == "csl-json" else "text/plain"
         return _download(
             reference_text(result, format),
             f"litgleaner-references.{suffix}",

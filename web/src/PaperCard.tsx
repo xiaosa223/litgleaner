@@ -60,7 +60,7 @@ export function PaperCard({ item, onChange, showTopic = true }: { item: InboxIte
       <div className="pcard-top">
         <h3 className="pcard-title">
           <button className="title-link" onClick={() => open(item)}>{item.title}</button>
-          {!item.has_pdf && <> <MissingPdf /></>}
+          {item.has_pdf ? <> <span className="badge b-state">已有 PDF</span></> : <> <MissingPdf />{item.doi && <span className="tag" style={{ marginLeft: 4 }}>需补全文</span>}</>}
         </h3>
         <Score item={item} />
       </div>

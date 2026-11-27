@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from litgleaner.application.context import AppContext
 from litgleaner.domain.errors import ConfigError, InvalidRequest
 from litgleaner.domain.glossary import Glossary
+from litgleaner.domain.identity import normalize_doi
 from litgleaner.domain.topic import Topic, TopicGoal
 from litgleaner.ports.topic_settings import GoalText, TopicFields, TopicProfile
 
@@ -108,10 +109,27 @@ def revise_topic(before: Topic, profile: TopicProfile) -> Topic:
                 "background": background,
                 "content": content,
                 "goals": [{"id": i, "text": goal.text} for i, goal in zip(ids, goals, strict=True)],
+                "seeds": _revised_seeds(before, profile),
             }
         )
     except ValidationError:
         raise InvalidRequest("topic_invalid") from None
+
+
+def _revised_seeds(before: Topic, profile: TopicProfile) -> dict[str, object]:
+    seeds = before.seeds.model_dump()
+    if not profile.update_seeds:
+        return seeds
+    if profile.seed_dois is not None:
+        normalized = []
+        for value in profile.seed_dois:
+            doi = normalize_doi(value)
+            if doi is None:
+                raise InvalidRequest("anchor_doi_invalid")
+            normalized.append(doi)
+        seeds["dois"] = tuple(dict.fromkeys(normalized))
+    seeds["collection"] = (profile.seed_collection or "").strip() or None
+    return seeds
 
 
 def topic_summaries(ctx: AppContext) -> tuple[TopicSummary, ...]:

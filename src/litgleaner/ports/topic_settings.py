@@ -33,6 +33,9 @@ class TopicProfile:
     background: str
     content: str
     goals: tuple[GoalText, ...]
+    seed_dois: tuple[str, ...] | None = None
+    seed_collection: str | None = None
+    update_seeds: bool = False
 
 
 @dataclass(frozen=True)

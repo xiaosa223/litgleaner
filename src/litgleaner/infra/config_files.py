@@ -9,6 +9,19 @@ from pydantic import ValidationError
 
 from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.errors import ConfigError
+from litgleaner.domain.topic import Topic
+
+
+def topic_aliases(data: Any) -> Any:
+    if not isinstance(data, dict) or not isinstance(data.get("seeds"), dict):
+        return data
+    seeds = dict(data["seeds"])
+    if "zotero_collection" in seeds:
+        alias = seeds.pop("zotero_collection")
+        if seeds.get("collection") is not None and seeds["collection"] != alias:
+            raise ConfigError("seeds.collection 与 zotero_collection 冲突")
+        seeds["collection"] = alias
+    return {**data, "seeds": seeds}
 
 
 def read_config_file(path: Path) -> Any:
@@ -24,6 +37,7 @@ def read_config_file(path: Path) -> Any:
 
 def load_config_file[ModelT: FrozenModel](path: Path, model: type[ModelT]) -> ModelT:
     try:
-        return model.model_validate(read_config_file(path))
+        data = read_config_file(path)
+        return model.model_validate(topic_aliases(data) if model is Topic else data)
     except ValidationError as error:
         raise ConfigError(f"配置文件 {path} 校验失败：\n{error}") from error

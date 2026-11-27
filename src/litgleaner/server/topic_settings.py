@@ -27,6 +27,8 @@ class TopicDetail(BaseModel):
     goals: tuple[TopicGoal, ...]
     status: str
     terms: int
+    seed_dois: tuple[str, ...] = ()
+    seed_collection: str | None = None
 
 
 class GoalBody(BaseModel):
@@ -41,10 +43,28 @@ class ProfileBody(BaseModel):
     background: _Text
     content: _Text
     goals: list[GoalBody] = Field(min_length=1, max_length=MAX_GOALS)
+    seed_dois: tuple[str, ...] | None = None
+    seed_collection: str | None = None
+    update_seeds: bool = False
 
     def profile(self) -> TopicProfile:
         goals = tuple(GoalText(goal.id, goal.text) for goal in self.goals)
-        return TopicProfile(self.name, self.background, self.content, goals)
+        update_seeds = (
+            self.update_seeds
+            if "update_seeds" in self.model_fields_set
+            else (
+                "seed_dois" in self.model_fields_set or "seed_collection" in self.model_fields_set
+            )
+        )
+        return TopicProfile(
+            self.name,
+            self.background,
+            self.content,
+            goals,
+            self.seed_dois,
+            self.seed_collection,
+            update_seeds,
+        )
 
 
 class TopicStatus(BaseModel):
@@ -87,6 +107,8 @@ def _detail(ctx: Context, topic: Topic) -> TopicDetail:
         goals=topic.goals,
         status=_status(ctx, topic.id),
         terms=len(topic.query.terms),
+        seed_dois=topic.seeds.dois,
+        seed_collection=topic.seeds.collection,
     )
 
 

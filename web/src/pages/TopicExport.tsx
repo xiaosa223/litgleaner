@@ -195,15 +195,20 @@ function PaperComparison({ row, onChange }: { row: ComparisonRow; onChange: () =
 function ComparisonSection({ topicId, onDownload }: {
   topicId: string; onDownload: (task: () => Promise<Blob>, filename: string) => void;
 }) {
-  const [tableState, reloadTable] = useAsync(() => topicApi.comparison(topicId), [topicId]);
+  const [cmpFilter, setCmpFilter] = useQueryField("cmp", "all", ["all", "read"] as const, "push");
+  const onlyRead = cmpFilter === "read";
+  const [tableState, reloadTable] = useAsync(() => topicApi.comparison(topicId, undefined, onlyRead), [topicId, onlyRead]);
   return (
     <section style={{ marginBottom: 28 }}>
       <div className="route-head">
         <b>方法对比表</b>
         {tableState.state === "ready" && <span className="route-count">{tableState.data.total} 篇</span>}
+        <label className="tag" style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 8 }}>
+          <input type="checkbox" checked={onlyRead} onChange={(e) => setCmpFilter(e.target.checked ? "read" : "all")} />仅已读论文
+        </label>
         <div className="row" style={{ marginTop: 0, marginLeft: "auto" }}>
-          <button className="ghost sm" onClick={() => onDownload(() => topicApi.downloadTable(topicId, "md"), `litgleaner-${topicId}-comparison.md`)}>导出 Markdown</button>
-          <button className="ghost sm" onClick={() => onDownload(() => topicApi.downloadTable(topicId, "csv"), `litgleaner-${topicId}-comparison.csv`)}>导出 CSV</button>
+          <button className="ghost sm" onClick={() => onDownload(() => topicApi.downloadTable(topicId, "md", undefined, onlyRead), `litgleaner-${topicId}-comparison.md`)}>导出 Markdown</button>
+          <button className="ghost sm" onClick={() => onDownload(() => topicApi.downloadTable(topicId, "csv", undefined, onlyRead), `litgleaner-${topicId}-comparison.csv`)}>导出 CSV</button>
         </div>
       </div>
       {tableState.state === "loading" && <div className="view-msg"><Wait>正在整理对比表…</Wait></div>}
@@ -244,8 +249,12 @@ function ReferencesSection({ topicId, onDownload }: {
           {refsState.state === "ready" && refsState.data.references.bibtex && (
             <button className="ghost sm" onClick={() => void navigator.clipboard.writeText(refsState.data.references.bibtex).then(() => toast("已复制 BibTeX"), () => toast("复制失败"))}>复制 BibTeX</button>
           )}
+          {refsState.state === "ready" && refsState.data.references.gbt7714 && (
+            <button className="ghost sm" onClick={() => void navigator.clipboard.writeText(refsState.data.references.gbt7714!).then(() => toast("已复制 GB/T 7714"), () => toast("复制失败"))}>复制 GB/T 7714</button>
+          )}
           <button className="ghost sm" onClick={() => onDownload(() => topicApi.downloadRefs(topicId, "bibtex", onlyRead), `litgleaner-${topicId}.bib`)}>下载 .bib</button>
           <button className="ghost sm" onClick={() => onDownload(() => topicApi.downloadRefs(topicId, "csl-json", onlyRead), `litgleaner-${topicId}.csl.json`)}>下载 CSL-JSON</button>
+          <button className="ghost sm" onClick={() => onDownload(() => topicApi.downloadRefs(topicId, "gbt7714", onlyRead), `litgleaner-${topicId}-gbt7714.txt`)}>下载 GB/T 7714</button>
         </div>
       </div>
       {refsState.state === "loading" && <div className="view-msg"><Wait>正在整理引用…</Wait></div>}

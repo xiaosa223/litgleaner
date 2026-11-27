@@ -1,6 +1,7 @@
 """纯文本渲染。公开卡片没有的字段不会出现。"""
 
 from litgleaner.domain.digest import DigestView, PaperCard, PublicCard
+from litgleaner.domain.digest_text import private_details, review_details
 from litgleaner.ports.publisher import Rendered
 
 
@@ -14,6 +15,11 @@ def _card_lines(card: PaperCard | PublicCard, *, private: bool) -> list[str]:
         lines.append("来源：" + " ".join(part for part in (card.venue, card.published_at) if part))
     if card.doi:
         lines.append(f"https://doi.org/{card.doi}")
+    if private and isinstance(card, PaperCard):
+        lines.extend(private_details(card))
+        lines.append("模型概括：")
+    if card.summary:
+        lines.append(f"总结：{card.summary}")
     if card.innovation:
         lines.append(f"创新：{card.innovation}")
     if card.conclusion:
@@ -44,4 +50,4 @@ class PlainTextRenderer:
             "\n".join([*_card_lines(card, private=view.visibility == "private"), *_notes(card)])
             for card in view.cards
         ]
-        return Rendered(title=title, body="\n\n".join([title, *blocks]))
+        return Rendered(title=title, body="\n\n".join([title, *review_details(view), *blocks]))

@@ -21,6 +21,7 @@ TASKS = {
     "guide",
     "evaluate",
     "profile",
+    "review",
 }
 
 

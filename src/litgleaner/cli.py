@@ -9,7 +9,7 @@ from typing import Annotated
 
 import typer
 
-from litgleaner import cli_library, cli_shared
+from litgleaner import cli_library, cli_shared, cli_topic
 from litgleaner.application.delivery_ops import resolve_delivery, unresolved_deliveries
 from litgleaner.application.pipeline import ON_DEMAND_NAMES, STAGE_NAMES, run_pipeline
 from litgleaner.application.rubric_ops import reassess, rescore
@@ -26,7 +26,7 @@ from litgleaner.cli_shared import echo as _echo
 from litgleaner.cli_shared import friendly as _friendly
 from litgleaner.cli_shared import load_or_exit as _config
 from litgleaner.cli_shared import run_lock as _run_lock
-from litgleaner.domain.errors import ConfigError, LitGleanerError
+from litgleaner.domain.errors import ConfigError, InvalidRequest, LitGleanerError
 from litgleaner.infra.db.backup import check_snapshot, create_snapshot, upgrade_with_backup
 from litgleaner.infra.db.migrate import is_up_to_date
 from litgleaner.service import Service, open_in_browser, watch_stdin
@@ -56,7 +56,7 @@ for name, group in (
 app.command("stale")(stale_command)
 app.command("reextract")(cli_library.reextract_command)
 app.command("reparse")(cli_library.reparse_command)
-topic_app.command("draft")(cli_shared.topic_draft_command)
+topic_app.command("draft")(cli_topic.draft_command)
 SinceOption = cli_shared.SinceOption
 
 
@@ -207,7 +207,10 @@ def topic_list(config: ConfigOption = _DEFAULT_CONFIG) -> None:
 @_friendly
 def topic_activate(topic_id: str, config: ConfigOption = _DEFAULT_CONFIG) -> None:
     """启用主题。只处理之后发现的论文，历史论文用 backfill。"""
-    activate_topic(_context(config), topic_id)
+    try:
+        activate_topic(_context(config), topic_id)
+    except InvalidRequest as error:
+        raise _fail(error) from error
     _echo(f"已启用 {topic_id}")
 
 

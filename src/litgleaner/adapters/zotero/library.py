@@ -19,6 +19,7 @@ from litgleaner.adapters.common.capture import CapturedSqlReader, SqlReader
 from litgleaner.adapters.zotero.discovery import DB_NAME
 from litgleaner.adapters.zotero.mapping import item_arxiv, item_doi
 from litgleaner.domain.errors import ConfigError, SchemaChanged, TransientError
+from litgleaner.ports.seed_library import SeedEntry
 
 _CHUNK = 500
 _REGULAR = (
@@ -111,6 +112,27 @@ class LocalLibrary:
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = data_dir
 
+    def read_collection(self, collection: str) -> tuple[SeedEntry, ...]:
+        try:
+            with snapshot(self.data_dir) as connection:
+                ids = _seed_collection_ids(connection, collection)
+                if not ids:
+                    return ()
+                clause = (
+                    "AND i.itemID IN (SELECT itemID FROM collectionItems "
+                    f"WHERE collectionID IN ({_marks(ids)}))"
+                )
+                rows = connection.execute(
+                    _ITEMS.format(collection=clause), ["", *ids, -1]
+                ).fetchall()
+                return tuple(
+                    _seed(item)
+                    for item in _load_items(connection, rows)
+                    if str(item.get("title", "")).strip()
+                )
+        except (OSError, sqlite3.Error, ConfigError, SchemaChanged, TransientError):
+            return ()
+
     def recent_items(
         self, *, after: str, limit: int, collection: str | None
     ) -> list[dict[str, Any]]:
@@ -150,6 +172,42 @@ class LocalLibrary:
 
 def _marks(values: Sequence[Any]) -> str:
     return ",".join("?" for _ in values)
+
+
+def _seed(item: dict[str, Any]) -> SeedEntry:
+    return SeedEntry(
+        title=item["title"],
+        abstract=item.get("abstractNote"),
+        doi=item_doi(item),
+        preprint_id=item_arxiv(item),
+        venue=item.get("publicationTitle") or item.get("proceedingsTitle"),
+        issn=item.get("ISSN"),
+    )
+
+
+def _seed_collection_ids(db: sqlite3.Connection, collection: str) -> list[int]:
+    parts = collection.split("/")
+    if not all(parts):
+        return []
+    rows = db.execute(
+        "SELECT c.collectionID, c.key, c.collectionName, c.parentCollectionID "
+        "FROM collections c JOIN libraries l ON l.libraryID=c.libraryID WHERE l.type='user'"
+    ).fetchall()
+    if len(parts) == 1:
+        keyed = [int(row[0]) for row in rows if row[1] == collection]
+        named = [int(row[0]) for row in rows if row[2] == collection]
+        selected = keyed or named
+        return selected if len(selected) == 1 else []
+    parents: list[int | None] = [None]
+    for part in parts:
+        candidates = [row for row in rows if row[3] in parents]
+        keyed = [int(row[0]) for row in candidates if row[1] == part]
+        named = [int(row[0]) for row in candidates if row[2] == part]
+        selected = keyed or named
+        if len(selected) != 1:
+            return []
+        parents = list(selected)
+    return selected
 
 
 def _collection_ids(db: SqlReader, collection: str) -> list[int]:

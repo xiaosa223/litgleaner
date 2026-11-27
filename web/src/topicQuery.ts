@@ -16,10 +16,15 @@ export interface TopicQuery {
   anchors?: string[]; anchor_papers?: AnchorPaper[];
 }
 
-export interface DraftView { topic_id: string; draft: QueryDraft | null; stale: boolean; current: TopicQuery; glossary: GlossaryItem[] }
+export interface SuggestedVenue { venue: string; issn: string | null; count: number; matched_sets: string[] }
+export interface DraftView {
+  topic_id: string; draft: QueryDraft | null; stale: boolean; current: TopicQuery; glossary: GlossaryItem[];
+  suggested_venues?: SuggestedVenue[];
+}
 export interface DraftPreview {
   topic_id: string; plan_hash: string; estimated_usd: number | null; cached: boolean;
   seed_titles: string[]; seeds_missing: string[]; current: TopicQuery;
+  suggested_venues?: SuggestedVenue[];
 }
 export interface DraftStatus { job_key: string; status: "pending" | "done" | "dead"; draft: QueryDraft | null; cost_usd: number; last_error: string | null }
 

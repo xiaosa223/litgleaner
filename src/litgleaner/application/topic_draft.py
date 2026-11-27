@@ -6,21 +6,26 @@
 import json
 from dataclasses import dataclass
 
+from litgleaner.application import topic_draft_seeds
 from litgleaner.application.context import AppContext
 from litgleaner.application.survey_plan import require_topic
+from litgleaner.application.topic_draft_seeds import (
+    SuggestedVenue,
+    seed_inputs,
+    seeds,
+    suggested_venues,
+)
 from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.errors import InvalidRequest, NotFound
 from litgleaner.domain.glossary import GlossaryTerm
 from litgleaner.domain.hashing import stable_hash
-from litgleaner.domain.identity import Alias, normalize_doi
+from litgleaner.domain.identity import Alias
 from litgleaner.domain.topic import Topic, TopicQuery
 from litgleaner.domain.topic_draft import TopicDraft, profile_hash
 from litgleaner.ports.store import JobSpec
 
 STAGE = "draft"
-MAX_SEEDS = 10
-ABSTRACT_CHARS = 1500
-TITLE_CHARS = 300
+MAX_SEEDS = topic_draft_seeds.MAX_SEEDS
 
 
 class AnchorPaper(FrozenModel):
@@ -41,6 +46,7 @@ class DraftPreview:
     seed_titles: tuple[str, ...]
     seeds_missing: tuple[str, ...]  # 种子 DOI 还不在文库里，这次不会发给模型
     current: CurrentQuery
+    suggested_venues: tuple[SuggestedVenue, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -59,6 +65,7 @@ class DraftView:
     stale: bool  # 草稿依据的背景、内容、目标或阅读语言已经改了
     current: CurrentQuery
     glossary: tuple[GlossaryTerm, ...]
+    suggested_venues: tuple[SuggestedVenue, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -83,30 +90,14 @@ def producer_version(ctx: AppContext) -> str | None:
     )
 
 
-def _seeds(ctx: AppContext, topic: Topic) -> tuple[list[dict[str, str]], tuple[str, ...]]:
-    """只用文库里已有的种子论文（不访问网络）；查不到的列出来，由界面提示。"""
-    found: list[dict[str, str]] = []
-    missing: list[str] = []
-    for value in topic.seeds.dois[:MAX_SEEDS]:
-        doi = normalize_doi(value) or value
-        ids = ctx.store.papers.find_ids_by_aliases((Alias("doi", doi),))
-        paper = ctx.store.papers.get(next(iter(ids))) if len(ids) == 1 else None
-        if paper is None:
-            missing.append(value)
-        else:
-            abstract = (paper.abstract or "")[:ABSTRACT_CHARS]
-            found.append({"title": paper.title[:TITLE_CHARS], "abstract": abstract})
-    return found, tuple(missing)
-
-
 def _plan(ctx: AppContext, topic_id: str) -> _Plan:
     topic = require_topic(ctx, topic_id)
-    seeds, missing = _seeds(ctx, topic)
+    entries, missing = seeds(ctx, topic)
     inputs = json.dumps(
         {
             "profile": topic.profile_text(),
             "current_query": topic.query.model_dump(mode="json"),
-            "seed_papers": seeds,
+            "seed_papers": seed_inputs(entries),
         },
         ensure_ascii=False,
     )
@@ -129,9 +120,10 @@ def _plan(ctx: AppContext, topic_id: str) -> _Plan:
         plan_hash,
         cost,
         cached,
-        tuple(s["title"] for s in seeds),
+        tuple(entry.title[: topic_draft_seeds.TITLE_CHARS] for entry in entries),
         missing,
         _current(ctx, topic, saved),
+        suggested_venues(ctx, entries),
     )
     return _Plan(preview, basis, producer, inputs)
 
@@ -190,7 +182,12 @@ def view(ctx: AppContext, topic_id: str) -> DraftView:
     )
     glossary = ctx.glossaries.get(topic.id)
     return DraftView(
-        topic.id, draft, stale, _current(ctx, topic, draft), glossary.terms if glossary else ()
+        topic.id,
+        draft,
+        stale,
+        _current(ctx, topic, draft),
+        glossary.terms if glossary else (),
+        suggested_venues(ctx, seeds(ctx, topic)[0]),
     )
 
 

@@ -218,6 +218,7 @@ export interface TopicReferences {
   references: {
     bibtex: string;
     csl_json: string;
+    gbt7714?: string;
     unverified_ids: string[];
     warnings: string[];
   };

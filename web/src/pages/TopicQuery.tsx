@@ -5,7 +5,7 @@ import { useModelSetup } from "../ModelSetup";
 import { savedTask, saveTask } from "../prefs";
 import { takeAutoDraft } from "../topicProfile";
 import { money, jobText } from "../topicView";
-import { addAnchorPaper, anchorAdvice, draftEditor, editorFrom, queryBody, queryError, reasonFor, unresolvedWorks, type DraftPreview, type DraftStatus, type DraftView, type Editor, type QueryDraft } from "../topicQuery";
+import { addAnchorPaper, anchorAdvice, draftEditor, editorFrom, queryBody, queryError, reasonFor, unresolvedWorks, type DraftPreview, type DraftStatus, type DraftView, type Editor, type QueryDraft, type SuggestedVenue } from "../topicQuery";
 import { Modal, useToast } from "../ui";
 import { CountButton, Hits, useTermCounts, type TermCountState } from "./TermCounts";
 import { useAsync } from "../useAsync";
@@ -59,6 +59,9 @@ function ConfirmDraft({ plan, busy, error, onStart, onClose }: {
       <p className="d">把你写的研究背景、内容和目标{plan.seed_titles.length > 0 ? `，以及 ${plan.seed_titles.length} 篇种子论文的标题和摘要` : ""}发给模型，起草英文检索词、排除词和术语表，每个词都附选择理由。{cost}</p>
       <p className="d">草稿不会自动生效，你可以逐条修改后再保存。</p>
       {plan.seeds_missing.length > 0 && <p className="d tag">有 {plan.seeds_missing.length} 篇种子论文还不在文库里，这次不会用到：{plan.seeds_missing.join("、")}</p>}
+      {(plan.suggested_venues?.length ?? 0) > 0 && (
+        <p className="d tag">种子论文常见来源：{plan.suggested_venues!.map((v) => `${v.venue}（${v.count} 篇${v.matched_sets.length ? ` · ${v.matched_sets.join("/")}` : ""}）`).join("；")}</p>
+      )}
       <div className={`hint-line${error ? " bad" : ""}`} role="alert">{error}</div>
       <div className="dialog-actions">
         <button className="ghost" onClick={onClose}>取消</button>
@@ -174,6 +177,23 @@ function initialEditor(view: DraftView): Editor {
   return view.draft && !view.stale && view.current.include.length === 0 ? draftEditor(view.draft) : editorFrom(view.current, view.glossary);
 }
 
+function SuggestedVenues({ venues }: { venues: SuggestedVenue[] | undefined }) {
+  if (!venues?.length) return null;
+  return (
+    <section className="query-block">
+      <h2 className="block-title">种子论文期刊建议</h2>
+      <p className="tag">根据你的种子论文发表载体统计（不经过模型），可在期刊分级设置里对照补充。</p>
+      <div className="query-row" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {venues.map((item) => (
+          <span key={`${item.venue}-${item.issn ?? ""}`} className="badge b-state">
+            {item.venue} · {item.count} 篇{item.issn ? ` (${item.issn})` : ""}{item.matched_sets.length > 0 ? ` · 已在 ${item.matched_sets.join("、")}` : ""}
+          </span>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 const SAVED: Record<string, string> = {
   active: "已保存。之后发现的新论文按新的检索词处理。",
   paused: "已保存。这个课题仍是暂停状态，不会检索新论文。",
@@ -269,6 +289,7 @@ export function QueryTab({ topicId, active, onSaved }: { topicId: string; active
       </div>
       {editor && <TermRows editor={editor} draft={draft} counts={counts} onChange={edit} />}
       {editor && <GlossaryRows editor={editor} onChange={edit} />}
+      <SuggestedVenues venues={view.suggested_venues} />
       <div ref={errorLine} className={`hint-line${error ? " bad" : ""}`} role="alert">{error}</div>
       <div className="dialog-actions" style={{ justifyContent: "flex-start" }}>
         <button className="primary" disabled={busy !== null || !editor} onClick={() => void save()}>{busy === "save" ? <Wait inButton>正在保存…</Wait> : active ? "保存" : "保存并启用"}</button>
