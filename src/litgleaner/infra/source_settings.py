@@ -61,6 +61,7 @@ class SourceConfigFile:
             "sources",
             "source_settings_read_failed",
             "source_settings_changed_on_disk",
+            base_dir=config.base_dir,
         )
         self.path = self.overlay.path
 

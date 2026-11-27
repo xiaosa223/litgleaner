@@ -47,6 +47,7 @@ from litgleaner.server.local_agents import install_agent_routes
 from litgleaner.server.memory import install_memory_routes
 from litgleaner.server.model_setup import install_model_routes
 from litgleaner.server.outlines import install_outline_routes
+from litgleaner.server.preferences import install_preference_routes
 from litgleaner.server.qa import install_qa_routes
 from litgleaner.server.relations import install_relation_routes
 from litgleaner.server.rubrics import install_rubric_routes
@@ -326,6 +327,7 @@ def _install_routes(
     install_rubric_routes(app)
     install_export_routes(app)
     install_outline_routes(app)
+    install_preference_routes(app)
 
 
 def create_app(

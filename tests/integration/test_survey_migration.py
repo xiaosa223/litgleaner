@@ -108,8 +108,12 @@ def test_0015_upgrade_preserves_old_facts_triggers_foreign_keys_and_matches_sche
     assert after.keys() == before.keys() | CAPTURE_TABLES | LEARNING_TABLES | CANVAS_TABLES | {
         "qa_thread",
         "venue_snapshot",
+        "ui_preference",
     }
-    assert all(after[name] == [] for name in CAPTURE_TABLES | LEARNING_TABLES | CANVAS_TABLES)
+    assert all(
+        after[name] == []
+        for name in CAPTURE_TABLES | LEARNING_TABLES | CANVAS_TABLES | {"ui_preference"}
+    )
     for table in before:
         if table == "feedback":
             assert_feedback_extension(

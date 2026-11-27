@@ -2,6 +2,7 @@ import { Check, FileText, Image as ImageIcon, MessageSquarePlus, MessagesSquare,
 import { Activity, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { useModelSetup } from "../ModelSetup";
+import { usePref } from "../prefs";
 import { qaStatus, type QaAttachment, type QaCitation, type QaScope, type QaSelection, type QaView } from "../qa";
 import { useToast } from "../ui";
 import { Wait } from "../Wait";
@@ -86,24 +87,9 @@ interface ChatProps {
 
 export function ChatView(props: ChatProps) {
   const answerer = useAnswerers();
-  const key = "litgleaner:codex:mode";
-  const [mode, setMode] = useState(() => localStorage.getItem(key));
-  useEffect(() => {
-    const sync = () => setMode(localStorage.getItem(key));
-    window.addEventListener(key, sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener(key, sync);
-      window.removeEventListener("storage", sync);
-    };
-  }, [key]);
+  const [mode, setMode] = usePref<"codex" | "question" | null>("codex:mode", null);
   const ready = answerer.view?.sources.some((source) => source.id === "agent:codex");
-  const toggle = (next: boolean) => {
-    const value = next ? "codex" : "question";
-    setMode(value);
-    localStorage.setItem(key, value);
-    window.dispatchEvent(new Event(key));
-  };
+  const toggle = (next: boolean) => setMode(next ? "codex" : "question");
   const native = Boolean(ready && (mode === "codex" || (mode === null && answerer.view?.current.source === "agent:codex")));
   const switchMode = ready ? (
     <button className="ghost sm codex-mode" type="button" onClick={() => toggle(!native)}>

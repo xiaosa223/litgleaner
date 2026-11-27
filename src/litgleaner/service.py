@@ -11,11 +11,13 @@ import logging
 import os
 import queue
 import socket
+import sys
 import threading
 import webbrowser
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
+from typing import TextIO
 
 import uvicorn
 
@@ -356,6 +358,9 @@ class Service:
             self._codex_workspace.shutdown()
         close_local_agents()
 
+    def request_stop(self) -> None:
+        self._stop.set()
+
     def wait(self) -> None:
         """阻塞到 Ctrl-C。"""
         try:
@@ -365,3 +370,16 @@ class Service:
             logger.info("收到中断，正在停止")
         finally:
             self.stop()
+
+
+def watch_stdin(service: Service, stream: TextIO | None = None) -> threading.Thread:
+    source = sys.stdin if stream is None else stream
+
+    def read_until_eof() -> None:
+        while source.read(4096):
+            pass
+        service.request_stop()
+
+    thread = threading.Thread(target=read_until_eof, name="litgleaner-stdin", daemon=True)
+    thread.start()
+    return thread

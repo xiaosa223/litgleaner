@@ -1,6 +1,7 @@
 # ADR 0030：Electron 桌面应用，先发不签名测试版
 
 - 状态：已接受（2026-11-22，用户选定 Electron，先发不签名的测试版）
+- 修订：第 4 条中“整份复制默认配置”由 [ADR 0036](0036-installed-config-base-from-bundle.md) 修订：两个基底配置每次从安装包读取
 - 修订：ARCHITECTURE.md 第 4、15.5 节；REQUIREMENTS.md R25；ROADMAP 实施顺序 F 与“待决策”中的签名两项
 - 依据：[桌面应用与订阅调研](../experiments/2026-11-22-desktop-and-subscription-research.md)
 

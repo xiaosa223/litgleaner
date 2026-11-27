@@ -243,6 +243,7 @@ class ModelConfigFile:
             "llm",
             "model_settings_read_failed",
             "model_settings_changed_on_disk",
+            base_dir=config.base_dir,
         )
         self.path = self.overlay.path
 

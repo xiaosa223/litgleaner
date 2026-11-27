@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 from litgleaner.domain.errors import ConfigError
+from litgleaner.infra.config import BASE_CONFIG_FILES
 
 
 def _require_template(bundle_dir: Path) -> Path:
@@ -34,7 +35,13 @@ def _copy_atomically(source: Path, config_dir: Path) -> None:
     temporary = Path(tempfile.mkdtemp(prefix=f".{config_dir.name}.seed-", dir=parent))
     temporary.rmdir()
     try:
-        shutil.copytree(source, temporary)
+        shutil.copytree(
+            source,
+            temporary,
+            ignore=lambda directory, names: (
+                set(BASE_CONFIG_FILES) if Path(directory) == source else set()
+            ),
+        )
         if config_dir.exists():
             config_dir.rmdir()
         temporary.replace(config_dir)

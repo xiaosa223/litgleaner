@@ -3,6 +3,8 @@ import { ArrowRight, Telescope } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
+import { clearPending, runPending, usePending } from "../pending";
+import { savedTask, saveTask } from "../prefs";
 import { Modal, useToast } from "../ui";
 import { useAsync } from "../useAsync";
 import { useRolling } from "../useMotion";
@@ -14,12 +16,6 @@ import { candidateGroups, rejectedNote, unanchored } from "../surveyCandidates";
 import type { TopicGoal } from "../types";
 
 const POLL_MS = 5000;
-const runKey = (topicId: string) => `survey-run:${topicId}`;
-// 进行中的调研编号只是本机便利：读写失败（隐私模式等）时只是回来后看不到进度
-const savedRun = (topicId: string) => { try { return localStorage.getItem(runKey(topicId)); } catch { return null; } };
-const saveRun = (topicId: string, runId: string | null) => {
-  try { if (runId) localStorage.setItem(runKey(topicId), runId); else localStorage.removeItem(runKey(topicId)); } catch { /* 见上 */ }
-};
 
 function ConfirmSurvey({ plan, busy, error, onStart, onClose }: {
   plan: SurveyPreview; busy: boolean; error: string | null; onStart: () => void; onClose: () => void;
@@ -181,17 +177,17 @@ function Summary({ rounds, busy, onStart, onRoute }: {
 
 function useSurveyRun(topicId: string, onFinished: (status: SurveyStatus) => void) {
   const [run, setRun] = useState<SurveyStatus | null>(null);
-  const [runId, setRunId] = useState(() => savedRun(topicId));
+  const [runId, setRunId] = useState(() => savedTask("survey-run", topicId));
   useEffect(() => {
     if (!runId) return;
     let alive = true;
     const check = () => topicApi.survey(topicId, runId).then((status) => {
       if (!alive) return;
       setRun(status);
-      if (status.status !== "pending") { saveRun(topicId, null); setRunId(null); onFinished(status); }
+      if (status.status !== "pending") { saveTask("survey-run", topicId, null); setRunId(null); onFinished(status); }
     }, (error: unknown) => {
       // 记着的任务已不存在（换了数据库等）：忘掉它，不然按钮会一直不可用；其他错误下次再查
-      if (alive && error instanceof ApiError && error.status === 404) { saveRun(topicId, null); setRunId(null); }
+      if (alive && error instanceof ApiError && error.status === 404) { saveTask("survey-run", topicId, null); setRunId(null); }
     });
     void check();
     const timer = window.setInterval(() => void check(), POLL_MS);
@@ -203,11 +199,11 @@ function useSurveyRun(topicId: string, onFinished: (status: SurveyStatus) => voi
     let alive = true;
     topicApi.activeSurveys().then((list) => {
       const hit = list.find((item) => item.topic_id === topicId);
-      if (alive && hit) { saveRun(topicId, hit.run_id); setRunId(hit.run_id); }
+      if (alive && hit) { saveTask("survey-run", topicId, hit.run_id); setRunId(hit.run_id); }
     }, () => { /* 只是补充；查不到时和以前一样只看本机记录，调研记录照常显示 */ });
     return () => { alive = false; };
   }, [topicId, runId]);
-  const track = useCallback((status: SurveyStatus) => { saveRun(topicId, status.run_id); setRun(status); setRunId(status.run_id); }, [topicId]);
+  const track = useCallback((status: SurveyStatus) => { saveTask("survey-run", topicId, status.run_id); setRun(status); setRunId(status.run_id); }, [topicId]);
   return { run, running: runId !== null, track };
 }
 
@@ -231,35 +227,39 @@ export function SurveyTab({ topicId, goals, onRoute }: { topicId: string; goals:
   const [roundsState, reloadRounds] = useAsync(() => topicApi.rounds(topicId), [topicId]);
   const finished = useCallback((status: SurveyStatus) => { reloadRounds(); if (status.status === "done") toast("调研有新结果了"); }, [reloadRounds, toast]);
   const { run, running, track } = useSurveyRun(topicId, finished);
-  const [plan, setPlan] = useState<SurveyPreview | null>(null);
-  const [phase, setPhase] = useState<"idle" | "previewing" | "starting">("idle");
+  const previewKey = `survey-preview:${topicId}`;
+  const searched = usePending<SurveyPreview>(previewKey);
+  const plan = searched?.state === "done" ? searched.value : null;
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (searched?.state !== "failed") return;
+    toast(searched.message || "检索来源失败");
+    clearPending(previewKey);
+  }, [searched, previewKey, toast]);
 
-  const preview = async () => {
-    setPhase("previewing");
+  const preview = () => {
     setError(null);
-    try { setPlan(await topicApi.previewSurvey(topicId)); }
-    catch (cause) { toast(cause instanceof Error ? cause.message : "检索来源失败"); }
-    finally { setPhase("idle"); }
+    runPending(previewKey, () => topicApi.previewSurvey(topicId));
   };
   const start = async (chosen: SurveyPreview) => {
-    setPhase("starting");
+    setStarting(true);
     setError(null);
     try {
       track(await topicApi.startSurvey(topicId, chosen.id));
-      setPlan(null);
+      clearPending(previewKey);
     } catch (cause) {
       const task = missingModel(cause);
       if (task !== null) requireModel(task || "triage", () => void start(chosen)); // 配好模型后用同一份预览继续，幂等
       else setError(cause instanceof Error ? cause.message : "提交失败");
-    } finally { setPhase("idle"); }
+    } finally { setStarting(false); }
   };
 
   if (roundsState.state === "loading") return <div className="view-msg"><Wait>正在读取调研记录…</Wait></div>;
   if (roundsState.state === "error") return <div className="view-msg">{roundsState.message}</div>;
   const rounds = roundsState.data;
   const flow: SurveyFlowState | null = running ? { kind: "running", run }
-    : phase === "previewing" ? { kind: "searching" }
+    : searched?.state === "running" ? { kind: "searching" }
     : plan ? { kind: "previewed", candidates: plan.candidates.length }
     : null;
   return (
@@ -271,16 +271,16 @@ export function SurveyTab({ topicId, goals, onRoute }: { topicId: string; goals:
           <span className="ico"><Telescope size={20} aria-hidden /></span>
           <h2>还没有调研过这个课题</h2>
           <p>调研会按你写的研究背景和目标，从各个学术来源找这个方向的综述、高被引论文和近两年的论文，再顺着引用扩展。开始前会先告诉你找到多少篇、大概花多少钱，确认后才调用模型。</p>
-          <button className="primary" onClick={() => void preview()}>开始调研</button>
+          <button className="primary" onClick={preview}>开始调研</button>
         </div>
       ) : (
         <>
-          <Summary rounds={rounds} busy={flow !== null} onStart={() => void preview()} onRoute={onRoute} />
+          <Summary rounds={rounds} busy={flow !== null} onStart={preview} onRoute={onRoute} />
           {goals.length > 0 && <GoalCoverage topicId={topicId} goals={goals} completed={rounds.length} />}
           <Rounds rounds={rounds} topicId={topicId} />
         </>
       )}
-      {plan && <ConfirmSurvey plan={plan} busy={phase === "starting"} error={error} onStart={() => void start(plan)} onClose={() => setPlan(null)} />}
+      {plan && <ConfirmSurvey plan={plan} busy={starting} error={error} onStart={() => void start(plan)} onClose={() => clearPending(previewKey)} />}
     </>
   );
 }

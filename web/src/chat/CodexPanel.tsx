@@ -2,6 +2,7 @@ import { MessageSquarePlus } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
 import type { QaAttachment, QaScope, QaSelection } from "../qa";
+import { readPref, writePref } from "../prefs";
 import { useToast } from "../ui";
 import type { AnswerersView } from "../modelPicker";
 import { Composer } from "./Composer";
@@ -20,13 +21,9 @@ const INITIAL: CodexSnapshot = { items: [], running: false, can_control: false, 
 type Recent = { id: string; title: string };
 
 function recentSessions(key: string): Recent[] {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) || "[]");
-    return Array.isArray(value) ? value.filter((item): item is Recent =>
-      typeof item?.id === "string" && /^[a-f0-9]{32}$/.test(item.id) && typeof item.title === "string") : [];
-  } catch {
-    return [];
-  }
+  const value: unknown = readPref<unknown>(key, []);
+  return Array.isArray(value) ? value.filter((item): item is Recent =>
+    typeof item?.id === "string" && /^[a-f0-9]{32}$/.test(item.id) && typeof item.title === "string") : [];
 }
 
 function EventItem({ item }: { item: CodexItem }) {
@@ -44,10 +41,11 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
   scope: QaScope; quote: QaSelection | null; onClearQuote: (() => void) | null;
   scopeSwitch?: ReactNode; switchMode: ReactNode;
 }) {
-  const key = `litgleaner:codex:sessions:${scope.scope}`;
+  const key = `codex:sessions:${scope.scope}`;
+  const currentKey = `codex:current:${scope.scope}`;
   const [recent, setRecent] = useState(() => recentSessions(key));
   const [session, setSession] = useState<string | null>(() => {
-    const saved = localStorage.getItem(`${key}:current`);
+    const saved = readPref<string | null>(currentKey, null);
     return saved === "" ? null : recent.find((entry) => entry.id === saved)?.id ?? recent[0]?.id ?? null;
   });
   const [view, setView] = useState(INITIAL);
@@ -112,7 +110,7 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
   useEffect(() => { if (quote) input.current?.focus(); }, [quote]);
 
   function choose(id: string | null, loading = Boolean(id)) {
-    localStorage.setItem(`${key}:current`, id ?? "");
+    writePref(currentKey, id ?? "");
     sessionRef.current = id;
     setSession(id);
     setView(INITIAL);
@@ -138,7 +136,7 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
           choose(id, false);
           const next = [{ id, title: text.slice(0, 60) }, ...recent].slice(0, 30);
           setRecent(next);
-          localStorage.setItem(key, JSON.stringify(next));
+          writePref(key, next);
         }
         const snapshot = await api.startCodexTurn({
           session_id: id, text, model: model.id, effort,

@@ -26,6 +26,7 @@ from litgleaner.infra.db.schema_learning import (
     define_learning,
 )
 from litgleaner.infra.db.schema_outline import define_outline
+from litgleaner.infra.db.schema_preferences import define_preferences
 from litgleaner.infra.db.schema_qa import define_messages, define_thread
 from litgleaner.infra.db.schema_relation import define_relations
 from litgleaner.infra.db.schema_survey import define_survey
@@ -34,6 +35,7 @@ from litgleaner.infra.db.schema_venues import define_venue_snapshot
 from litgleaner.infra.db.source_capture_schema import define_capture
 
 metadata = MetaData()
+ui_preference = define_preferences(metadata)
 paper_embedding = define_embedding(metadata)
 survey_preview, survey_work, survey_round = define_survey(metadata)
 canvas, canvas_node, canvas_edge, canvas_note_revision = define_canvas(metadata)

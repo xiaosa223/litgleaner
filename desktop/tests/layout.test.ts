@@ -16,6 +16,7 @@ test("serve gets the data config and the read-only bundle, never opens a browser
   assert.equal(runtime.python, "/App/Contents/Resources/python/bin/python3");
   const args = serveArguments(runtime, dataLayout("/AppData"));
   assert.deepEqual(args.slice(0, 4), ["-m", "litgleaner.cli", "serve", "--no-open"]);
+  assert.ok(args.includes("--exit-on-stdin-close"), "外壳崩溃时服务要随标准输入关闭而停止（ADR 0036）");
   assert.equal(args[args.indexOf("--config") + 1], "/AppData/litgleaner/config");
   assert.equal(args[args.indexOf("--bundle") + 1], "/App/Contents/Resources/bundle");
 });

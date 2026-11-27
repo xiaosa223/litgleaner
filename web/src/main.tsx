@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { PdfEngineProvider } from "./pdf/EngineProvider";
+import { loadPrefs } from "./prefs";
 import "./tokens.css";
 import "./styles.css";
 import "./shell.css";
@@ -12,10 +13,12 @@ import "./tailwind.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("页面缺少 #root");
-createRoot(root).render(
-  <StrictMode>
-    <PdfEngineProvider>
-      <App />
-    </PdfEngineProvider>
-  </StrictMode>,
-);
+void loadPrefs().then(() => {
+  createRoot(root).render(
+    <StrictMode>
+      <PdfEngineProvider>
+        <App />
+      </PdfEngineProvider>
+    </StrictMode>,
+  );
+});

@@ -10,7 +10,7 @@ import { ReviewSession } from "./pages/ReviewSession";
 import { Settings } from "./pages/Settings";
 import { Today } from "./pages/Today";
 import { TopicPage, Topics } from "./pages/Topics";
-import { useMedia, usePref } from "./prefs";
+import { onPrefsWriteFailure, useMedia, usePref } from "./prefs";
 import { Reader } from "./Reader";
 import { CanvasPage } from "./canvas/CanvasPage";
 import { useRoute, useQueryField, updateQuery } from "./router";
@@ -19,8 +19,17 @@ import { Shell } from "./Shell";
 import { resolveTheme, type Theme } from "./theme";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ModelSetupProvider } from "./ModelSetup";
-import { ToastProvider } from "./ui";
+import { ToastProvider, useToast } from "./ui";
 import { useAsync } from "./useAsync";
+
+function PrefsWriteNotice() {
+  const toast = useToast();
+  useEffect(() => {
+    const stop = onPrefsWriteFailure((message) => toast(`偏好没有保存到本机服务：${message}`));
+    return () => { stop(); };
+  }, [toast]);
+  return null;
+}
 
 export function App() {
   const route = useRoute();
@@ -60,6 +69,7 @@ export function App() {
   return (
     <ErrorBoundary>
     <ToastProvider>
+    <PrefsWriteNotice />
     <ModelSetupProvider>
     <LibraryChatProvider>
     <GoalProfiles.Provider value={inbox.state === "ready" ? inbox.data.topics : []}>

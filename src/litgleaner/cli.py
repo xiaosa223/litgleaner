@@ -31,7 +31,7 @@ from litgleaner.domain.errors import ConfigError, LitGleanerError
 from litgleaner.infra.config import LoadedConfig
 from litgleaner.infra.db.backup import check_snapshot, create_snapshot, upgrade_with_backup
 from litgleaner.infra.db.migrate import is_up_to_date
-from litgleaner.service import Service, open_in_browser
+from litgleaner.service import Service, open_in_browser, watch_stdin
 
 app = typer.Typer(help="拾穗：发现、评估并推送值得读的文献", no_args_is_help=True)
 db_app = typer.Typer(help="数据库", no_args_is_help=True)
@@ -156,11 +156,14 @@ def serve(
     port: Annotated[int, typer.Option(help="监听端口，0 表示随机", min=0, max=65535)] = 0,
     open_browser: Annotated[bool, typer.Option("--open/--no-open", help="启动后打开浏览器")] = True,
     bundle: cli_shared.BundleOption = None,
+    exit_on_stdin_close: Annotated[bool, typer.Option("--exit-on-stdin-close")] = False,
 ) -> None:
     """启动常驻服务：领读器（只监听本机）加定时运行流程。Ctrl-C 停止。"""
     loaded, ctx = cli_shared.serve_context_or_exit(config, bundle_dir=bundle)
     service = Service(loaded, ctx, port=port)
     service.start()
+    if exit_on_stdin_close:
+        watch_stdin(service)
     _echo(f"领读器已启动，用这个链接打开（每次启动都会变）：\n{service.launch_url}")
     if open_browser:
         open_in_browser(service.launch_url, loaded.database_path.parent)

@@ -27,6 +27,8 @@ from litgleaner.infra.config_files import load_config_file
 from litgleaner.infra.config_overlay import load_layered_model
 from litgleaner.infra.journal_sets import build_venue_catalog, load_journal_sets
 
+BASE_CONFIG_FILES = ("llm.yaml", "sources.yaml")
+
 
 class AdapterConfig(FrozenModel):
     adapter: str
@@ -236,6 +238,10 @@ class LoadedConfig:
         return self.config_dir or self.root / "config"
 
     @property
+    def base_dir(self) -> Path:
+        return self.bundle_dir / "config" if self.bundle_dir is not None else self.settings_dir
+
+    @property
     def prompts_path(self) -> Path:
         return (self.bundle_dir or self.root) / self.app.prompts_dir
 
@@ -340,6 +346,15 @@ def _zone(name: str) -> ZoneInfo:
 
 def load_config(config_dir: Path, *, bundle_dir: Path | None = None) -> LoadedConfig:
     directory = config_dir.resolve()
+    bundle = bundle_dir.resolve() if bundle_dir is not None else None
+    base_dir = bundle / "config" if bundle is not None else directory
+    if bundle is not None and (
+        stale := [name for name in BASE_CONFIG_FILES if (directory / name).exists()]
+    ):
+        raise ConfigError(
+            f"配置目录 {directory} 中存在旧基底副本：{', '.join(stale)}，请删除这些文件；"
+            "界面设置保存在 *.local.yaml 中，不受影响"
+        )
     app = load_config_file(directory / "app.yaml", AppSettings)
     channels = load_config_file(directory / "channels.yaml", ChannelsFile)
     topics = _load_topics(directory / "topics")
@@ -351,10 +366,10 @@ def load_config(config_dir: Path, *, bundle_dir: Path | None = None) -> LoadedCo
     return LoadedConfig(
         root=directory.parent,
         app=app,
-        sources=load_layered_model(directory, "sources", SourcesFile).sources,
+        sources=load_layered_model(directory, "sources", SourcesFile, base_dir=base_dir).sources,
         channels=channels.channels,
         routes=channels.routes,
-        llm=load_layered_model(directory, "llm", LLMFile),
+        llm=load_layered_model(directory, "llm", LLMFile, base_dir=base_dir),
         topics=topics,
         rubrics=rubrics,
         journal_sets=journals,
@@ -365,5 +380,5 @@ def load_config(config_dir: Path, *, bundle_dir: Path | None = None) -> LoadedCo
         memory=load_config_file(directory / "memory.yaml", MemoryConfig)
         if (directory / "memory.yaml").exists()
         else MemoryConfig(),
-        bundle_dir=bundle_dir.resolve() if bundle_dir is not None else None,
+        bundle_dir=bundle,
     )

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
+import { savedTask, saveTask } from "../prefs";
 import { takeAutoDraft } from "../topicProfile";
 import { money, jobText } from "../topicView";
 import { addAnchorPaper, anchorAdvice, draftEditor, editorFrom, queryBody, queryError, reasonFor, unresolvedWorks, type DraftPreview, type DraftStatus, type DraftView, type Editor, type QueryDraft } from "../topicQuery";
@@ -11,18 +12,12 @@ import { useAsync } from "../useAsync";
 import { Wait } from "../Wait";
 
 const POLL_MS = 3000;
-const jobKey = (topicId: string) => `draft-job:${topicId}`;
-// 进行中的起草任务编号只是本机便利，读写失败时只是回来后看不到进度
-const savedJob = (topicId: string) => { try { return localStorage.getItem(jobKey(topicId)); } catch { return null; } };
-const saveJob = (topicId: string, key: string | null) => {
-  try { if (key) localStorage.setItem(jobKey(topicId), key); else localStorage.removeItem(jobKey(topicId)); } catch { /* 见上 */ }
-};
 
 const LOST_AFTER = 3; // 连续几次查不到进度才提示，偶尔一次网络抖动不打扰
 
 function useDraftJob(topicId: string, onDone: (draft: QueryDraft | null) => void) {
   const [job, setJob] = useState<DraftStatus | null>(null);
-  const [pending, setPending] = useState(() => savedJob(topicId));
+  const [pending, setPending] = useState(() => savedTask("draft-job", topicId));
   const [failures, setFailures] = useState(0);
   useEffect(() => {
     if (!pending) return;
@@ -33,12 +28,12 @@ function useDraftJob(topicId: string, onDone: (draft: QueryDraft | null) => void
       setJob(status);
       setFailures(0);
       if (status.status === "pending") { timer = window.setTimeout(check, POLL_MS); return; }
-      saveJob(topicId, null);
+      saveTask("draft-job", topicId, null);
       setPending(null);
       if (status.status === "done") onDone(status.draft);
     }, (error: unknown) => {
       if (!alive) return;
-      if (error instanceof ApiError && error.status === 404) { saveJob(topicId, null); setPending(null); return; }
+      if (error instanceof ApiError && error.status === 404) { saveTask("draft-job", topicId, null); setPending(null); return; }
       setFailures((n) => n + 1);
       timer = window.setTimeout(check, POLL_MS); // 上一次请求结束后再查，慢响应不会叠在一起
     });
@@ -47,7 +42,7 @@ function useDraftJob(topicId: string, onDone: (draft: QueryDraft | null) => void
   }, [topicId, pending, onDone]);
   const track = useCallback((status: DraftStatus) => {
     setJob(status);
-    if (status.status === "pending") { saveJob(topicId, status.job_key); setPending(status.job_key); }
+    if (status.status === "pending") { saveTask("draft-job", topicId, status.job_key); setPending(status.job_key); }
     else if (status.status === "done") onDone(status.draft);
   }, [topicId, onDone]);
   return { job, drafting: pending !== null, lost: failures >= LOST_AFTER, track };

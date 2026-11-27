@@ -1,13 +1,17 @@
+import io
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
+import yaml
 from tests.integration.test_model_settings import MemorySecrets
 from typer.testing import CliRunner
 
 from litgleaner import cli
 from litgleaner.cli_shared import serve_context_or_exit
 from litgleaner.ports.model_settings import ModelDraft
+from litgleaner.service import Service, watch_stdin
 from litgleaner.service_models import ModelRuntime
 
 ROOT = Path(__file__).parents[2]
@@ -103,11 +107,70 @@ def test_settings_hot_reload_keeps_bundle_prompts(tmp_path: Path):
     bundle = _tracked_bundle(tmp_path)
     loaded, context = serve_context_or_exit(tmp_path / "appdata/config", bundle_dir=bundle)
     runtime = ModelRuntime(loaded, context, MemorySecrets())
+    before = {path.name: path.read_bytes() for path in (bundle / "config").glob("*.yaml")}
     draft = ModelDraft("new", "openai_chat", "model", ("ask",), None, None)
     try:
         runtime.save_sources({"crossref": False})
         runtime.save(draft)
         route = runtime.snapshot().llm.routes["ask"]
         assert route.prompt.text == (bundle / "prompts/ask.md").read_text(encoding="utf-8")
+        assert before == {
+            path.name: path.read_bytes() for path in (bundle / "config").glob("*.yaml")
+        }
+        assert not (loaded.settings_dir / "llm.yaml").exists()
+        assert not (loaded.settings_dir / "sources.yaml").exists()
+        assert (loaded.settings_dir / "llm.local.yaml").is_file()
+        assert (loaded.settings_dir / "sources.local.yaml").is_file()
+        model_diff = yaml.safe_load((loaded.settings_dir / "llm.local.yaml").read_bytes())
+        source_diff = yaml.safe_load((loaded.settings_dir / "sources.local.yaml").read_bytes())
+        assert set(model_diff) == {"providers", "tasks"}
+        assert set(model_diff["providers"]) == {"new"}
+        assert set(model_diff["tasks"]) == {"ask"}
+        assert set(source_diff) == {"sources"}
+        assert set(source_diff["sources"]) == {"crossref"}
     finally:
         context.store.dispose()
+
+
+def test_stdin_eof_requests_graceful_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    bundle = _tracked_bundle(tmp_path)
+    loaded, context = serve_context_or_exit(tmp_path / "appdata/config", bundle_dir=bundle)
+    service = Service(loaded, context, secrets=MemorySecrets())
+    stopped = threading.Event()
+    monkeypatch.setattr(service, "stop", stopped.set)
+    try:
+        watcher = watch_stdin(service, io.StringIO("ignored\ninput\n"))
+        assert watcher.daemon
+        watcher.join(2)
+        assert not watcher.is_alive()
+        service.wait()
+        assert stopped.is_set()
+    finally:
+        context.store.dispose()
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_cli_stdin_flag_starts_watcher(monkeypatch: pytest.MonkeyPatch, enabled: bool):
+    watched: list[object] = []
+
+    class FakeService:
+        launch_url = "http://127.0.0.1:43123/launch?token=test"
+
+        def __init__(self, *args: object, **kwargs: object):
+            pass
+
+        def start(self):
+            pass
+
+        def wait(self):
+            pass
+
+    monkeypatch.setattr(cli, "Service", FakeService)
+    monkeypatch.setattr(cli, "watch_stdin", watched.append)
+    monkeypatch.setattr(cli.cli_shared, "serve_context_or_exit", lambda *args, **kw: (None, None))
+    args = ["serve", "--no-open"]
+    if enabled:
+        args.append("--exit-on-stdin-close")
+    result = CliRunner().invoke(cli.app, args)
+    assert result.exit_code == 0, result.exception
+    assert len(watched) == int(enabled)

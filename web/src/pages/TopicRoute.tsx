@@ -4,6 +4,7 @@ import { AttachPdf } from "../AddPaper";
 import { GoalLabel, GoalReuse } from "../GoalLabel";
 import { ApiError, api, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
+import { savedTask, saveTask } from "../prefs";
 import { navigate, paths } from "../router";
 import { MissingPdf, Modal, useToast } from "../ui";
 import { useAsync } from "../useAsync";
@@ -116,16 +117,10 @@ function ConfirmMap({ plan, busy, error, onStart, onClose }: {
   );
 }
 
-const jobKey = (topicId: string) => `map-job:${topicId}`;
-// 进行中的地图任务编号只是本机便利，读写失败时只是回来后看不到进度
-const savedJob = (topicId: string) => { try { return localStorage.getItem(jobKey(topicId)); } catch { return null; } };
-const saveJob = (topicId: string, key: string | null) => {
-  try { if (key) localStorage.setItem(jobKey(topicId), key); else localStorage.removeItem(jobKey(topicId)); } catch { /* 见上 */ }
-};
 
 function useMapJob(topicId: string, onDone: () => void) {
   const [job, setJob] = useState<MapStatus | null>(null);
-  const [pending, setPending] = useState(() => savedJob(topicId));
+  const [pending, setPending] = useState(() => savedTask("map-job", topicId));
   useEffect(() => {
     if (!pending) return;
     let alive = true;
@@ -133,12 +128,12 @@ function useMapJob(topicId: string, onDone: () => void) {
       if (!alive) return;
       setJob(status);
       if (status.status === "pending") return;
-      saveJob(topicId, null);
+      saveTask("map-job", topicId, null);
       setPending(null);
       if (status.status === "done") onDone();
     }, (error: unknown) => {
       // 任务已不存在就忘掉；其他错误下次再查
-      if (alive && error instanceof ApiError && error.status === 404) { saveJob(topicId, null); setPending(null); }
+      if (alive && error instanceof ApiError && error.status === 404) { saveTask("map-job", topicId, null); setPending(null); }
     });
     void check();
     const timer = window.setInterval(() => void check(), POLL_MS);
@@ -146,7 +141,7 @@ function useMapJob(topicId: string, onDone: () => void) {
   }, [topicId, pending, onDone]);
   const track = useCallback((status: MapStatus) => {
     setJob(status);
-    if (status.status === "pending") { saveJob(topicId, status.job_key); setPending(status.job_key); }
+    if (status.status === "pending") { saveTask("map-job", topicId, status.job_key); setPending(status.job_key); }
   }, [topicId]);
   return { job, generating: pending !== null, track };
 }

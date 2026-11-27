@@ -42,7 +42,7 @@ export class ServiceProcess {
     log.write(`\n--- ${new Date().toISOString()} 启动服务 ---\n`);
     const child = spawn(this.runtime.python, serveArguments(this.runtime, this.data), {
       env: serviceEnvironment(this.env),
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32",
       windowsHide: true,
     });
@@ -103,6 +103,7 @@ export class ServiceProcess {
         clearTimeout(force);
         resolve();
       });
+      child.stdin?.end();
       killTree(pid, "SIGINT");
     });
   }

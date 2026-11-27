@@ -25,6 +25,7 @@ from litgleaner.infra.db.memory_repo import SqlMemoryRepo
 from litgleaner.infra.db.outline_repo import SqlOutlineRepo
 from litgleaner.infra.db.outputs_repo import SqlOutputRepo
 from litgleaner.infra.db.papers_repo import SqlPaperRepo
+from litgleaner.infra.db.preferences_repo import SqlPreferenceRepo
 from litgleaner.infra.db.qa_repo import SqlQARepo
 from litgleaner.infra.db.reader_repo import SqlReaderRepo
 from litgleaner.infra.db.reading_memory_repo import SqlReadingMemoryRepo
@@ -86,6 +87,7 @@ _COUNTED = (
 class SqlStore:
     def __init__(self, url: str) -> None:
         self._db = Database(url)
+        self._preferences = SqlPreferenceRepo(self._db)
         self._embeddings = SqlEmbeddingRepo(self._db)
         self._papers = SqlPaperRepo(self._db)
         self._judgments = SqlJudgmentRepo(self._db)
@@ -113,6 +115,10 @@ class SqlStore:
         self._admissions = SqlAdmissionRepo(self._db)
         self._relations = SqlRelationRepo(self._db)
         self._venues = SqlVenueSnapshotRepo(self._db)
+
+    @property
+    def preferences(self) -> SqlPreferenceRepo:
+        return self._preferences
 
     @property
     def papers(self) -> SqlPaperRepo:

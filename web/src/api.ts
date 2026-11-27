@@ -192,6 +192,9 @@ async function streamTranslation(path: string, body: unknown, handlers: Translat
 }
 
 export const api = {
+  preferences: () => get<Record<string, unknown>>("/api/preferences"),
+  setPreference: (key: string, value: unknown) => send<void>("PUT", `/api/preferences/${encodeURIComponent(key)}`, { value }),
+  deletePreference: (key: string) => send<void>("DELETE", `/api/preferences/${encodeURIComponent(key)}`),
   inbox: () => get<Inbox>("/api/inbox?fresh_only=true&limit=5"),
   recommendations: (topicId: string | undefined, offset: number, limit: number) => {
     const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });

@@ -16,6 +16,7 @@ from litgleaner.ports.export import ExportStore
 from litgleaner.ports.knowledge import KnowledgeRepo
 from litgleaner.ports.learning import LearningRepo
 from litgleaner.ports.llm import LLMCall
+from litgleaner.ports.preferences import PreferenceRepo
 from litgleaner.ports.qa import QARepo
 from litgleaner.ports.reextract import ReextractStore
 from litgleaner.ports.search import SearchRepo
@@ -345,6 +346,8 @@ class RunRepo(Protocol):
 
 
 class Store(memory.MemoryStore, ReextractStore, UserDataStore, ExportStore, Protocol):
+    @property
+    def preferences(self) -> PreferenceRepo: ...
     @property
     def papers(self) -> PaperRepo: ...
     @property

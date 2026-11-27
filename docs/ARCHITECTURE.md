@@ -103,7 +103,7 @@
 litgleaner/
 ├─ config/
 │  ├─ app.yaml  sources.yaml  channels.yaml  llm.yaml  retention.yaml   # sources / llm 为只读基底
-│  ├─ llm.local.yaml  sources.local.yaml   # 界面保存的本机覆盖，只含差异，git 忽略（ADR 0034）
+│  ├─ llm.local.yaml  sources.local.yaml   # 界面保存的本机覆盖，只含差异，git 忽略（ADR 0034）；安装版的基底从安装包读（ADR 0036）
 │  ├─ journals/<set>.yaml        # 期刊清单，可被多个主题引用
 │  ├─ topics/<topic-id>.yaml     # 一个研究画像一个文件
 │  └─ rubrics/<rubric-id>.json   # 评价指标，唯一来源
@@ -213,6 +213,7 @@ litgleaner/
 | 用户 | `canvas_node` | ULID | 画布上的论文、摘句、想法、区域：位置尺寸与各自内容；软删除并记录连带删除 |
 | 用户 | `canvas_edge` | ULID | 研究者画的逻辑关系：起点、终点、类型、理由、已回应；同方向唯一；软删除 |
 | 用户 | `canvas_note_revision` | ULID | 想法和结论文字的修订，只追加 |
+| 用户 | `ui_preference` | `key` | 领读器的显示偏好、问答与 Codex 的切换、Codex 会话列表、进行中任务的编号；值为 JSON（[ADR 0037](adr/0037-preferences-in-service.md)） |
 | 反馈 | `inbox` | ULID | 用户添加的论文（DOI、链接、上传的 PDF）和邮件提醒，待处理 |
 | 审计 | `miss_log` | ULID | 漏检记录及原因 |
 | 运行 | `survey_round` | `(topic, round)` | 只追加：一轮调研的查询范围、候选数、新增数、通过初筛数、费用 |
@@ -1413,8 +1414,8 @@ tasks:
 | 手机端 | 想在手机上读的用户 | 访问电脑或服务器上的服务（见第 16 节的触发条件），界面响应式适配 | 以后 |
 
 - **Windows 与 macOS 一等支持**：路径一律用 `pathlib`，不手拼分隔符；文件名和日志按 UTF-8 读写，不依赖系统代码页；子进程（本机 agent、解析器）按 Windows 方式启动 `.cmd` 包装，退出时结束整个进程树；CI 在 Windows 上跑测试。
-- **桌面外壳只管窗口和进程**：启动和结束内置服务、打开窗口、单实例、托盘；业务逻辑都在服务里。安装版的根目录是系统应用数据目录，首次启动时把内置默认配置复制到 `<数据目录>/config`，提示词和默认评价指标随应用只读打包（[ADR 0030](adr/0030-electron-desktop-app.md)）。
-- **前端不依赖桌面外壳的能力**：文件选择、打开外部链接、通知都走浏览器标准能力或本地接口，这样同一套前端在浏览器、桌面外壳和手机上都能用。
+- **桌面外壳只管窗口和进程**：启动和结束内置服务、打开窗口、单实例、托盘；业务逻辑都在服务里。安装版的根目录是系统应用数据目录，首次启动时把内置默认配置中用户会改的部分复制到 `<数据目录>/config`；`llm.yaml`、`sources.yaml` 两个基底和提示词随应用只读打包，每次从安装包读取，界面保存只写数据目录里的覆盖文件（[ADR 0030](adr/0030-electron-desktop-app.md)、[ADR 0036](adr/0036-installed-config-base-from-bundle.md)）。外壳用管道连接服务的标准输入，外壳退出或崩溃时服务随之停止（ADR 0036 第 5 条）。
+- **前端不依赖桌面外壳的能力**：文件选择、打开外部链接、通知都走浏览器标准能力或本地接口，这样同一套前端在浏览器、桌面外壳和手机上都能用。前端偏好和进行中任务的编号存在服务里，不存浏览器本地存储，换端口、换浏览器都不丢（[ADR 0037](adr/0037-preferences-in-service.md)）。
 
 - **常驻服务**（`service.py`）在一个进程里组合：领读器 HTTP 接口、定时调度、飞书长连接、任务执行器。可以在设置中开启登录时自动启动（macOS LaunchAgent、Windows 开机启动项、Linux systemd 用户服务）。
 - **本地安全**：只监听 `127.0.0.1` 的随机端口；每次启动生成访问令牌，浏览器通过启动链接获得会话；检查 `Host` 和 `Origin` 头，防止 DNS 重绑定和跨站请求；改变状态的请求带 CSRF 令牌；设置严格的 CSP（为 PDF 引擎的 wasm 只放行 `wasm-unsafe-eval`，不放行 eval 和内联脚本）；模型输出一律按纯文本或经过清洗的 Markdown 渲染。
@@ -1460,6 +1461,7 @@ language:
 | 数据库结构漂移 | Alembic 迁移，禁止手动改表 |
 | 数据被意外修改 | 领域模型不可变（frozen），`feedback` 等记录只追加 |
 | 程序把界面设置写回随仓库发布的基底配置 | `tests/architecture/`：`src/` 中出现 `"llm.yaml"`、`"sources.yaml"` 字面量就失败；界面保存只经 `infra/config_overlay.py` 写 `*.local.yaml`（[ADR 0034](adr/0034-local-settings-overlay.md)） |
+| 前端偏好随端口变化丢失 | `web` 的 `pnpm lint`：`web/src` 出现 `localStorage` 就失败，偏好走 `/api/preferences`（[ADR 0037](adr/0037-preferences-in-service.md)） |
 | 文件和函数膨胀 | 文件不超过 400 行，函数不超过 50 行（`tests/architecture/` 检查） |
 | 语言被写死 | 前端各语言消息表的键由类型检查保证一致；`tests/architecture/` 检查提示词文件不含写死的输出语言（第 15.6 节） |
 | PDF 原版视图的提示挤窄正文 | `web/` 的 `pnpm lint` 检查纵向布局与 PDF 容器宽度，`pnpm build` 自动执行。实际并排页宽和对齐由 `scripts/check_reading_workspace.cjs` 验证（第 12.8 节） |

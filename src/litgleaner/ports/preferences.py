@@ -1,0 +1,9 @@
+from typing import Protocol
+
+from litgleaner.domain.preferences import JSONValue
+
+
+class PreferenceRepo(Protocol):
+    def all(self) -> dict[str, JSONValue]: ...
+    def put(self, key: str, value: JSONValue, now: str) -> None: ...
+    def delete(self, key: str) -> None: ...

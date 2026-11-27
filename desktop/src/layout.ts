@@ -36,6 +36,7 @@ export function serveArguments(runtime: RuntimeLayout, data: DataLayout): readon
     "litgleaner.cli",
     "serve",
     "--no-open",
+    "--exit-on-stdin-close",
     "--config",
     data.config,
     "--bundle",

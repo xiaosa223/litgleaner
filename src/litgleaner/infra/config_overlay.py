@@ -56,10 +56,12 @@ def load_layers(base: Path, local: Path, read_error: str) -> Layer:
 
 
 def load_layered_model[ModelT: BaseModel](
-    directory: Path, stem: str, model: type[ModelT]
+    directory: Path, stem: str, model: type[ModelT], *, base_dir: Path | None = None
 ) -> ModelT:
     layers = load_layers(
-        directory / f"{stem}.yaml", directory / f"{stem}.local.yaml", f"无法读取配置 {stem}"
+        (base_dir or directory) / f"{stem}.yaml",
+        directory / f"{stem}.local.yaml",
+        f"无法读取配置 {stem}",
     )
     try:
         return model.model_validate(layers)
@@ -72,10 +74,19 @@ class LocalOverlay:
 
     @classmethod
     def for_stem(
-        cls, directory: Path, stem: str, read_error: str, changed_error: str
+        cls,
+        directory: Path,
+        stem: str,
+        read_error: str,
+        changed_error: str,
+        *,
+        base_dir: Path | None = None,
     ) -> "LocalOverlay":
         return cls(
-            directory / f"{stem}.yaml", directory / f"{stem}.local.yaml", read_error, changed_error
+            (base_dir or directory) / f"{stem}.yaml",
+            directory / f"{stem}.local.yaml",
+            read_error,
+            changed_error,
         )
 
     def __init__(self, base: Path, path: Path, read_error: str, changed_error: str) -> None:

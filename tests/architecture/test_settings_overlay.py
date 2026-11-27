@@ -6,7 +6,7 @@ import pytest
 
 SRC = Path(__file__).parents[2] / "src" / "litgleaner"
 BASE_FILES = ("llm.yaml", "sources.yaml")
-PY_FILES = sorted(SRC.rglob("*.py"))
+PY_FILES = sorted(path for path in SRC.rglob("*.py") if path != SRC / "infra/config.py")
 
 
 @pytest.mark.parametrize("path", PY_FILES, ids=[str(p.relative_to(SRC)) for p in PY_FILES])
