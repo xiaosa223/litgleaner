@@ -13,7 +13,13 @@ from litgleaner.application.memory_admission import register
 from litgleaner.application.source_fetch import fetch, scopes
 from litgleaner.application.stages.discover import resolve_record
 from litgleaner.domain.errors import InvalidRequest, LitGleanerError, NotFound
-from litgleaner.domain.identity import Alias, normalize_doi, record_aliases, title_key
+from litgleaner.domain.identity import (
+    Alias,
+    normalize_doi,
+    record_aliases,
+    title_key,
+    unwrap_line_hyphens,
+)
 from litgleaner.domain.inbox import (
     ACCEPTED,
     Identified,
@@ -256,11 +262,11 @@ def _check_browser_pdf(metadata: PdfMetadata, claimed: Identified, title: str) -
     expected = title_key(title)
     if sum(2 if ord(ch) > 127 else 1 for ch in expected) < MIN_TITLE_KEY:
         raise InvalidRequest("PDF 中没有 DOI，论文标题太短，无法可靠核对，请确认后手动添加")
-    if expected not in title_key(metadata.first_page):
+    if expected not in title_key(unwrap_line_hyphens(metadata.first_page)):
         raise InvalidRequest("PDF 中没有 DOI，首页也找不到论文标题，请确认后手动添加")
 
 
-def add_browser_pdf(ctx: AppContext, paper_id: str, doi: str, content: bytes) -> InboxItem:
+def verify_browser_pdf(ctx: AppContext, paper_id: str, doi: str, content: bytes) -> PdfMetadata:
     _check_pdf(content)
     normalized = normalize_doi(doi)
     if normalized is None:
@@ -273,10 +279,16 @@ def add_browser_pdf(ctx: AppContext, paper_id: str, doi: str, content: bytes) ->
         raise InvalidRequest("浏览器页面的 DOI 与选中的论文不符")
     metadata = ctx.documents.paper_metadata(content) if ctx.documents else PdfMetadata()
     _check_browser_pdf(metadata, claimed, target.title)
+    _check_target(ctx, paper_id, hashlib.sha256(content).hexdigest(), metadata)
+    return metadata
+
+
+def add_browser_pdf(ctx: AppContext, paper_id: str, doi: str, content: bytes) -> InboxItem:
+    metadata = verify_browser_pdf(ctx, paper_id, doi, content)
     return _attach_pdf(
         ctx,
         paper_id,
-        f"{claimed.value.replace('/', '_')}.pdf",
+        f"{(normalize_doi(doi) or doi).replace('/', '_')}.pdf",
         content,
         hashlib.sha256(content).hexdigest(),
         metadata=metadata,

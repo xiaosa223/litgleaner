@@ -123,8 +123,7 @@ litgleaner/
 │  ├─ bootstrap.py  # 组装程序，含适配器注册表（显式字典）
 │  ├─ service.py    # 常驻服务：组合网页后端、调度器、渠道监听、任务执行
 │  ├─ server/       # 领读器的本地 HTTP 接口（只做协议适配）
-│  ├─ cli.py  cli_library.py  cli_shared.py
-│  └─ mcp_server.py # 只读 MCP 入口
+│  ├─ cli.py  cli_library.py  cli_shared.py  browser_host.py  mcp_server.py # 命令行、浏览器原生桥接、只读 MCP
 ├─ web/              # 领读器前端（TypeScript），构建产物随安装包发布
 ├─ desktop/          # 桌面应用外壳（Electron）与各操作系统的打包配置，不含业务逻辑（ADR 0030）
 ├─ tests/  unit/ contracts/ integration/ e2e/ architecture/ fixtures/
@@ -151,7 +150,7 @@ litgleaner/
 **依赖方向只能向内**，由 `import-linter` 强制：
 
 ```text
-入口：service（组合 server、调度、监听）；cli → cli_library → cli_shared；mcp_server
+入口：service（组合 server、调度、监听）；cli : browser_host → cli_library → cli_shared；mcp_server
   → bootstrap : bootstrap_args → adapters | infra → application → ports → domain
 ```
 
@@ -292,7 +291,7 @@ sources:
 - 游标统一是 ISO 日期，每次与上次窗口重叠几天以接住晚入库的记录（`adapters/common/window.py`）。Zotero 例外：本地模式用加入时间，Web 模式用库版本号。
 - 联系邮箱从 `LITGLEANER_CONTACT_EMAIL` 读取，所有来源共用；可选 key 在配置里用 `optional_env` 声明，缺失时 `doctor` 只警告。
 - 同一个 API 的元数据发现和全文获取是两个独立适配器，分别实现 `Source` 和 `FullTextProvider`。
-- 当前浏览器下载由用户在拾穗发起（单篇或批量），不参加后台全文回退。Chrome 和 Edge 共用 Manifest V3 扩展：绑定的是拾穗数据目录的随机身份（经本地安全检查的只读接口提供），存在扩展本地存储，同一身份的本机页面在浏览器重启或端口变化后自动恢复；只在为该请求创建的标签页抓取。站点权限可逐站授予，也可一次授予全部 HTTPS 站点。正文页 DOI 匹配后取 PDF：同站直接读取，跨站或重定向时在后台标签页导航到 PDF 地址并在落地页内同站读取，WebVPN 页面取与 `citation_pdf_url` 路径一致的已改写同站链接；送回发起请求的原文档。入库沿用上传接口的会话和 CSRF 检查：PDF 内标识符须等于 DOI，没有标识符时首页须含规范化后的论文标题；保存为 `browser`、`subscribed`。批量逐篇执行、间隔至少 5 秒、单批至多 20 篇，遇登录暂停（[ADR 0026](adr/0026-venue-metrics-browser-fulltext-and-workspace.md)）。可选的 InstSci CLI 同样只由用户逐篇发起，使用独立浏览器会话，不参加后台全文回退；常驻服务用单独的线程和锁执行，失败把原因交还给用户（[ADR 0028](adr/0028-instsci-on-demand.md)）。
+- 当前浏览器下载（`web/browser-extension` 0.5.0+）与拾穗内置专属学术浏览器（`academic_browser`，[ADR 0038](adr/0038-automatic-direct-and-browser-fulltext.md) 修订 [ADR 0026](adr/0026-venue-metrics-browser-fulltext-and-workspace.md)）同时支持**后台自动回退**（位于 `fulltext` 链末尾，仅当直连开放获取来源均未取到 PDF 时触发）与页面按需触发：扩展通过 Native Messaging（`litgleaner.browser_host`）或同源已登录页面发现并长轮询 `/api/browser-bridge/next`；内置专属学术浏览器免装扩展、免外部 API Key，直接启动本机真实 Chrome / Edge / Chromium / Brave 与隔离持久化配置目录（`<数据目录>/academic-browser-profile`，权限 `0700`），通过本地回环 CDP 管理 25 家出版商路由、高校目录与 WebVPN / EZproxy / CARSI / OpenAthens 登录入口及 PDF 下载捕获（不使用防检测补丁或指纹伪造）。两者均严格单通道串行、不读取其他浏览器 Cookie 库或钥匙串凭据；PDF 内容须通过 DOI 或去断字后的论文标题核验，保存为 `subscribed`；遇机构账号密码页或任何 CAPTCHA / 人机验证立即停止自动化、置顶窗口并转为 `WaitingForWork(source="browser" | "academic_browser")`，待用户在真实浏览器窗口完成后自动续跑；未绑定或未找到可用桌面浏览器时自动跳过不阻塞流水线。可选的外部 InstSci CLI 仍仅由用户逐篇发起（[ADR 0028](adr/0028-instsci-on-demand.md)），未启用 `instsci` 时“为这篇补 PDF”默认复用内置学术浏览器。
 - 各来源的能力和已知限制见 [SOURCES.md](SOURCES.md)。
 
 原始输入留档与离线重放的执行合同：
@@ -309,7 +308,7 @@ sources:
 
 全文获取拆分为人类阅读的 **PDF 轨**（`FullTextProvider`）与 Agent 消费的 **原生结构化文本轨**（`StructuredTextProvider`，格式为 `html` 或 `jats_xml`，见 [ADR 0024](adr/0024-structured-fulltext-and-configurable-rubric.md)）：
 
-- `FullTextProvider` 按配置顺序依次尝试：用户自己的 Zotero → 预印本（arXiv、PMC 开放子集）→ 开放获取聚合（Unpaywall、OpenAlex、Semantic Scholar、CORE）→ 出版商在 Crossref 登记的文本挖掘链接（订阅文章需机构网络）→ 手动投喂 → 仅摘要。
+- `FullTextProvider` 按配置顺序依次尝试：用户自己的 Zotero → 预印本与开放仓库（arXiv、Europe PMC 开放子集及新前缀预印本、Zenodo）→ 开放获取聚合（Unpaywall、OpenAIRE、OpenAlex、Semantic Scholar、CORE）→ 出版商在 Crossref 登记的文本挖掘链接（订阅文章需机构网络）→ 已连接的当前 Chrome/Edge 扩展（`browser`）→ 拾穗内置专属学术浏览器（`academic_browser`，免插件免外部 Key，复用专属持久化学校/机构登录态，见 [ADR 0038](adr/0038-automatic-direct-and-browser-fulltext.md)）→ 手动投喂 → 仅摘要。
 - `StructuredTextProvider` 独立按标识符尝试获取原生结构化全文（如 arXiv 语义 HTML5、PMC 开放子集 JATS XML），即使 PDF 已由本地 Zotero 提供仍可获取结构化源码，避免无谓的 PDF 视觉解析开销；仅拿到结构化源码而暂无 PDF 时，Agent 仍可完成提取、深评与问答。
 - 单个来源出错时继续尝试下一个；全部没拿到且有错误时交给调度重试，不标记为“没有全文”。
 - 第三方 PDF 链接统一由 `adapters/common/download.py` 下载：每一跳都检查不是内网地址，限制大小和总耗时，校验 PDF 文件头。

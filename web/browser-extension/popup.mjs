@@ -1,11 +1,24 @@
-import { loopbackOrigin, pairedIdentityKey, validIdentity } from "./local-app.mjs";
+import { bridgeConfigKey, loopbackOrigin, pairedIdentityKey, validIdentity } from "./local-app.mjs";
 
 const target = document.querySelector("#target");
 const status = document.querySelector("#status");
 const allow = document.querySelector("#allow");
 const allScope = document.querySelector("#all-scope");
 const allowAll = document.querySelector("#allow-all");
+const bridgeState = document.querySelector("#bridge-state");
 const everySite = { origins: ["https://*/*"] };
+
+async function showBridge() {
+  if (!bridgeState) return;
+  const saved = (await chrome.storage.local.get(bridgeConfigKey))[bridgeConfigKey];
+  if (saved?.url) {
+    bridgeState.textContent = `后台自动补全：已绑定拾穗 (${saved.url})，检测到缺原文时将自动复用当前浏览器下载。`;
+    bridgeState.hidden = false;
+  } else {
+    bridgeState.textContent = "后台自动补全：等待连接拾穗（启动拾穗桌面应用或打开拾穗页面一次即可自动配对）。";
+    bridgeState.hidden = false;
+  }
+}
 
 async function offerAllSites() {
   if (await chrome.permissions.contains(everySite)) {
@@ -14,7 +27,7 @@ async function offerAllSites() {
     allowAll.hidden = true;
     return;
   }
-  allScope.textContent = "也可一次授权全部 HTTPS 站点，省去逐站授权（跨站 PDF、学校 WebVPN 常用）。扩展只在拾穗发起下载时打开的后台标签页里读取论文页和 PDF，不读取其他标签页、密码或 Cookie；可随时在扩展管理中撤销。";
+  allScope.textContent = "授权全部 HTTPS 站点后，跨站 PDF 与学校 WebVPN 均可自动补全。扩展仅在拾穗发起下载时读取论文页与 PDF，不读其他标签页、密码或 Cookie。";
   allScope.hidden = false;
   allowAll.hidden = false;
   allowAll.onclick = async () => {
@@ -86,7 +99,8 @@ try {
   const url = tab?.url?.startsWith("https://") ? new URL(tab.url) : null;
   if (local) await showLocal(tab, local);
   else if (url) await showSite(url);
-  else status.textContent = "在论文原文页打开此扩展，即可为该站点授权一次。";
+  else status.textContent = "在论文原文页或拾穗页打开此扩展，即可查看连接状态与授权。";
+  await showBridge();
   await offerAllSites();
 } catch {
   status.textContent = "请在论文原文页重试。";

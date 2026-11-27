@@ -1,7 +1,7 @@
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, Hourglass, LogIn, Minus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AttachPdf } from "./AddPaper";
-import { topicApi } from "./api";
+import { api, topicApi } from "./api";
 import { paperPageLink } from "./pageLink";
 import {
   fulltextSegments, paperFilters, providerLabel, shownPapers, stageTrail,
@@ -35,7 +35,19 @@ export function AttentionCard({ items, topicId, runId }: { items: Attention[]; t
         <span>{first.message}</span>
         {items.length > 1 && <span className="tag">共 {items.length} 篇在等待，处理一次即可。</span>}
       </div>
-      <button className="primary sm" disabled={busy} onClick={() => void retry()}>{busy ? <Wait inButton>正在提交…</Wait> : "我已处理，立即重试"}</button>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        {first.provider === "academic_browser" && (
+          <button className="ghost sm" disabled={busy} onClick={() => void api.openAcademicBrowser("focus").then((r) => toast(r.ok ? "已切到学术浏览器窗口" : "未能打开窗口"))}>
+            切到学术浏览器窗口
+          </button>
+        )}
+        {first.provider === "browser" && (
+          <button className="ghost sm" disabled={busy} onClick={() => void api.focusBrowserBridge().then((r) => toast(r.ok ? "已切到浏览器标签页" : "浏览器扩展未连接"))}>
+            切到浏览器标签页
+          </button>
+        )}
+        <button className="primary sm" disabled={busy} onClick={() => void retry()}>{busy ? <Wait inButton>正在提交…</Wait> : "我已处理，立即重试"}</button>
+      </div>
     </div>
   );
 }

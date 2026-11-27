@@ -1,0 +1,5 @@
+{
+  "id": 123456,
+  "metadata": {"access_right": "restricted"},
+  "files": [{"key": "paper.pdf", "links": {"self": "https://zenodo.org/files/paper.pdf"}}]
+}

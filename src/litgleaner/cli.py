@@ -10,7 +10,6 @@ from typing import Annotated
 import typer
 
 from litgleaner import cli_library, cli_shared
-from litgleaner.application.context import AppContext
 from litgleaner.application.delivery_ops import resolve_delivery, unresolved_deliveries
 from litgleaner.application.pipeline import ON_DEMAND_NAMES, STAGE_NAMES, run_pipeline
 from litgleaner.application.rubric_ops import reassess, rescore
@@ -18,7 +17,7 @@ from litgleaner.application.stages.archive import write_archive
 from litgleaner.application.survey import preview as preview_survey
 from litgleaner.application.survey import queue as queue_survey
 from litgleaner.application.topics import WorkPlan, activate_topic, backfill_topic, pause_topic
-from litgleaner.bootstrap import build_context, zotero_status
+from litgleaner.bootstrap import build_context
 from litgleaner.cli_library import export_app, feishu_app, memory_app, stale_command, zotero_app
 from litgleaner.cli_shared import DEFAULT_CONFIG as _DEFAULT_CONFIG
 from litgleaner.cli_shared import ConfigOption, fake_adapters, missing_credentials, missing_optional
@@ -28,7 +27,6 @@ from litgleaner.cli_shared import friendly as _friendly
 from litgleaner.cli_shared import load_or_exit as _config
 from litgleaner.cli_shared import run_lock as _run_lock
 from litgleaner.domain.errors import ConfigError, LitGleanerError
-from litgleaner.infra.config import LoadedConfig
 from litgleaner.infra.db.backup import check_snapshot, create_snapshot, upgrade_with_backup
 from litgleaner.infra.db.migrate import is_up_to_date
 from litgleaner.service import Service, open_in_browser, watch_stdin
@@ -52,6 +50,7 @@ for name, group in (
     ("export", export_app),
     ("memory", memory_app),
     ("venues", cli_shared.venues_app),
+    ("acquire", cli_shared.acquire_app),
 ):
     app.add_typer(group, name=name)
 app.command("stale")(stale_command)
@@ -184,8 +183,8 @@ def doctor(config: ConfigOption = _DEFAULT_CONFIG) -> None:
         except ConfigError as error:
             problems.append(str(error))
         else:
-            warnings.extend(_runtime_warnings(ctx))
-            warnings.extend(_library_warnings(loaded))
+            warnings.extend(cli_shared.runtime_warnings(ctx))
+            warnings.extend(cli_shared.library_warnings(loaded))
     for warning in warnings:
         typer.secho(f"警告：{warning}", fg="yellow")
     for problem in problems:
@@ -193,28 +192,6 @@ def doctor(config: ConfigOption = _DEFAULT_CONFIG) -> None:
     if problems:
         raise typer.Exit(1)
     _echo("检查通过")
-
-
-def _runtime_warnings(ctx: AppContext) -> list[str]:
-    warnings: list[str] = []
-    states = ctx.store.judgments.topic_states()
-    if not any(state.status == "active" for state in states):
-        warnings.append("没有启用中的主题，请执行 litgleaner topic activate <id>")
-    dead = ctx.store.jobs.list_by_status("dead")
-    if dead:
-        warnings.append(f"有 {len(dead)} 个死信任务，用 litgleaner jobs list 查看")
-    return warnings
-
-
-def _library_warnings(config: LoadedConfig) -> list[str]:
-    library = config.app.library
-    if library is None or not library.enabled or library.adapter != "zotero_local":
-        return []
-    try:
-        lines = zotero_status(config)
-    except LitGleanerError as error:
-        return [f"Zotero 暂时写不进去（选中的论文会排队等待）：{error}"]
-    return [line for line in lines if line.startswith("未授权")]
 
 
 @topic_app.command("list")

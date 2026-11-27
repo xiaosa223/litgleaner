@@ -30,12 +30,15 @@ from litgleaner.domain.errors import (
 )
 from litgleaner.domain.inbox import InboxItem
 from litgleaner.domain.reading import Annotation, NewAnnotation
+from litgleaner.ports.browser_bridge import BrowserBridge
 from litgleaner.ports.catalog import CatalogQuery, StatusFilter
 from litgleaner.ports.model_settings import ModelSettings
 from litgleaner.ports.rubric_settings import RubricSettings
 from litgleaner.ports.source_settings import SystemSettings
 from litgleaner.ports.topic_settings import TopicSettings
+from litgleaner.server.academic_browser import router as academic_browser_routes
 from litgleaner.server.answerers import install_answerer_routes
+from litgleaner.server.browser_bridge import install_browser_bridge_routes
 from litgleaner.server.canvases import install_canvas_routes
 from litgleaner.server.citations import install_citation_routes
 from litgleaner.server.codex_workspace import install_codex_workspace
@@ -342,6 +345,8 @@ def create_app(
     rubric_settings: RubricSettings | None = None,
     wake_interactive: Callable[[], None] | None = None,
     agent_directory: Path | None = None,
+    browser_bridge: BrowserBridge | None = None,
+    wake_batch: Callable[[], None] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="拾穗领读器", docs_url=None, redoc_url=None, openapi_url=None)
     install_guard(app, security)
@@ -361,5 +366,9 @@ def create_app(
         return JSONResponse({"code": "invalid_request", "detail": str(error)}, status_code=422)
 
     _install_routes(app, security, agent_directory, wake_interactive)
+    app.include_router(academic_browser_routes)
+    bridge = browser_bridge or ctx.browser_bridge
+    if bridge is not None:
+        install_browser_bridge_routes(app, security, bridge, wake_batch)
     _static_routes(app, static_dir)
     return app

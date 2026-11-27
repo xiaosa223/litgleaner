@@ -32,6 +32,10 @@ def normalize_arxiv_id(value: str | None) -> str | None:
     return match.group(1) if match else None
 
 
+def unwrap_line_hyphens(text: str) -> str:
+    return re.sub(r"([A-Za-z0-9])-\s*\r?\n\s*([A-Za-z0-9])", r"\1\2", text)
+
+
 def title_key(title: str) -> str:
     """大小写、标点、全半角和空白都不影响匹配，非拉丁文字保留。"""
     normalized = unicodedata.normalize("NFKC", title).casefold()

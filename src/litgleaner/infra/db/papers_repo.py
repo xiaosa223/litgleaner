@@ -14,11 +14,14 @@ from litgleaner.infra.db.schema import (
     artifact,
     extraction,
     fulltext,
+    inbox,
     merge_log,
     paper,
     paper_alias,
     sighting,
     source_cursor,
+    topic_state,
+    triage,
 )
 from litgleaner.ports.store import Artifact, Extraction, FullTextState, FullTextStatus
 
@@ -235,6 +238,37 @@ class SqlPaperRepo:
         rows = self._db.fetch(
             select(fulltext.c.paper_id)
             .where(fulltext.c.status == status)
+            .order_by(fulltext.c.paper_id)
+        )
+        return tuple(row.paper_id for row in rows)
+
+    def papers_missing_pdf(
+        self, topic_id: str | None = None, *, topic_hash: str | None = None
+    ) -> tuple[str, ...]:
+        relevant = select(triage.c.paper_id).where(triage.c.relevant.is_(True))
+        if topic_id is not None:
+            relevant = relevant.where(triage.c.topic_id == topic_id)
+        if topic_hash is None:
+            relevant = relevant.join(
+                topic_state,
+                (topic_state.c.topic_id == triage.c.topic_id)
+                & (topic_state.c.topic_hash == triage.c.topic_hash),
+            ).where(topic_state.c.status == "active")
+        else:
+            relevant = relevant.where(triage.c.topic_hash == topic_hash)
+        scope: ColumnElement[bool] = fulltext.c.paper_id.in_(relevant)
+        if topic_id is None:
+            inbox_ids = select(inbox.c.paper_id).where(inbox.c.status == "done")
+            scope = or_(scope, fulltext.c.paper_id.in_(inbox_ids))
+        aliases = select(paper_alias.c.paper_id).where(paper_alias.c.scheme.in_(("doi", "arxiv")))
+        rows = self._db.fetch(
+            select(fulltext.c.paper_id)
+            .where(
+                fulltext.c.status.in_(("unavailable", "failed")),
+                fulltext.c.pdf_sha256.is_(None),
+                fulltext.c.paper_id.in_(aliases),
+                scope,
+            )
             .order_by(fulltext.c.paper_id)
         )
         return tuple(row.paper_id for row in rows)

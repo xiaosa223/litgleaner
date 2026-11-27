@@ -69,26 +69,29 @@ ieee_alerts:
 |---|---|---|---|
 | `zotero` | 你 Zotero 里已有的 PDF | `user_supplied` | `ZOTERO_API_KEY`（仅 web 模式） |
 | `arxiv` | arXiv 编号，或 `10.48550/arXiv.*` 形式的 DOI | `open` | — |
-| `europe_pmc` | PubMed Central 开放获取子集 | `open` | — |
-| `unpaywall` | DOI 的开放获取 PDF | `open` | `LITGLEANER_CONTACT_EMAIL`（必需） |
+| `europe_pmc` | PubMed Central 开放获取子集，以及尚未同步索引时的 bioRxiv/medRxiv 官方开放预印本 PDF | `open` | — |
+| `zenodo` | `10.5281/zenodo.*` 记录附件中的开放 PDF | `open` | — |
+| `unpaywall` | DOI 的开放获取 PDF（`serve` 缺邮箱时自动跳过） | `open` | `LITGLEANER_CONTACT_EMAIL`（必需） |
+| `openaire` | OpenAIRE Graph API v3 的实例级开放获取 PDF（最多核对 5 个候选，零密钥） | `open` | — |
 | `openalex` | OpenAlex 记录的开放获取位置 | `open` | `OPENALEX_API_KEY`（可选） |
 | `semantic_scholar` | `openAccessPdf` | `open` | `SEMANTIC_SCHOLAR_API_KEY`（可选） |
 | `core` | CORE 收录的全文 | `open` | `CORE_API_KEY`（必需） |
 | `crossref_tdm` | 出版商在 Crossref 登记的文本挖掘链接 | 知识共享许可为 `open`，否则 `subscribed` | — |
-| `browser` | 用户逐篇选择，由当前 Chrome 或 Edge 下载 | `subscribed` | 本机拾穗扩展 |
+| `browser` | 已连接的当前 Chrome 或 Edge 扩展，直连来源无果时自动复用浏览器与学校登录态下载，也可由用户主动补全 | `subscribed` | 本机拾穗扩展（0.5.0） |
+| `academic_browser` | 拾穗内置专属学术浏览器（免插件、免外部 Key），使用隔离持久化配置目录。提供 25 家出版商路由、147 条高校接入记录与 WebVPN/CARSI/OpenAthens 登录支持 | `subscribed` | 本机已安装 Chrome/Edge/Chromium/Brave |
 | `instsci` | 用户逐篇选择，由独立浏览器用学校订阅下载，不复用日常浏览器登录态 | `subscribed` | 本机从固定的上游提交安装 CLI |
 
 `subscribed` 和 `user_supplied` 的文件不会出现在公开渠道。
 
-**用当前 Chrome 或 Edge 下载**：不需要安装 InstSci、激活 CloakBrowser 或申请出版社 API。`crossref_tdm` 则是独立的后台来源，其授权取决于拾穗运行时的网络，不复用浏览器状态。
+**用当前 Chrome 或 Edge 下载（自动回退与手动补全）**：不需要安装 InstSci、激活 CloakBrowser 或申请出版社 API。`crossref_tdm` 则是独立的后台来源，其授权取决于拾穗运行时的网络，不复用浏览器状态。
 
-1. 打开 `chrome://extensions` 或 `edge://extensions`，开启开发人员模式，在有学校登录态的浏览器里加载或重新加载 `web/browser-extension`（`0.4.0` 或更新），再刷新拾穗。在自己打开的拾穗页面中点击浏览器扩展，确认「绑定当前拾穗」。绑定记的是拾穗数据目录的随机身份（数据库所在目录下的 `instance-id`），保存在扩展本地存储里：浏览器重启或拾穗换了端口后自动恢复；换了数据目录、或从 0.3 升级上来，需要再确认一次。每个浏览器独立绑定。
-2. 站点授权：IEEE Xplore 在安装时声明授权；其他出版社可在对应论文页打开扩展逐站授权，也可在扩展里点「授权全部 HTTPS 站点」一次授权（跨站 PDF、学校 WebVPN 常需要）。扩展只在拾穗发起下载时打开的后台标签页里读取论文页和 PDF，不读其他标签页、密码或 Cookie；授权可随时在扩展管理中撤销。
-3. 单篇：在拾穗点「为这篇补 PDF」→「用当前浏览器下载」。扩展在后台标签页打开 DOI，论文页 DOI 匹配后取原文：PDF 与论文页同站时在页内直接读取；PDF 在另一个站点（如 ScienceDirect 的 `pdfft` 跳到 `pdf.sciencedirectassets.com`、出版社 CDN），或同站地址会重定向时，后台标签页导航到 PDF 地址，在落地页内同站读取文件；学校 WebVPN 改写过的论文页，从页内已改写的链接中找与 `citation_pdf_url` 路径和参数一致的唯一同站链接。读取时都检查 `Content-Type`、`%PDF-` 文件头和 20 MB 上限。下载阶段可取消；显示「正在入库」后，请等待保存结果。
-4. 批量：在课题或首页推荐里对缺 PDF 且有 DOI 的论文发起「用浏览器补全缺失 PDF」。逐篇执行，每篇结束后至少等 5 秒再开始下一篇，单批最多 20 篇；遇到需要登录或站点授权时暂停，点「打开原文标签页」处理后自动继续，也可跳过这篇；其他失败跳过，结束时列出未完成的论文。批量只由用户点击发起，后台流水线不驱动浏览器。
-5. 如果需要学校登录或验证，点「打开原文标签页」并在该标签页完成。WebVPN 需在同一标签页走学校图书馆再到目标论文本页；保留原拾穗页面，回到论文页后自动继续。不导出 Cookie，不绕过验证，不自动购买。站点不支持时仍可手动补入。
+1. 打开 `chrome://extensions` 或 `edge://extensions`，开启开发人员模式，在有学校登录态的浏览器里加载或重新加载 `web/browser-extension`（`0.5.0` 或更新）。常驻服务启动时会自动在本机用户目录下注册 Native Messaging 清单（`org.litgleaner.browser_bridge`），扩展可零点击自动发现本机拾穗并在后台保持长轮询；也可打开一次拾穗页面完成同源配对。
+2. 站点授权：`0.5.0` 默认声明 `https://*/*` 主机权限（可随时在扩展管理中收回）；扩展只在拾穗发起下载时打开的后台标签页或抓取目标中读取论文页和 PDF，不读取其他标签页、密码或 Cookie 库。
+3. 自动与单篇下载：在调研或日常 `acquire` 阶段中，当直连开放获取来源均未取到 PDF 时，`browser` 提供方自动串行（间隔至少 5 秒）派发任务给已连接的扩展；同时仍可在拾穗里手动点击单篇或批量入口。扩展匹配论文 DOI 后提取 PDF 链接，支持直接在 Service Worker 内抓取附件式/跨站 PDF，或在必要时导航后台标签页等待落地。
+4. 历史缺失原文补抓：可在设置页点击「重新下载缺失原文」，或运行 `litgleaner acquire retry --execute`，重新将已有 `unavailable` / `failed` 论文送入直连 + 浏览器自动下载流程。
+5. 需要学校登录或人机验证时：扩展检测到机构登录页或 CAPTCHA/人机验证会**立即停止自动化并暂停该任务**，在调研页/设置页提示用户点击「切到浏览器标签页处理」完成登录或验证，完成后点「我已完成登录，立即继续」（或等待自动重试）续跑。不导出 Cookie，不绕过验证，不自动购买。
 
-入库核对：拾穗只把 PDF 补到页面 DOI 对应的论文上。PDF 内识别出标识符时必须等于该 DOI；PDF 内没有任何标识符时，首页文字须包含论文标题（大小写、标点、空白不计），否则拒收。已知限制：服务器以附件形式下载 PDF（`Content-Disposition: attachment`）时，浏览器会把文件存进下载目录而不在标签页打开，扩展取不到，单篇会一直等待到超时，批量按每篇 3 分钟超时跳过；标题跨行断字的 PDF 可能核对不上。
+入库核对：拾穗只把 PDF 补到目标论文 DOI 上。PDF 内识别出标识符时必须等于该 DOI；PDF 内没有任何标识符时，首页文字（消除跨行断词连字符后）须包含论文标题（大小写、标点、空白不计），否则拒收。已知限制：极端扫描版无文字层 PDF 且无 DOI 元数据时仍需手动补入。
 
 解析沿用当前配置。订阅条款不允许向第三方传输论文时，用本地 `pdf_text` 和本地模型。
 

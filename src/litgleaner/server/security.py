@@ -26,6 +26,7 @@ MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 用户上传的 PDF（第 12.8 节）
 DOCUMENT_PATH = "/api/topics/profile-from-document"
 MAX_DOCUMENT_BYTES = 20 * 1024 * 1024  # 推断研究画像的任务书等文档（ADR 0012）
 _MAX_SESSIONS = 64
+BRIDGE_TASKS = "/api/browser-bridge/tasks/"
 _IDLE_SECONDS = 30 * 24 * 3600
 # 模型输出一律按纯文本渲染，页面不需要内联脚本；PDF 引擎的 worker、wasm 和字体来自本站。
 # PDF 引擎是 PDFium 的 wasm，浏览器编译 wasm 需要 'wasm-unsafe-eval'；它不放行 eval 和内联脚本。
@@ -120,6 +121,10 @@ def _deny(request: Request, status: int, message: str) -> Response:
     return PlainTextResponse(message, status_code=status)
 
 
+def _bridge_client(path: str) -> bool:
+    return path == "/api/browser-bridge/next" or path.startswith(BRIDGE_TASKS)
+
+
 def _body_problem(request: Request) -> Response | None:
     """请求体在解析前限制大小。没有 Content-Length 的分块上传直接拒绝。"""
     length = request.headers.get("content-length")
@@ -132,7 +137,12 @@ def _body_problem(request: Request) -> Response | None:
         DOCUMENT_PATH: MAX_DOCUMENT_BYTES,
         AGENT_TURN_PATH: 28 * 1024 * 1024,
     }
-    limit = limits.get(request.url.path, MAX_BODY_BYTES)
+    path = request.url.path
+    limit = (
+        MAX_UPLOAD_BYTES
+        if path.startswith(BRIDGE_TASKS) and path.endswith("/pdf")
+        else limits.get(path, MAX_BODY_BYTES)
+    )
     if not length.isdigit() or int(length) > limit:
         return _deny(request, 413, "请求内容过大")
     return None
@@ -142,7 +152,13 @@ def _source_problem(security: LocalSecurity, request: Request) -> Response | Non
     """请求是否来自本机页面：防 DNS 重绑定和跨站请求，并限制请求体大小。"""
     if not security.host_ok(request.headers.get("host")):
         return _deny(request, 400, "Host 不被允许：领读器只接受本机地址")
-    if not security.origin_ok(request.headers.get("origin")):
+    origin = request.headers.get("origin")
+    origin_ok = (
+        origin is None or origin.startswith("chrome-extension://")
+        if _bridge_client(request.url.path)
+        else security.origin_ok(origin)
+    )
+    if not origin_ok:
         return _deny(request, 403, "拒绝跨站请求")
     if request.method not in _SAFE_METHODS:
         return _body_problem(request)
@@ -162,7 +178,8 @@ def _session_problem(security: LocalSecurity, request: Request) -> Response | No
 
 def _check(security: LocalSecurity, request: Request) -> Response | None:
     problem = _source_problem(security, request)
-    if problem or request.url.path in {LAUNCH_PATH, AGENT_KNOWLEDGE_PATH}:
+    path = request.url.path
+    if problem or path in {LAUNCH_PATH, AGENT_KNOWLEDGE_PATH} or _bridge_client(path):
         return problem
     return _session_problem(security, request)
 

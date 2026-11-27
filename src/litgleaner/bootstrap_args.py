@@ -8,15 +8,20 @@ from pathlib import Path
 from typing import Any
 
 from litgleaner.adapters.common.capture import configured_options
+from litgleaner.adapters.fulltext.academic_browser import AcademicBrowserFullText
 from litgleaner.adapters.secrets import SystemSecretStore
 from litgleaner.adapters.zotero.local_api import default_key_file, read_local_key, save_local_key
 from litgleaner.adapters.zotero.writer_local import ZoteroLocalLibrary
 from litgleaner.application.context import RuntimeSettings
+from litgleaner.application.llm_gateway import Prompt
 from litgleaner.domain.chunker import ChunkerConfig
 from litgleaner.domain.embedding import EmbeddingSettings
 from litgleaner.domain.errors import ConfigError
 from litgleaner.domain.hashing import stable_hash
+from litgleaner.infra.academic_browser import LocalAcademicBrowser
+from litgleaner.infra.browser_bridge import LocalBrowserBridge
 from litgleaner.infra.config import AdapterConfig, LLMTask, LoadedConfig
+from litgleaner.ports.browser_bridge import AcademicBrowser, BrowserBridge
 from litgleaner.ports.fulltext import FullTextProvider
 from litgleaner.ports.secrets import SecretStore
 from litgleaner.ports.source_capture import SourceRecipe
@@ -34,6 +39,8 @@ class BuildArgs:
 
     optional: frozenset[str] = frozenset()
     secrets: SecretStore | None = None
+    browser_bridge: BrowserBridge | None = None
+    academic_browser: AcademicBrowser | None = None
     seen: dict[str, bool] = field(default_factory=dict, repr=False, compare=False)
     contact_email: str | None = field(
         default_factory=lambda: os.environ.get(CONTACT_EMAIL) or None, init=False
@@ -86,26 +93,98 @@ def source_recipe(source: object, adapter: str, args: BuildArgs) -> SourceRecipe
 
 
 def fulltext_bindings(
-    entries: Iterable[AdapterConfig], build: Callable[[AdapterConfig], FullTextProvider]
+    entries: Iterable[AdapterConfig],
+    build: Callable[[AdapterConfig], FullTextProvider],
+    *,
+    skip_unpaywall_without_email: bool = False,
 ) -> tuple[tuple[FullTextProvider, ...], FullTextProvider | None]:
     automatic: list[FullTextProvider] = []
     institutional = None
+    dedicated = None
     for entry in entries:
         if not entry.enabled:
             continue
         try:
             provider = build(entry)
         except ConfigError as error:
-            if not can_skip_auto_zotero(entry, error):
-                raise
-            continue
+            if can_skip_auto_zotero(entry, error) or (
+                skip_unpaywall_without_email and can_skip_auto_unpaywall(entry, error)
+            ):
+                continue
+            raise
         if entry.adapter == "instsci":
             if institutional is not None:
                 raise ConfigError("机构下载仅支持一个 InstSci 会话配置")
             institutional = provider
         else:
             automatic.append(provider)
-    return tuple(automatic), institutional
+            if isinstance(provider, AcademicBrowserFullText):
+                dedicated = provider
+    return tuple(automatic), institutional or (dedicated.on_demand() if dedicated else None)
+
+
+def configured_browser_bridge(
+    config: LoadedConfig, bridge: BrowserBridge | None
+) -> BrowserBridge | None:
+    if bridge is None and any(
+        entry.enabled and entry.adapter == "browser" for entry in config.app.fulltext
+    ):
+        return LocalBrowserBridge(config.database_path.parent)
+    return bridge
+
+
+def configured_academic_browser(
+    config: LoadedConfig, browser: AcademicBrowser | None
+) -> AcademicBrowser | None:
+    if browser is None and any(
+        entry.enabled and entry.adapter == "academic_browser" for entry in config.app.fulltext
+    ):
+        return LocalAcademicBrowser(config.database_path.parent)
+    return browser
+
+
+def pick[T](registry: Mapping[str, T], kind: str, name: str) -> T:
+    if name not in registry:
+        raise ConfigError(f"未知的{kind}适配器：{name}，可选：{sorted(registry)}")
+    return registry[name]
+
+
+def build_adapter[T](
+    registry: Mapping[str, Callable[[BuildArgs], T]],
+    kind: str,
+    name: str,
+    config: AdapterConfig,
+    root: Path,
+    *,
+    secrets: SecretStore | None = None,
+    recipes: dict[str, SourceRecipe] | None = None,
+    browser_bridge: BrowserBridge | None = None,
+    academic_browser: AcademicBrowser | None = None,
+) -> T:
+    factory = pick(registry, kind, config.adapter)
+    credentials = {env: env for env in config.credentials_env}
+    optional = frozenset(config.optional_env)
+    args = BuildArgs(
+        name, config.options, root, credentials, optional, secrets, browser_bridge, academic_browser
+    )
+    result = factory(args)
+    if recipes is not None:
+        recipes[name] = source_recipe(result, config.adapter, args)
+    return result
+
+
+def load_prompts(config: LoadedConfig) -> dict[str, Prompt]:
+    directory = config.prompts_path
+    names = {task.prompt for task in config.llm.tasks.values()}
+    if config.llm.local_agents.selected is not None and "ask" not in config.llm.tasks:
+        names.add("ask")
+    prompts: dict[str, Prompt] = {}
+    for name in names:
+        path = directory / f"{name}.md"
+        if not path.is_file():
+            raise ConfigError(f"找不到提示词文件：{path}")
+        prompts[name] = Prompt(name, path.read_text(encoding="utf-8"))
+    return prompts
 
 
 def _llm_key(args: BuildArgs) -> str | None:
@@ -148,6 +227,13 @@ def _survey_sources_version(config: LoadedConfig) -> str:
     sources = {name: item.model_dump(mode="json") for name, item in config.sources.items()}
     fulltext = [item.model_dump(mode="json") for item in config.app.fulltext]
     return stable_hash((sources, fulltext, config.app.parser.model_dump(mode="json")))
+
+
+def can_skip_auto_unpaywall(config: AdapterConfig, error: ConfigError) -> bool:
+    if config.adapter == "unpaywall" and CONTACT_EMAIL in str(error):
+        logger.warning("未配置 %s，已自动跳过 unpaywall", CONTACT_EMAIL)
+        return True
+    return False
 
 
 def can_skip_auto_zotero(config: AdapterConfig, error: ConfigError) -> bool:

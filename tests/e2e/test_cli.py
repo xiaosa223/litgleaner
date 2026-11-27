@@ -192,7 +192,7 @@ def test_upgrade_backs_up_existing_database_first(config: Path):
 def test_serve_prints_launch_link_and_stops(config: Path, monkeypatch: pytest.MonkeyPatch):
     invoke(config, "db", "upgrade")
     opened: list[str] = []
-    monkeypatch.setattr("litgleaner.service.webbrowser.open", opened.append)
+    monkeypatch.setattr("litgleaner.server.launch.webbrowser.open", opened.append)
     monkeypatch.setattr("litgleaner.cli.Service.wait", lambda self: self.stop())
     output = invoke(config, "serve", "--no-open")
     assert "http://127.0.0.1:" in output and "/launch?token=" in output

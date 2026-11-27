@@ -57,7 +57,7 @@ def test_scheduled_run_skips_when_another_run_holds_the_lock(harness: Harness):
 
 def test_browser_is_opened_via_private_file_not_token_in_argv(tmp_path, monkeypatch):
     opened: list[str] = []
-    monkeypatch.setattr("litgleaner.service.webbrowser.open", opened.append)
+    monkeypatch.setattr("litgleaner.server.launch.webbrowser.open", opened.append)
     url = "http://127.0.0.1:1/launch?token=secret-token"
 
     monkeypatch.chdir(tmp_path)

@@ -1,4 +1,5 @@
 export const pairedIdentityKey = "paired-app-identity";
+export const bridgeConfigKey = "bridge-config";
 
 export function loopbackOrigin(value) {
   const url = URL.parse(value ?? "");

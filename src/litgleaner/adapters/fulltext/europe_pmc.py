@@ -15,7 +15,7 @@ import re
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from pydantic import Field
@@ -36,12 +36,14 @@ DEFAULT_BASE_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 _RENDER = "https://europepmc.org/articles/{pmcid}?pdf=render"
 _CLOUD_BUCKET = "pmc-oa-opendata"
 _S3_KEY = "{http://s3.amazonaws.com/doc/2006-03-01/}Key"
+_PREPRINT_DOI = re.compile(r"^10\.(1101|64898)/\S+$", re.IGNORECASE)
 
 
 class EuropePmcFullTextOptions(FullTextOptions):
     base_url: str = DEFAULT_BASE_URL
     pmc_cloud_url: str = f"https://{_CLOUD_BUCKET}.s3.amazonaws.com"
     use_pmc_cloud: bool = True
+    preprint_bases: tuple[str, ...] = ("https://www.biorxiv.org", "https://www.medrxiv.org")
     max_links: int = Field(default=3, gt=0, le=10)
     min_interval_seconds: float = Field(default=0.5, ge=0)
 
@@ -84,16 +86,29 @@ class EuropePmcFullText:
 
     def fetch(self, request: FullTextRequest) -> FullText | None:
         pmcid = alias_value(request.aliases, "pmcid")
+        doi = alias_value(request.aliases, "doi")
         if pmcid and (found := self._from_cloud(pmcid.upper())):
             return found
-        record = self._lookup(pmcid, alias_value(request.aliases, "doi"))
-        if record is None or not _is_open(record):
-            return None
+        record = self._lookup(pmcid, doi)
+        if (
+            record is not None
+            and _is_open(record)
+            and (found := self._from_open_record(record, pmcid))
+        ):
+            return found
+        if doi and _PREPRINT_DOI.fullmatch(doi):
+            path = f"/content/{quote(doi)}.full.pdf"
+            return self._first_pdf(
+                [f"{base.rstrip('/')}{path}" for base in self._options.preprint_bases]
+            )
+        return None
+
+    def _from_open_record(self, record: Mapping[str, Any], pmcid: str | None) -> FullText | None:
         found_pmcid = record.get("pmcid")
         in_open_subset = isinstance(found_pmcid, str) and record.get("isOpenAccess") == "Y"
         if not pmcid and in_open_subset and (found := self._from_cloud(str(found_pmcid).upper())):
             return found
-        return self._first_pdf(_pdf_links(record))
+        return self._first_pdf(_pdf_links(record)[: self._options.max_links])
 
     def fetch_structured(self, request: FullTextRequest) -> StructuredText | None:
         pmcid = alias_value(request.aliases, "pmcid")
@@ -130,7 +145,7 @@ class EuropePmcFullText:
         return None
 
     def _first_pdf(self, urls: list[str]) -> FullText | None:
-        for url in urls[: self._options.max_links]:
+        for url in urls:
             content = self._download.fetch(url)
             if content is not None:
                 return FullText(content, "open", self.name)

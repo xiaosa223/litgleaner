@@ -68,7 +68,14 @@ def channel_service(harness, monkeypatch):
     monkeypatch.setattr(service_module, "run_due", lambda *_: None)
     running = Service(loaded, harness.ctx, static_dir=None, interval_seconds=60)
     running.start()
-    until(lambda: created and created[0].started.is_set())
+    until(
+        lambda: (
+            created
+            and created[0].started.is_set()
+            and running._backup_path is not None
+            and running._seen_inbox is not None
+        )
+    )
     try:
         yield running, created[0], updates, click, loaded
     finally:

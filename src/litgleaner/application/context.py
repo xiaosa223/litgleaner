@@ -24,6 +24,7 @@ from litgleaner.domain.topic import Topic
 from litgleaner.domain.topic_map import TopicMapSettings
 from litgleaner.domain.venues import VenueCatalog
 from litgleaner.ports.blobstore import BlobStore
+from litgleaner.ports.browser_bridge import AcademicBrowser, BrowserBridge
 from litgleaner.ports.document_text import DocumentText
 from litgleaner.ports.embedder import Embedder
 from litgleaner.ports.fulltext import FullTextProvider, StructuredFormat
@@ -83,6 +84,8 @@ class AppContext:
     rubrics: Mapping[str, Rubric]
     routes: tuple[Route, ...]
     institutional_fulltext: FullTextProvider | None = None
+    browser_bridge: BrowserBridge | None = None
+    academic_browser: AcademicBrowser | None = None
     library: ReferenceLibrary | None = None
     embedder: Embedder | None = None
     documents: DocumentText | None = None  # 上传文档的文字抽取（ADR 0012）

@@ -18,14 +18,18 @@ from litgleaner.adapters.feishu.api import APP_ID_ENV, APP_SECRET_ENV, FeishuMes
 from litgleaner.adapters.feishu.card import FeishuCardRenderer
 from litgleaner.adapters.feishu.listener import FeishuListener, answerers_from
 from litgleaner.adapters.feishu.publisher import FeishuPublisher
+from litgleaner.adapters.fulltext.academic_browser import AcademicBrowserFullText
 from litgleaner.adapters.fulltext.arxiv import ArxivFullText
+from litgleaner.adapters.fulltext.browser import BrowserFullText
 from litgleaner.adapters.fulltext.core import CoreFullText
 from litgleaner.adapters.fulltext.crossref_tdm import CrossrefTdmFullText
 from litgleaner.adapters.fulltext.europe_pmc import EuropePmcFullText
 from litgleaner.adapters.fulltext.instsci import InstSciFullText
+from litgleaner.adapters.fulltext.openaire import OpenAireFullText
 from litgleaner.adapters.fulltext.openalex import OpenAlexFullText
 from litgleaner.adapters.fulltext.semantic_scholar import SemanticScholarFullText
 from litgleaner.adapters.fulltext.unpaywall import UnpaywallFullText
+from litgleaner.adapters.fulltext.zenodo import ZenodoFullText
 from litgleaner.adapters.llm.anthropic import AnthropicMessagesLLM
 from litgleaner.adapters.llm.gemini import GeminiLLM
 from litgleaner.adapters.llm.local_agent import LocalAgentLLM
@@ -51,13 +55,16 @@ from litgleaner.adapters.zotero.local_api import default_key_file, read_local_ke
 from litgleaner.adapters.zotero.source import ZoteroSource
 from litgleaner.adapters.zotero.writer_local import ZoteroLocalLibrary
 from litgleaner.application.context import AppContext, ChannelBinding, RuntimeSettings
-from litgleaner.application.llm_gateway import LLMGateway, Prompt, TaskRoute
+from litgleaner.application.llm_gateway import LLMGateway, TaskRoute
 from litgleaner.bootstrap_args import BuildArgs, _llm_key
+from litgleaner.bootstrap_args import build_adapter as _build
+from litgleaner.bootstrap_args import pick as _pick
 from litgleaner.domain.errors import ConfigError
-from litgleaner.infra.config import AdapterConfig, EmbeddingConfig, LoadedConfig
+from litgleaner.infra.config import EmbeddingConfig, LoadedConfig
 from litgleaner.infra.db.store import SqlStore
 from litgleaner.infra.topic_files import DraftFiles
 from litgleaner.ports.blobstore import BlobStore
+from litgleaner.ports.browser_bridge import AcademicBrowser, BrowserBridge
 from litgleaner.ports.embedder import Embedder
 from litgleaner.ports.fulltext import FullTextProvider, StructuredFormat
 from litgleaner.ports.inbound import CardClick
@@ -107,10 +114,16 @@ SOURCES: Mapping[str, Callable[[BuildArgs], Source]] = {
 FULLTEXT: Mapping[str, Callable[[BuildArgs], FullTextProvider]] = {
     "fake_fulltext": lambda _: FakeFullText(),
     "crossref_tdm": lambda a: CrossrefTdmFullText(a.options, contact_email=a.contact),
+    "browser": lambda a: BrowserFullText(a.browser_bridge, a.options),
+    "academic_browser": lambda a: AcademicBrowserFullText(
+        a.academic_browser, a.options, automatic=True
+    ),
     "instsci": lambda a: InstSciFullText(a.options_with_paths("runs_dir", commands=("command",))),
     "arxiv": lambda a: ArxivFullText(a.options, contact_email=a.contact),
     "europe_pmc": lambda a: EuropePmcFullText(a.options, contact_email=a.contact),
+    "zenodo": lambda a: ZenodoFullText(a.options, contact_email=a.contact),
     "unpaywall": lambda a: UnpaywallFullText(a.options, contact_email=a.contact),
+    "openaire": lambda a: OpenAireFullText(a.options),
     "openalex": lambda a: OpenAlexFullText(
         a.options, contact_email=a.contact, api_key=a.optional_secret(OPENALEX_KEY)
     ),
@@ -168,46 +181,6 @@ EMBEDDERS: Mapping[str, Callable[[EmbeddingConfig, Path], Embedder]] = {
 }
 
 
-def _pick[T](registry: Mapping[str, T], kind: str, name: str) -> T:
-    if name not in registry:
-        raise ConfigError(f"未知的{kind}适配器：{name}，可选：{sorted(registry)}")
-    return registry[name]
-
-
-def _build[T](
-    registry: Mapping[str, Callable[[BuildArgs], T]],
-    kind: str,
-    name: str,
-    config: AdapterConfig,
-    root: Path,
-    *,
-    secrets: SecretStore | None = None,
-    recipes: dict[str, SourceRecipe] | None = None,
-) -> T:
-    factory = _pick(registry, kind, config.adapter)
-    credentials = {env: env for env in config.credentials_env}
-    optional = frozenset(config.optional_env)
-    args = BuildArgs(name, config.options, root, credentials, optional, secrets)
-    result = factory(args)
-    if recipes is not None:
-        recipes[name] = bootstrap_args.source_recipe(result, config.adapter, args)
-    return result
-
-
-def _load_prompts(config: LoadedConfig) -> dict[str, Prompt]:
-    directory = config.prompts_path
-    names = {task.prompt for task in config.llm.tasks.values()}
-    if config.llm.local_agents.selected is not None and "ask" not in config.llm.tasks:
-        names.add("ask")
-    prompts: dict[str, Prompt] = {}
-    for name in names:
-        path = directory / f"{name}.md"
-        if not path.is_file():
-            raise ConfigError(f"找不到提示词文件：{path}")
-        prompts[name] = Prompt(name, path.read_text(encoding="utf-8"))
-    return prompts
-
-
 def build_model_client(config: LoadedConfig, name: str, secrets: SecretStore | None = None) -> LLM:
     return _build(LLMS, "大模型", name, config.llm.providers[name], config.root, secrets=secrets)
 
@@ -231,7 +204,7 @@ def build_llm(
     *,
     allow_missing_keys: bool = False,
 ) -> LLMGateway:
-    prompts = _load_prompts(config)
+    prompts = bootstrap_args.load_prompts(config)
     providers = _build_providers(config, secrets, allow_missing_keys=allow_missing_keys)
     routes: dict[str, TaskRoute] = {}
     for task, setting in config.llm.tasks.items():
@@ -342,31 +315,59 @@ def build_sources_bundle(
     return sources, capture, bootstrap_args.runtime_settings(config)
 
 
+def _build_parser(config: LoadedConfig) -> Parser:
+    if bootstrap_args.should_fallback_parser(config.app.parser):
+        return PdfTextParser()
+    return _build(PARSERS, "解析", config.app.parser.adapter, config.app.parser, config.root)
+
+
+def _build_fulltext(
+    config: LoadedConfig,
+    bridge: BrowserBridge | None,
+    browser: AcademicBrowser | None,
+    *,
+    allow_missing_email: bool,
+) -> tuple[tuple[FullTextProvider, ...], FullTextProvider | None]:
+    return bootstrap_args.fulltext_bindings(
+        config.app.fulltext,
+        lambda entry: _build(
+            FULLTEXT,
+            "全文",
+            entry.adapter,
+            entry,
+            config.root,
+            browser_bridge=bridge,
+            academic_browser=browser,
+        ),
+        skip_unpaywall_without_email=allow_missing_email,
+    )
+
+
 def build_context(
     config: LoadedConfig,
     clock: Callable[[], datetime] | None = None,
     *,
     allow_missing_llm_keys: bool = False,
+    browser_bridge: BrowserBridge | None = None,
+    academic_browser: AcademicBrowser | None = None,
 ) -> AppContext:
     now = clock or (lambda: datetime.now(UTC))
     store = SqlStore(config.database_url)
     blobs = LocalBlobStore(config.path(config.app.blob_root))
     sources, capture, settings = build_sources_bundle(config, store, blobs, now)
-    fulltext, institutional = bootstrap_args.fulltext_bindings(
-        config.app.fulltext,
-        lambda entry: _build(FULLTEXT, "全文", entry.adapter, entry, config.root),
-    )
-    parser = (
-        PdfTextParser()
-        if bootstrap_args.should_fallback_parser(config.app.parser)
-        else _build(PARSERS, "解析", config.app.parser.adapter, config.app.parser, config.root)
+    bridge = bootstrap_args.configured_browser_bridge(config, browser_bridge)
+    dedicated = bootstrap_args.configured_academic_browser(config, academic_browser)
+    fulltext, institutional = _build_fulltext(
+        config, bridge, dedicated, allow_missing_email=allow_missing_llm_keys
     )
     return AppContext(
         store=store,
         sources=sources,
         fulltext=fulltext,
         institutional_fulltext=institutional,
-        parser=parser,
+        browser_bridge=bridge,
+        academic_browser=dedicated,
+        parser=_build_parser(config),
         structured_parsers=STRUCTURED_PARSERS,
         llm=build_llm(config, store, now, allow_missing_keys=allow_missing_llm_keys),
         channels=_build_channels(config),

@@ -1,0 +1,23 @@
+{
+  "id": 123456,
+  "doi": "10.5281/zenodo.123456",
+  "metadata": {"access_right": "open"},
+  "files": [
+    {"key": "data.csv", "links": {"content": "https://zenodo.org/files/data.csv"}},
+    {"key": "invalid.pdf", "links": {"self": "ftp://zenodo.org/files/invalid.pdf"}},
+    {
+      "key": "paper.PDF",
+      "links": {
+        "content": "https://zenodo.org/files/paper-content",
+        "self": "https://zenodo.org/files/paper-self"
+      }
+    },
+    {
+      "key": "alternate.pdf",
+      "links": {
+        "content": "/files/alternate.pdf",
+        "self": "https://zenodo.org/files/alternate.pdf"
+      }
+    }
+  ]
+}

@@ -8,6 +8,9 @@
 - MIT License，Copyright (c) 2025 InstSci contributors；见固定提交的 [LICENSE](https://github.com/Rimagination/instsci/blob/7a233a4df767c7fe64f03491ef1b6abe84d08c34/LICENSE)。
 - 拾穗不内置上游源码。可选的独立浏览器适配器调用外部安装的 `papers` CLI；Chrome/Edge 扩展不依赖该 CLI 或上游浏览器。
 - `web/browser-extension/capture.mjs` 参照上游 [`instsci/publisher_pdf_router.py`](https://github.com/Rimagination/instsci/blob/7a233a4df767c7fe64f03491ef1b6abe84d08c34/instsci/publisher_pdf_router.py) 的 IEEE Xplore PDF 路由，只在当前 DOI 匹配且页面提供对应的 PDF 入口时使用。
+- 拾穗内置专属学术浏览器（[ADR 0038](docs/adr/0038-automatic-direct-and-browser-fulltext.md)）参照同提交上游的设计并以零外部密钥重写：
+  - `src/litgleaner/infra/data/webvpn_schools.json` 移植自 [`instsci/data/webvpn.json`](https://github.com/Rimagination/instsci/blob/7a233a4df767c7fe64f03491ef1b6abe84d08c34/instsci/data/webvpn.json)（MIT）。随数据分发的许可文本见 `src/litgleaner/infra/data/LICENSE.instsci`。
+  - `src/litgleaner/infra/publisher_profiles.py`、`src/litgleaner/infra/publisher_router.py`、`src/litgleaner/infra/campus_gateway.py` 与 `src/litgleaner/infra/academic_browser_dom.py` 参照上游 `publisher_profiles.py`、`publisher_pdf_router.py`、`schools.py`、`auth.py` 与 `publisher_batch.py` 的出版商规则、补充材料排除与高校选校/WebVPN URL 改写逻辑重写；底层仅启动本机真实安装的 Chromium 系浏览器，不移植或依赖 CloakBrowser。
 
 ## T3 Code
 

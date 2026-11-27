@@ -10,8 +10,8 @@ SRC = Path(__file__).parents[2] / "src" / "litgleaner"
 MAX_FILE_LINES = 400
 MAX_FUNCTION_LINES = 50
 VENDOR = re.compile(
-    r"mineru|telegram|crossref|ieee|arxiv|openalex|unpaywall|pubmed|europe_?pmc"
-    r"|semantic.?scholar|openreview|zotero|core\.ac\.uk"
+    r"mineru|telegram|crossref|ieee|arxiv|openalex|openaire|unpaywall|pubmed|europe_?pmc"
+    r"|semantic.?scholar|openreview|zotero|zenodo|core\.ac\.uk"
     r"|anthropic|claude|openai|gpt|gemini|google|deepseek|qwen|feishu|lark|babeldoc",
     re.IGNORECASE,
 )
@@ -48,7 +48,7 @@ def test_flow_code_never_names_a_vendor(path: Path):
 
 
 DOMAIN_VENDOR = re.compile(
-    r"mineru|telegram|zotero|crossref|openalex|unpaywall|pubmed|europe_?pmc"
+    r"mineru|telegram|zotero|zenodo|crossref|openalex|openaire|unpaywall|pubmed|europe_?pmc"
     r"|semantic.?scholar|openreview|core\.ac\.uk"
     r"|anthropic|claude|openai|gpt|gemini|google|deepseek|qwen|feishu|飞书|lark|babeldoc",
     re.IGNORECASE,

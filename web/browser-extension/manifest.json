@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtOQu6o7dubTA7n06nqZ2URjiGFEmZLUU2/wSb7TlJXgKRtsEjtfqSx954YBpwv+xbxwZF+K7gfuCen3cvsEf6IOpqpjgKcjkdi4tv8S9YlWpPwmdecZDNRk4dblPAybr6XhIhJ6wZNO3GlhiTFjn1FwtSKpn2R3ZjvrnjgSD2Rr4onJM0t4KwkYkYLNn/FMFVNpTz3EGY7pIz2fa377VG+UIAWmv2kxNToLky8akdhzUD05/Kc4SjyqE63ZTxmEwKVzLkcQQr2R7ZeIAqJ9YGzZMNEGG6j6WYaahVqrZeJ3HAP7+dyTcMe1pZ6G98dhDdy1HGvA1bWctiWyUfmHE2wIDAQAB",
   "name": "拾穗 · 浏览器原文",
-  "version": "0.4.0",
-  "description": "在已登录的浏览器中下载选定论文，并补回本机拾穗。",
-  "permissions": ["activeTab", "scripting", "storage"],
-  "host_permissions": ["https://ieeexplore.ieee.org/*"],
-  "optional_host_permissions": ["https://*/*"],
+  "version": "0.5.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtOQu6o7dubTA7n06nqZ2URjiGFEmZLUU2/wSb7TlJXgKRtsEjtfqSx954YBpwv+xbxwZF+K7gfuCen3cvsEf6IOpqpjgKcjkdi4tv8S9YlWpPwmdecZDNRk4dblPAybr6XhIhJ6wZNO3GlhiTFjn1FwtSKpn2R3ZjvrnjgSD2Rr4onJM0t4KwkYkYLNn/FMFVNpTz3EGY7pIz2fa377VG+UIAWmv2kxNToLky8akdhzUD05/Kc4SjyqE63ZTxmEwKVzLkcQQr2R7ZeIAqJ9YGzZMNEGG6j6WYaahVqrZeJ3HAP7+dyTcMe1pZ6G98dhDdy1HGvA1bWctiWyUfmHE2wIDAQAB",
+  "description": "自动或按需在已登录的浏览器中下载论文原文 PDF，并补回本机拾穗。",
+  "permissions": ["activeTab", "scripting", "storage", "alarms", "nativeMessaging"],
+  "host_permissions": ["https://*/*", "http://127.0.0.1/*", "http://localhost/*"],
   "background": { "service_worker": "worker.mjs", "type": "module" },
   "action": { "default_popup": "popup.html", "default_title": "拾穗 · 浏览器原文" },
   "content_scripts": [{

@@ -13,6 +13,24 @@
     return value;
   }
 
+  async function syncBridge() {
+    try {
+      const response = await fetch("/api/browser-bridge/pair", { redirect: "error" });
+      if (!response.ok) return;
+      const body = await response.json();
+      if (body?.url && body?.token && body?.instance_id) {
+        await chrome.runtime.sendMessage({
+          type: "sync-bridge",
+          url: body.url,
+          token: body.token,
+          instance_id: body.instance_id,
+        }).catch(() => null);
+      }
+    } catch { /* ignore when not logged in or uninitialized */ }
+  }
+
+  void syncBridge();
+
   function cancel(request) {
     active = null;
     request.controller.abort();
@@ -50,6 +68,7 @@
     }
     if (type === "probe") {
       try {
+        await syncBridge();
         const version = await chrome.runtime.sendMessage({ type: "version", identity: await appIdentity() });
         if (version) notify("available", { automatic: version.automatic === true });
       } catch { return; }

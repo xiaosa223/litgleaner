@@ -80,13 +80,24 @@ def test_every_template_entry_builds(config: Path):
         "zotero",
         "arxiv",
         "europe_pmc",
+        "zenodo",
         "unpaywall",
+        "openaire",
         "openalex",
         "semantic_scholar",
         "core",
         "crossref_tdm",
+        "browser",
+        "academic_browser",
     ]
     assert ctx.institutional_fulltext and ctx.institutional_fulltext.name == "instsci"
+
+
+def test_dedicated_academic_browser_is_default_institutional_provider(config: Path):
+    ctx = build_context(load_config(config), allow_missing_llm_keys=True)
+    assert ctx.academic_browser is not None
+    assert ctx.institutional_fulltext and ctx.institutional_fulltext.name == "academic_browser"
+    assert not ctx.academic_browser.status().running
 
 
 def test_template_covers_every_registered_real_adapter(config: Path):
@@ -103,6 +114,22 @@ def test_unpaywall_without_contact_email_is_a_config_error(config: Path, monkeyp
     monkeypatch.delenv("LITGLEANER_CONTACT_EMAIL")
     with pytest.raises(ConfigError, match="unpaywall"):
         build_context(load_config(config))
+
+
+def test_serve_build_skips_unpaywall_without_contact_email(config: Path, monkeypatch, caplog):
+    monkeypatch.delenv("LITGLEANER_CONTACT_EMAIL")
+    loaded = load_config(config)
+    assert any(entry.adapter == "unpaywall" and entry.enabled for entry in loaded.app.fulltext)
+    ctx = build_context(loaded, allow_missing_llm_keys=True)
+    names = [provider.name for provider in ctx.fulltext]
+    assert "unpaywall" not in names
+    assert "zenodo" in names
+    assert any(
+        record.levelname == "WARNING"
+        and "unpaywall" in record.message
+        and "LITGLEANER_CONTACT_EMAIL" in record.message
+        for record in caplog.records
+    )
 
 
 def _edit_llm(config: Path, change) -> None:

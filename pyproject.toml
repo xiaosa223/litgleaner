@@ -103,7 +103,7 @@ name = "依赖方向只能向内"
 type = "layers"
 containers = ["litgleaner"]
 layers = [
-  "cli",
+  "cli : browser_host",
   "cli_library",
   "cli_shared",
   "service : service_models",

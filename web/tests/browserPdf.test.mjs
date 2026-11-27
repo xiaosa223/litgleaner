@@ -7,7 +7,11 @@ import { loopbackOrigin, pairedIdentityKey, pairedWith } from "../browser-extens
 
 const pdfResponse = (content = "%PDF-1.7\nfixture") => new Response(content, { headers: { "Content-Type": "application/pdf" } });
 
-function publisher(t, { doi = "10.1000/target", link = "/pdf", response, url = "https://publisher.example/article", stamp, ieeeDoi, anchors = [], contentType = "text/html" }) {
+function publisher(t, {
+  doi = "10.1000/target", link = "/pdf", response, url = "https://publisher.example/article",
+  stamp, ieeeDoi, anchors = [], contentType = "text/html", title = "", bodyText = "",
+  challengeSelector = "", extraMeta = {},
+}) {
   t.mock.method(globalThis, "fetch", async () => {
     if (response instanceof Error) throw response;
     return response;
@@ -15,9 +19,16 @@ function publisher(t, { doi = "10.1000/target", link = "/pdf", response, url = "
   globalThis.location = new URL(url);
   globalThis.document = {
     contentType,
+    title,
+    body: { innerText: bodyText },
     querySelectorAll(selector) {
-      if (selector.includes('"citation_doi"')) return [{ content: doi }];
-      if (selector.includes('"citation_pdf_url"')) return [{ content: link }];
+      if (selector.includes("challenges.cloudflare.com") && challengeSelector) return [{}];
+      if (selector.includes("SAMLResponse")) return extraMeta.saml ? [{}] : [];
+      if (selector.includes('"citation_doi"')) return doi ? [{ content: doi }] : [];
+      if (selector.includes('"citation_pdf_url"')) return link ? [{ content: link }] : [];
+      for (const [k, v] of Object.entries(extraMeta)) {
+        if (selector.includes(`"${k}"`) && v) return [{ content: v }];
+      }
       if (selector.startsWith(".stats-document-abstract-doi") && ieeeDoi) return [{ href: ieeeDoi }];
       if (selector.includes('/stamp/') && stamp) return [{ href: stamp }];
       if (selector === "a[href]") return anchors.map((href) => ({ href: new URL(href, url).href }));
@@ -114,6 +125,57 @@ test("IEEE 不跟随其他文章的 PDF 链接", async (t) => {
   publisher(t, { url: "https://ieeexplore.ieee.org/document/11689695", link: "", stamp: "/stamp/stamp.jsp?arnumber=11689696" });
   assert.equal((await capturePdf("10.1000/target")).reason, "no-pdf");
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("Elsevier 中转页和 SAML 自动跳转返回 waiting 不误报登录", async (t) => {
+  publisher(t, { url: "https://linkinghub.elsevier.com/retrieve/pii/S000", doi: "", link: "" });
+  assert.deepEqual(await capturePdf("10.1016/j.example.2025.001"), { waiting: true });
+  publisher(t, { url: "https://idp.uni.example/sso", doi: "", link: "", extraMeta: { saml: true } });
+  assert.deepEqual(await capturePdf("10.1016/j.example.2025.001"), { waiting: true });
+});
+
+test("检测到 Cloudflare / CAPTCHA 人机验证立即停手并上报 captcha，绝不绕过", async (t) => {
+  publisher(t, {
+    url: "https://publisher.example/article",
+    title: "Just a moment...",
+    bodyText: "Verify you are human",
+    challengeSelector: "cf",
+  });
+  const res = await capturePdf("10.1000/target");
+  assert.equal(res.reason, "captcha");
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("支持 ScienceDirect PII pdfft、Wiley epdf 转 pdfdirect 与 ACM/Springer 链接", async (t) => {
+  const content = "%PDF-1.7\nfixture";
+  publisher(t, {
+    url: "https://www.sciencedirect.com/science/article/pii/S0957417424001234",
+    doi: "",
+    link: "",
+    extraMeta: { "prism.doi": "10.1016/j.eswa.2024.123456" },
+    anchors: ["/science/article/pii/S0957417424001234/pdfft?md5=abc"],
+    response: pdfResponse(content),
+  });
+  assert.equal(atob((await capturePdf("10.1016/j.eswa.2024.123456")).encoded), content);
+
+  publisher(t, {
+    url: "https://onlinelibrary.wiley.com/doi/abs/10.1002/cjce.12345",
+    doi: "",
+    link: "",
+    anchors: ["/doi/epdf/10.1002/cjce.12345"],
+    response: pdfResponse(content),
+  });
+  await capturePdf("10.1002/cjce.12345");
+  assert.equal(fetch.mock.calls[0].arguments[0], "https://onlinelibrary.wiley.com/doi/pdfdirect/10.1002/cjce.12345");
+
+  publisher(t, {
+    url: "https://dl.acm.org/doi/10.1145/3664647.3680000",
+    doi: "",
+    link: "",
+    anchors: ["/doi/pdf/10.1145/3664647.3680000"],
+    response: pdfResponse(content),
+  });
+  assert.equal(atob((await capturePdf("10.1145/3664647.3680000")).encoded), content);
 });
 
 function memoryStorage(initial = {}) {

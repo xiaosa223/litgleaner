@@ -159,9 +159,9 @@ EMPTY_LIST = (
 )
 
 
-def fulltext(router: Router) -> EuropePmcFullText:
+def fulltext(router: Router, **options) -> EuropePmcFullText:
     return EuropePmcFullText(
-        {}, contact_email=None, transport=router.transport, resolver=public_resolver
+        options, contact_email=None, transport=router.transport, resolver=public_resolver
     )
 
 
@@ -169,9 +169,56 @@ def request(*aliases: Alias) -> FullTextRequest:
     return FullTextRequest("P", "Paper", aliases)
 
 
+@pytest.mark.parametrize("first_status", [403, 200])
+def test_preprint_fallback_tries_both_servers_when_first_has_no_pdf(first_status: int):
+    doi = "10.64898/2026.01.01.123456"
+    bases = ("https://bio.example.org", "https://med.example.org")
+    bio, med = (f"{base}/content/{doi}.full.pdf" for base in bases)
+    router = (
+        Router()
+        .reply("/search", json_body={"resultList": {"result": []}})
+        .reply(bio, first_status, body=b"<html>Access unavailable</html>")
+        .reply(med, body=PDF)
+    )
+    found = fulltext(router, preprint_bases=bases).fetch(request(Alias("doi", doi)))
+    assert found is not None
+    assert (found.content, found.license_basis, found.provider) == (PDF, "open", "europe_pmc")
+    assert [str(call.url) for call in router.requests[1:]] == [bio, med]
+
+
+@pytest.mark.parametrize("doi", ["10.1101/2026.01.01.123456", "10.1234/publisher"])
+def test_default_preprint_fallback_only_for_supported_dois(doi: str):
+    router = Router().reply("/search", json_body={"resultList": {"result": []}})
+    assert fulltext(router).fetch(request(Alias("doi", doi))) is None
+    expected = (
+        [f"https://www.{host}.org/content/{doi}.full.pdf" for host in ("biorxiv", "medrxiv")]
+        if doi.startswith("10.1101/")
+        else []
+    )
+    assert [str(call.url) for call in router.requests[1:]] == expected
+
+
 def lookup(**changes) -> dict:
     record = {**LOOKUP["resultList"]["result"][0], **changes}
     return {**LOOKUP, "resultList": {"result": [record]}}
+
+
+@pytest.mark.parametrize("indexed_status", [200, 403])
+def test_preprint_fallback_preserves_priority_of_indexed_oa_pdf(indexed_status: int):
+    doi = "10.1101/2026.01.01.123456"
+    direct_url = f"https://www.biorxiv.org/content/{doi}.full.pdf"
+    router = (
+        Router()
+        .reply("/search", json_body=lookup(pmcid=None))
+        .reply("journals.plos.org", indexed_status, body=PDF)
+        .reply(direct_url, body=PDF)
+    )
+    found = fulltext(router).fetch(request(Alias("doi", doi)))
+    assert found is not None and found.content == PDF
+    expected = ["europepmc.org", "journals.plos.org"]
+    if indexed_status == 403:
+        expected.append("www.biorxiv.org")
+    assert [call.url.host for call in router.requests[1:]] == expected
 
 
 def cloud(router: Router, listing: bytes = CLOUD_LIST, meta: dict = CLOUD_META) -> Router:

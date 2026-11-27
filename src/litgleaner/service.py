@@ -6,15 +6,14 @@
 - 渠道回调只入队，由调度线程持共享锁执行反馈和文献库任务。
 """
 
-import html
 import logging
 import os
 import queue
 import socket
 import sys
 import threading
-import webbrowser
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import TextIO
@@ -30,10 +29,12 @@ from litgleaner.application.institutional_pdf import InstitutionalPdfStage
 from litgleaner.application.pipeline import (
     RunReport,
     has_batch_on_demand_work,
+    has_due_acquire_work,
     has_due_inbox_facts,
     has_interactive_work,
     prepare_inbox_papers,
     run_batch_on_demand,
+    run_due_acquire,
     run_interactive,
     run_scheduled_pipeline,
     run_stage,
@@ -43,12 +44,15 @@ from litgleaner.bootstrap import build_feishu_listener
 from litgleaner.domain.errors import (
     ConfigError,
 )
+from litgleaner.infra.browser_bridge import LocalBrowserBridge
+from litgleaner.infra.browser_native_host import ensure_native_host_registered
 from litgleaner.infra.config import LoadedConfig
 from litgleaner.infra.db.backup import ensure_daily_snapshot
 from litgleaner.infra.instance_identity import load_instance_id
 from litgleaner.infra.run_lock import try_institutional_pdf_lock, try_interactive_lock, try_run_lock
 from litgleaner.ports.inbound import CardClick
 from litgleaner.ports.secrets import SecretStore
+from litgleaner.server import launch
 from litgleaner.server.app import create_app
 from litgleaner.server.codex_workspace import CodexWorkspace
 from litgleaner.server.security import LocalSecurity
@@ -61,6 +65,7 @@ DEFAULT_INTERVAL_SECONDS = 300
 ON_DEMAND_TICK_SECONDS = 3  # 用户的操作（整篇翻译、添加论文）不等下一轮定时运行
 INTERACTIVE_TICK_SECONDS = 0.5
 _JOIN_TIMEOUT_SECONDS = 10
+open_in_browser = launch.open_in_browser
 
 
 def run_due(config: LoadedConfig, ctx: AppContext) -> RunReport | None:
@@ -75,27 +80,6 @@ def run_due(config: LoadedConfig, ctx: AppContext) -> RunReport | None:
     return report
 
 
-def open_in_browser(url: str, directory: Path) -> Path:
-    """通过只有本人可读的跳转页打开启动链接。
-
-    直接把链接交给浏览器时，令牌会出现在 open 等子进程的命令行参数里，本机其他用户用 ps 就能看到。
-    """
-    directory.mkdir(parents=True, exist_ok=True)
-    path = (directory / "reader-launch.html").resolve()
-    escaped = html.escape(url, quote=True)
-    page = (
-        '<!doctype html><meta charset="utf-8">'
-        f'<meta http-equiv="refresh" content="0;url={escaped}">'
-        f'<a href="{escaped}">打开拾穗领读器</a>'
-    )
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(page)
-    path.chmod(0o600)  # 文件已存在时 os.open 不会改权限
-    webbrowser.open(path.as_uri())
-    return path
-
-
 class Service:
     def __init__(
         self,
@@ -108,13 +92,15 @@ class Service:
         secrets: SecretStore | None = None,
     ) -> None:
         self._config = config
-        self._ctx = ctx
-        self._models = ModelRuntime(config, ctx, secrets or SystemSecretStore())
+        self._browser_bridge = ctx.browser_bridge or LocalBrowserBridge(config.database_path.parent)
+        self._ctx = replace(ctx, browser_bridge=self._browser_bridge)
+        self._models = ModelRuntime(config, self._ctx, secrets or SystemSecretStore())
         self._static_dir = static_dir
         self._port = port
         self._interval = interval_seconds
         self._stop = threading.Event()
         self._interactive_ready = threading.Event()
+        self._batch_ready = threading.Event()
         self._threads: list[threading.Thread] = []
         self._server: uvicorn.Server | None = None
         self._codex_workspace: CodexWorkspace | None = None
@@ -146,10 +132,14 @@ class Service:
         else:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", self._port))
+        data_dir = self._config.database_path.parent
+        instance_id = load_instance_id(data_dir)
         self._security = LocalSecurity(
             port=sock.getsockname()[1],
-            instance_id=load_instance_id(self._config.database_path.parent),
+            instance_id=instance_id,
         )
+        self._browser_bridge.attach_service(self.base_url, instance_id)
+        ensure_native_host_registered(data_dir, data_dir / "browser-bridge.json")
         app = create_app(
             self._ctx,
             self._security,
@@ -160,7 +150,8 @@ class Service:
             system_settings=self._models,
             rubric_settings=self._models.rubric_settings,
             wake_interactive=self._interactive_ready.set,
-            agent_directory=self._config.database_path.parent / "agent-workspaces",
+            wake_batch=self._batch_ready.set,
+            agent_directory=data_dir / "agent-workspaces",
         )
         self._codex_workspace = app.state.codex_workspace
         settings = uvicorn.Config(
@@ -323,7 +314,9 @@ class Service:
     def _serve_on_demand(self, seconds: float) -> None:
         ticks = max(1, int(seconds // ON_DEMAND_TICK_SECONDS))
         for _ in range(ticks):
-            if self._stop.wait(min(seconds, ON_DEMAND_TICK_SECONDS)):
+            self._batch_ready.wait(min(seconds, ON_DEMAND_TICK_SECONDS))
+            self._batch_ready.clear()
+            if self._stop.is_set():
                 return
             try:
                 self._drain_clicks()
@@ -335,17 +328,25 @@ class Service:
         ctx = self._models.snapshot()
         latest = ctx.store.inbox.ready_revision()
         inbox_changed = latest != self._seen_inbox
-        if not (inbox_changed or has_batch_on_demand_work(ctx) or has_due_inbox_facts(ctx)):
+        if not (
+            inbox_changed
+            or has_batch_on_demand_work(ctx)
+            or has_due_inbox_facts(ctx)
+            or has_due_acquire_work(ctx)
+        ):
             return
         with try_run_lock(self._config) as acquired:
             if not acquired:
                 return
             run_batch_on_demand(ctx)
+            run_due_acquire(ctx)
             prepare_inbox_papers(ctx, include_extract=True)
         self._seen_inbox = latest
 
     def stop(self) -> None:
-        self._stop.set()
+        self.request_stop()
+        if self._ctx.academic_browser is not None:
+            self._ctx.academic_browser.close()
         self._interactive_ready.set()
         if self._listener is not None:
             self._listener.stop()
@@ -360,6 +361,7 @@ class Service:
 
     def request_stop(self) -> None:
         self._stop.set()
+        self._batch_ready.set()
 
     def wait(self) -> None:
         """阻塞到 Ctrl-C。"""

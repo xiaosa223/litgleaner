@@ -1,7 +1,7 @@
 // 课题调研：先预览（请求来源、不调用模型）→ 看清候选数和费用后确认 → 后台逐轮执行（第 7.5 节，docs/SURVEY.md）。
 import { ArrowRight, Telescope } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, missingModel, topicApi } from "../api";
+import { ApiError, api, missingModel, topicApi } from "../api";
 import { useModelSetup } from "../ModelSetup";
 import { clearPending, runPending, usePending } from "../pending";
 import { savedTask, saveTask } from "../prefs";
@@ -140,15 +140,26 @@ function Rounds({ rounds, topicId }: { rounds: SurveyRound[]; topicId: string })
   );
 }
 
-function Summary({ rounds, busy, onStart, onRoute }: {
-  rounds: SurveyRound[]; busy: boolean; onStart: () => void; onRoute?: () => void;
+function Summary({ topicId, rounds, busy, onStart, onRoute }: {
+  topicId: string; rounds: SurveyRound[]; busy: boolean; onStart: () => void; onRoute?: () => void;
 }) {
+  const toast = useToast();
+  const [retrying, setRetrying] = useState(false);
   const totals = surveyTotals(rounds);
   const advice = surveyAdvice(rounds);
   const last = rounds[rounds.length - 1];
   const candidates = useRolling(last.candidates);
   const fresh = useRolling(totals.fresh);
   const relevant = useRolling(totals.relevant);
+  const retryMissing = async () => {
+    setRetrying(true);
+    try {
+      const { queued } = await api.retryMissingFulltext(topicId);
+      toast(queued > 0 ? `已为本课题 ${queued} 篇缺原文论文排队补抓（零模型费用）` : "本课题相关论文目前没有缺原文的条目");
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "补抓失败");
+    } finally { setRetrying(false); }
+  };
   return (
     <>
       <div className="stats">
@@ -169,6 +180,9 @@ function Summary({ rounds, busy, onStart, onRoute }: {
         {onRoute && totals.relevant > 0 && (
           <button className="primary sm" onClick={onRoute}>按阅读路线开始读<ArrowRight size={14} aria-hidden /></button>
         )}
+        <button className="ghost sm" disabled={retrying} onClick={() => void retryMissing()}>
+          {retrying ? <Wait inButton>正在提交…</Wait> : "补抓缺失原文"}
+        </button>
         <span className="tag">累计费用 {money(totals.cost)}。</span>
       </div>
     </>
@@ -275,7 +289,7 @@ export function SurveyTab({ topicId, goals, onRoute }: { topicId: string; goals:
         </div>
       ) : (
         <>
-          <Summary rounds={rounds} busy={flow !== null} onStart={preview} onRoute={onRoute} />
+          <Summary topicId={topicId} rounds={rounds} busy={flow !== null} onStart={preview} onRoute={onRoute} />
           {goals.length > 0 && <GoalCoverage topicId={topicId} goals={goals} completed={rounds.length} />}
           <Rounds rounds={rounds} topicId={topicId} />
         </>

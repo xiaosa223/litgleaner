@@ -340,7 +340,62 @@ export const api = {
   importVenues: (csvText: string, mode: "merge" | "replace") =>
     send<VenueImportResult>("POST", "/api/settings/venues/import", { csv_text: csvText, mode }),
   rubricCatalog: () => get<RubricCatalogView>("/api/rubrics/catalog"),
+  browserBridgeStatus: () => get<BrowserBridgeStatus>("/api/browser-bridge/status"),
+  saveBrowserBridgeSettings: (body: { proxy_url_template?: string | null; wait_when_disconnected?: boolean }) =>
+    send<Omit<BrowserBridgeStatus, "missing_count">>("PUT", "/api/browser-bridge/settings", body),
+  focusBrowserBridge: () => send<{ ok: boolean }>("POST", "/api/browser-bridge/focus", {}),
+  retryMissingFulltext: (topicId?: string) =>
+    send<{ queued: number }>("POST", "/api/browser-bridge/retry-missing", topicId ? { topic_id: topicId } : {}),
+  academicBrowserStatus: () => get<AcademicBrowserStatus>("/api/academic-browser/status"),
+  searchAcademicSchools: (q: string, limit = 20) =>
+    get<AcademicSchoolEntry[]>(`/api/academic-browser/schools?q=${encodeURIComponent(q)}&limit=${limit}`),
+  saveAcademicBrowserSettings: (body: {
+    institution?: string | null;
+    school?: string | null;
+    webvpn_host?: string | null;
+    ezproxy_prefix?: string | null;
+    carsi_enabled?: boolean;
+    auto_launch?: boolean;
+  }) => send<AcademicBrowserStatus>("PUT", "/api/academic-browser/settings", body),
+  openAcademicBrowser: (target: AcademicPortal = "portal") =>
+    send<{ ok: boolean }>("POST", "/api/academic-browser/open", { target }),
 };
+
+export interface BrowserBridgeStatus {
+  paired: boolean;
+  connected: boolean;
+  client_label: string | null;
+  last_seen_at: string | null;
+  active_paper_id: string | null;
+  attention_reason: string | null;
+  proxy_url_template: string | null;
+  wait_when_disconnected: boolean;
+  missing_count: number;
+}
+
+export interface AcademicSchoolEntry {
+  name: string;
+  province: string;
+  host: string;
+  school_type: string;
+}
+
+export type AcademicPortal = "portal" | "carsi" | "webvpn" | "focus";
+
+export interface AcademicBrowserStatus {
+  available: boolean;
+  browser_name: string | null;
+  running: boolean;
+  profile_dir: string;
+  institution: string | null;
+  school: string | null;
+  webvpn_host: string | null;
+  ezproxy_prefix: string | null;
+  carsi_enabled: boolean;
+  auto_launch: boolean;
+  active_paper_id: string | null;
+  attention_reason: string | null;
+}
 
 const topicPath = (id: string) => `/api/topics/${encodeURIComponent(id)}`;
 

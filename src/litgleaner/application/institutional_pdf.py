@@ -5,7 +5,13 @@ from typing import Any, Literal
 from litgleaner.application.context import AppContext
 from litgleaner.application.documents import save_input
 from litgleaner.application.stages.base import Stage
-from litgleaner.domain.errors import InvalidRequest, LitGleanerError, NotFound, PermanentError
+from litgleaner.domain.errors import (
+    InvalidRequest,
+    LitGleanerError,
+    NotFound,
+    PermanentError,
+    WaitingForWork,
+)
 from litgleaner.ports.fulltext import FullTextRequest
 from litgleaner.ports.store import FullTextState, JobSpec
 
@@ -80,6 +86,10 @@ class InstitutionalPdfStage(Stage):
             raise PermanentError("机构下载尚未启用")
         try:
             found = provider.fetch(_request(ctx, paper_id))
+        except WaitingForWork as error:
+            if error.source:
+                raise
+            raise PermanentError(f"机构下载未完成：{error}。确认登录和学校订阅后可重试") from error
         except LitGleanerError as error:
             raise PermanentError(f"机构下载未完成：{error}。确认登录和学校订阅后可重试") from error
         if (

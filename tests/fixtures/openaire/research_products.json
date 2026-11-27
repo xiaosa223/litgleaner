@@ -1,0 +1,19 @@
+{
+  "header": {"numFound": 2},
+  "results": [
+    {
+      "pids": [{"scheme": "doi", "value": "10.1234/unrelated"}],
+      "instances": [
+        {"accessRight": {"code": "c_abf2"}, "urls": ["https://repo.example.org/mismatch.pdf"]}
+      ]
+    },
+    {
+      "pids": [{"scheme": "doi", "value": "https://doi.org/10.1234/Signals"}],
+      "instances": [
+        {"accessRight": {"code": "c_16ec", "label": "Restricted"}, "urls": ["https://repo.example.org/closed.pdf"]},
+        {"accessRight": {"label": "Open Access"}, "urls": ["https://repo.example.org/landing", "https://doi.org/10.1234/signals", "https://dx.doi.org/ref", "https://user@repo.example.org/credentials.pdf"]},
+        {"accessRight": {"code": "c_abf2"}, "urls": ["https://repo.example.org/article.pdf"]}
+      ]
+    }
+  ]
+}

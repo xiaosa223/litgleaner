@@ -14,10 +14,10 @@ from typing import Annotated
 import typer
 
 from litgleaner.adapters.secrets import SystemSecretStore
-from litgleaner.application import topic_draft, venue_sync
+from litgleaner.application import acquire_ops, topic_draft, venue_sync
 from litgleaner.application.context import AppContext
-from litgleaner.bootstrap import CONTACT_EMAIL, build_context
-from litgleaner.domain.errors import ConfigError, LitGleanerError
+from litgleaner.bootstrap import CONTACT_EMAIL, build_context, zotero_status
+from litgleaner.domain.errors import ConfigError, LitGleanerError, NotFound
 from litgleaner.domain.survey import SurveyPreview
 from litgleaner.infra.config import LoadedConfig, load_config
 from litgleaner.infra.config_seed import seed_config
@@ -37,6 +37,7 @@ SinceOption = Annotated[
     datetime | None, typer.Option(formats=["%Y-%m-%d"], help="只处理此日期之后的论文")
 ]
 venues_app = typer.Typer(help="期刊开放指标", no_args_is_help=True)
+acquire_app = typer.Typer(help="获取原文", no_args_is_help=True)
 
 
 def friendly[**P, R](command: Callable[P, R]) -> Callable[P, R]:
@@ -160,6 +161,46 @@ def missing_credentials(config: LoadedConfig) -> list[str]:
 def fake_adapters(config: LoadedConfig) -> list[str]:
     fakes = sorted({name for name, _ in enabled_adapters(config) if name.startswith(_FAKE_PREFIX)})
     return [f"正在使用演示用的假适配器：{', '.join(fakes)}，结果不是真实数据"] if fakes else []
+
+
+def runtime_warnings(ctx: AppContext) -> list[str]:
+    warnings: list[str] = []
+    states = ctx.store.judgments.topic_states()
+    if not any(state.status == "active" for state in states):
+        warnings.append("没有启用中的主题，请执行 litgleaner topic activate <id>")
+    dead = ctx.store.jobs.list_by_status("dead")
+    if dead:
+        warnings.append(f"有 {len(dead)} 个死信任务，用 litgleaner jobs list 查看")
+    return warnings
+
+
+def library_warnings(config: LoadedConfig) -> list[str]:
+    library = config.app.library
+    if library is None or not library.enabled or library.adapter != "zotero_local":
+        return []
+    try:
+        lines = zotero_status(config)
+    except LitGleanerError as error:
+        return [f"Zotero 暂时写不进去（选中的论文会排队等待）：{error}"]
+    return [line for line in lines if line.startswith("未授权")]
+
+
+@acquire_app.command("retry")
+def acquire_retry(
+    topic: Annotated[str | None, typer.Option("--topic", help="只处理指定主题")] = None,
+    execute: Annotated[bool, typer.Option("--execute", help="确认将论文加入队列")] = False,
+    config: ConfigOption = DEFAULT_CONFIG,
+) -> None:
+    """预览或排队重抓缺失的 PDF。"""
+    ctx = context_or_exit(config, allow_missing_llm_keys=True)
+    try:
+        if execute:
+            echo(f"已加入重抓队列：{acquire_ops.retry_missing(ctx, topic)} 篇")
+        else:
+            echo(f"可重抓缺失原文：{len(acquire_ops.preview_missing(ctx, topic))} 篇")
+            echo("确认排队时加 --execute")
+    except NotFound as error:
+        raise typer.BadParameter(str(error), param_hint="--topic") from error
 
 
 def anchor_summary(ctx: AppContext, topic_id: str) -> None:

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { ModelSetupForm } from "../ModelSetup";
 import { LocalAgents } from "../AgentSettings";
+import { BrowserBridgeSettings } from "../BrowserBridgeSettings";
 import { VenueSettings } from "../VenueSettings";
 import { taskSummary } from "../modelForm";
 import { usePref, useTranslateMode } from "../prefs";
@@ -214,6 +215,8 @@ export function Settings() {
       </div>
 
       <LocalAgents onChanged={reloadModels} />
+
+      <BrowserBridgeSettings />
 
       <SourcesSettings />
 

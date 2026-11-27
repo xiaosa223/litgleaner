@@ -179,6 +179,16 @@ def has_batch_on_demand_work(ctx: AppContext) -> bool:
     return _has_due(ctx, BATCH_ON_DEMAND)
 
 
+def has_due_acquire_work(ctx: AppContext) -> bool:
+    return not survey_running(ctx) and bool(ctx.store.jobs.due("acquire", ctx.now_iso()))
+
+
+def run_due_acquire(ctx: AppContext) -> RunReport:
+    if not has_due_acquire_work(ctx):
+        return RunReport(())
+    return run_stages(ctx, ("acquire", "parse", "extract", "assess", "score", "archive"))
+
+
 def has_on_demand_work(ctx: AppContext) -> bool:
     return _has_due(ctx, ON_DEMAND)
 

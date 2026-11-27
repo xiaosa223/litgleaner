@@ -93,7 +93,10 @@ def _first_text[P: (FullTextProvider, StructuredTextProvider), T](
             return found
     retryable = [error for error in errors if not isinstance(error, PermanentError)]
     if retryable or errors:
-        raise (retryable or errors)[0]
+        raise next(
+            (error for error in retryable if isinstance(error, WaitingForWork)),
+            (retryable or errors)[0],
+        )
     return None
 
 
@@ -133,6 +136,16 @@ def _has_input(state: FullTextState | None) -> bool:
     return bool(state and (state.pdf_sha256 or state.source_sha256))
 
 
+def acquire_job(paper_id: str) -> JobSpec:
+    return JobSpec(f"acquire:{paper_id}", "acquire", {"paper_id": paper_id})
+
+
+def _needs_acquisition(state: FullTextState | None) -> bool:
+    return not _has_input(state) or bool(
+        state and state.status == "failed" and not state.pdf_sha256
+    )
+
+
 class AcquireStage(Stage):
     name = "acquire"
     concurrent = True
@@ -147,12 +160,12 @@ class AcquireStage(Stage):
         }
         papers.update(ctx.store.inbox.papers_without_fulltext())  # 用户添加的论文不要求通过初筛
         for paper_id in sorted(papers):
-            yield JobSpec(f"acquire:{paper_id}", self.name, {"paper_id": paper_id})
+            yield acquire_job(paper_id)
 
     def process(self, ctx: AppContext, payload: Mapping[str, Any]) -> None:
         paper_id = payload["paper_id"]
         current = ctx.store.papers.get_fulltext(paper_id)
-        if _has_input(current):
+        if not _needs_acquisition(current):
             return
         paper = ctx.store.papers.get(paper_id)
         if paper is None:
@@ -165,7 +178,7 @@ class AcquireStage(Stage):
         now = ctx.now_iso()
         with ctx.store.atomic():
             current = ctx.store.papers.get_fulltext(paper_id)
-            if _has_input(current):
+            if not _needs_acquisition(current) or (_has_input(current) and pdf is None):
                 return
             for artifact in (pdf_artifact, source_artifact):
                 if artifact is not None:
@@ -177,9 +190,19 @@ class AcquireStage(Stage):
                     pdf_sha256=pdf_artifact.sha256 if pdf_artifact else None,
                     provider=primary.provider if primary else None,
                     license_basis=primary.license_basis if primary else None,
-                    source_sha256=source_artifact.sha256 if source_artifact else None,
-                    source_format=source.format if source else None,
-                    source_provider=source.provider if source else None,
+                    source_sha256=source_artifact.sha256
+                    if source_artifact
+                    else (current.source_sha256 if current else None),
+                    source_format=source.format
+                    if source
+                    else current.source_format
+                    if current
+                    else None,
+                    source_provider=source.provider
+                    if source
+                    else current.source_provider
+                    if current
+                    else None,
                 ),
                 now,
             )

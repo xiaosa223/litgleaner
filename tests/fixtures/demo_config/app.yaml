@@ -43,11 +43,15 @@ fulltext:
   - { adapter: zotero, enabled: false, optional_env: [ZOTERO_API_KEY] }  # 你 Zotero 里已有的 PDF
   - { adapter: arxiv, enabled: false }
   - { adapter: europe_pmc, enabled: false }         # PubMed Central 开放获取子集
+  - { adapter: zenodo, enabled: false }
   - { adapter: unpaywall, enabled: false }          # 必须设置 LITGLEANER_CONTACT_EMAIL
+  - { adapter: openaire, enabled: false }
   - { adapter: openalex, enabled: false, optional_env: [OPENALEX_API_KEY] }
   - { adapter: semantic_scholar, enabled: false, optional_env: [SEMANTIC_SCHOLAR_API_KEY] }
   - { adapter: core, enabled: false, credentials_env: [CORE_API_KEY] }
   - { adapter: crossref_tdm, enabled: false }       # 出版商登记的文本挖掘链接，订阅文章需机构网络
+  - { adapter: browser, enabled: false }
+  - { adapter: academic_browser, enabled: false }
   - adapter: instsci
     enabled: false
     options:
