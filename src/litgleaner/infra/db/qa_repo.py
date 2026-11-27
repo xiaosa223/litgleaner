@@ -37,6 +37,7 @@ def _question(row: Row[Any]) -> Question:
         row.created_at,
         row.thread_id,
         attachments,
+        data.get("canvas_id"),
     )
 
 
@@ -108,6 +109,8 @@ class SqlQARepo(SqlQAThreads):
                 }
                 for item in question.attachments
             ]
+        if question.canvas_id is not None:
+            data["canvas_id"] = question.canvas_id
         with self._db.atomic():
             inserted = bool(
                 self._db.write(

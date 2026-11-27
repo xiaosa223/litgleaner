@@ -120,13 +120,14 @@ export interface LibraryPage {
 }
 
 export interface SearchHit {
-  kind: "paper" | "fulltext" | "note" | "highlight" | "extraction" | "qa" | "concept";
+  kind: "paper" | "fulltext" | "note" | "highlight" | "extraction" | "qa" | "concept" | "answer_card" | "canvas";
   id: string;
   paper_id: string;
   title: string;
   text: string;
   page: number | null; // 零基页码，跳回原文时保留
   authorship: "author" | "user" | "model";
+  canvas_id?: string | null;
 }
 
 /** 页面归一化坐标 0–1000，原点在左上：x0, y0, x1, y1 */

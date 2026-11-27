@@ -2,15 +2,16 @@ import {
   ConnectionMode, MiniMap, Panel, ReactFlow, SelectionMode, useConnection, useEdgesState, useNodesState, useReactFlow, useViewport,
   type Connection, type FinalConnectionState, type OnNodeDrag,
 } from "@xyflow/react";
-import { useEffect, useMemo, useRef, type DragEvent, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from "react";
 import { ChecksPanel, ToolsPanel, ZoomPanel } from "./panels";
 import { edgeTypes, type RelationLink } from "./RelationEdge";
 import { nodeTypes, type CardNode } from "./nodes";
 import { inside, type Box } from "./graph";
 import type { CanvasUi } from "./context";
+import { PAPER_DRAG, type CanvasTool } from "./drag";
 import type { CanvasNode, LayoutItem } from "./types";
 
-export const PAPER_DRAG = "application/x-litgleaner-paper";
+export { PAPER_DRAG };
 const NOTE_W = 224;
 
 function toCard(node: CanvasNode, previous: CardNode | undefined): CardNode {
@@ -42,8 +43,8 @@ function ZoomClass({ host }: { host: React.RefObject<HTMLDivElement | null> }) {
 
 export interface FlowProps {
   ui: CanvasUi;
-  tool: "select" | "hand";
-  setTool: (tool: "select" | "hand") => void;
+  tool: CanvasTool;
+  setTool: (tool: CanvasTool) => void;
   connectFrom: string | null;
   setConnectFrom: (id: string | null) => void;
   pending: React.MutableRefObject<{ kind: "edge" | "node"; id: string } | null>;
@@ -59,6 +60,8 @@ export function CanvasFlow({ ui, tool, setTool, connectFrom, setConnectFrom, pen
   const linking = useConnection((c) => c.inProgress);
   const [nodes, setNodes, onNodesChange] = useNodesState<CardNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<RelationLink>([]);
+  const [frameBox, setFrameBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const frameStart = useRef<{ x: number; y: number } | null>(null);
   const drag = useRef<{ before: LayoutItem[]; carried: Map<string, { x: number; y: number }>; frames: Map<string, { x: number; y: number }> } | null>(null);
 
   useEffect(() => {
@@ -179,9 +182,52 @@ export function CanvasFlow({ ui, tool, setTool, connectFrom, setConnectFrom, pen
 
   const miniColor = useMemo(() => (node: CardNode) => node.type === "note" ? "var(--user)" : node.type === "frame" ? "var(--fill)" : "var(--fill-2)", []);
 
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (tool !== "frame" || event.button !== 0 || !host.current) return;
+    if ((event.target as Element).closest(".cv-bar, .cv-edgebar, .cv-float, .cv-peek, .cv-minimap, .cv-menu, button, input, textarea")) return;
+    const rect = host.current.getBoundingClientRect();
+    frameStart.current = { x: event.clientX, y: event.clientY };
+    setFrameBox({ left: event.clientX - rect.left, top: event.clientY - rect.top, width: 0, height: 0 });
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const start = frameStart.current;
+    if (!start || !host.current) return;
+    const rect = host.current.getBoundingClientRect();
+    setFrameBox({
+      left: Math.min(start.x, event.clientX) - rect.left,
+      top: Math.min(start.y, event.clientY) - rect.top,
+      width: Math.abs(event.clientX - start.x),
+      height: Math.abs(event.clientY - start.y),
+    });
+  };
+
+  const finishFrame = (event: PointerEvent<HTMLDivElement>, create: boolean) => {
+    const start = frameStart.current;
+    if (!start) return;
+    frameStart.current = null;
+    setFrameBox(null);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    setTool("select");
+    if (!create) return;
+    const moved = Math.abs(event.clientX - start.x) >= 8 || Math.abs(event.clientY - start.y) >= 8;
+    if (!moved) {
+      ui.makeFrame(flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+      return;
+    }
+    const p0 = flow.screenToFlowPosition({ x: Math.min(start.x, event.clientX), y: Math.min(start.y, event.clientY) });
+    const p1 = flow.screenToFlowPosition({ x: Math.max(start.x, event.clientX), y: Math.max(start.y, event.clientY) });
+    const w = Math.round(p1.x - p0.x), h = Math.round(p1.y - p0.y);
+    if (w < 40 || h < 40) return;
+    void ui.store.addNode({ kind: "frame", x: Math.round(p0.x), y: Math.round(p0.y), w, h, name: "新区域" })
+      .then((node) => { if (node) { ui.setEditing(node.id); ui.focusNode(node.id); } });
+  };
+
   return (
-    <div ref={host} className="cv-flow" tabIndex={0} aria-label="画布。Tab 在卡片间移动，N 写想法，问号看全部快捷键"
-      onDragOver={(e) => { if (e.dataTransfer.types.includes(PAPER_DRAG)) e.preventDefault(); }} onDrop={onDrop}>
+    <div ref={host} className={`cv-flow${tool === "frame" ? " cv-framing" : ""}`} tabIndex={0} aria-label="画布。Tab 在卡片间移动，N 写想法，问号看全部快捷键"
+      onDragOver={(e) => { if (e.dataTransfer.types.includes(PAPER_DRAG)) e.preventDefault(); }} onDrop={onDrop}
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={(e) => finishFrame(e, true)} onPointerCancel={(e) => finishFrame(e, false)}>
       <div className={`cv-flow-in${ui.chainMode && ui.chain ? " cv-dimming" : ""}${connectFrom || linking ? " cv-connecting" : ""}`}>
       <ReactFlow<CardNode, RelationLink>
         nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
@@ -206,6 +252,7 @@ export function CanvasFlow({ ui, tool, setTool, connectFrom, setConnectFrom, pen
         <MiniMap position="bottom-left" pannable zoomable nodeColor={miniColor} nodeBorderRadius={8} className="cv-minimap" ariaLabel="画布全貌" />
       </ReactFlow>
       </div>
+      {frameBox && <div className="cv-frame-draft" style={frameBox} />}
     </div>
   );
 }

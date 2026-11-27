@@ -60,7 +60,7 @@ def test_backfill_keeps_immutable_messages_fts_and_reversible_paper_data(legacy)
 def test_library_messages_refuse_lossy_downgrade(legacy):
     url, db = legacy
     upgrade_database(url)
-    db.write(text("INSERT INTO qa_thread VALUES ('L','library',NULL,'','t','t')"))
+    db.write(text("INSERT INTO qa_thread VALUES ('L','library',NULL,'','t','t',NULL)"))
     db.write(
         text(
             "INSERT INTO qa_message(id,paper_id,role,request_id,text,data,created_at,thread_id) "
@@ -76,7 +76,7 @@ def test_library_messages_refuse_lossy_downgrade(legacy):
 def test_downgrade_rejects_cross_thread_request_collisions_without_data_loss(legacy):
     url, db = legacy
     upgrade_database(url)
-    db.write(text("INSERT INTO qa_thread VALUES ('P1-other','paper','P1','','t','t')"))
+    db.write(text("INSERT INTO qa_thread VALUES ('P1-other','paper','P1','','t','t',NULL)"))
     db.write(
         text(
             "INSERT INTO qa_message(id,paper_id,role,request_id,text,data,created_at,thread_id) "

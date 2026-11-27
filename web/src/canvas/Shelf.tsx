@@ -2,7 +2,7 @@ import { FileText, Library, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Wait } from "../Wait";
-import { PAPER_DRAG } from "./CanvasFlow";
+import { PAPER_DRAG } from "./drag";
 
 interface ShelfPaper { paper_id: string; title: string; year: string | null; has_pdf: boolean }
 
@@ -42,7 +42,7 @@ export function Shelf({ topicId, onCanvas, onAdd, onFind }: {
     const timer = setTimeout(() => {
       api.search(q, controller.signal).then((result) => {
         const seen = new Map<string, ShelfPaper>();
-        for (const hit of result.hits) if (!seen.has(hit.paper_id)) seen.set(hit.paper_id, { paper_id: hit.paper_id, title: hit.title, year: null, has_pdf: false });
+        for (const hit of result.hits) if (hit.paper_id && hit.kind !== "canvas" && !seen.has(hit.paper_id)) seen.set(hit.paper_id, { paper_id: hit.paper_id, title: hit.title, year: null, has_pdf: false });
         setHits([...seen.values()]);
       }).catch((e: unknown) => {
         if (!(e instanceof DOMException && e.name === "AbortError")) setSearchError(e instanceof Error ? `检索没有成功：${e.message}` : "检索没有成功");

@@ -1,13 +1,21 @@
 import "@xyflow/react/dist/base.css";
 import "./canvas.css";
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
-import { ArrowLeft, Keyboard, Library, ListTree, Redo2, RotateCw, Undo2, Workflow } from "lucide-react";
+import { ArrowLeft, Keyboard, Library, ListTree, MessagesSquare, Redo2, RotateCw, Undo2, Workflow } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { goBack, paths } from "../router";
+import { ChatView } from "../chat/ChatView";
+import { LIBRARY, useLibraryChat } from "../chat/LibraryAssistant";
+import { useThreads } from "../chat/useThreads";
+import { paperPageLink } from "../pageLink";
+import { useMedia } from "../prefs";
+import type { QaScope } from "../qa";
+import { goBack, navigate, paths } from "../router";
 import { Modal, useToast } from "../ui";
+import { useColumn } from "../useColumn";
 import { Wait } from "../Wait";
 import { CanvasFlow } from "./CanvasFlow";
 import { CanvasContext, type CanvasUi } from "./context";
+import type { CanvasTool } from "./drag";
 import { chainOf, incident } from "./graph";
 import { Outline } from "./Outline";
 import { Peek } from "./Peek";
@@ -37,12 +45,43 @@ function ChangeMind({ store, view, nodeId, onClose }: { store: CanvasStore; view
   );
 }
 
+function CanvasAssistant({ canvasId }: { canvasId: string }) {
+  const [chatScope, setChatScope] = useState<"canvas" | "library">("canvas");
+  const canvasScope: QaScope = useMemo(() => ({ scope: "canvas", canvasId }), [canvasId]);
+  const canvasThreads = useThreads(canvasScope);
+  const libraryChat = useLibraryChat();
+  const scope = chatScope === "canvas" ? canvasScope : LIBRARY;
+  const threads = chatScope === "canvas" ? canvasThreads : libraryChat.threads;
+  const scopeSwitch = (
+    <div className="seg" role="group" aria-label="问答范围">
+      <button type="button" aria-pressed={chatScope === "canvas"} onClick={() => setChatScope("canvas")}>本画布</button>
+      <button type="button" aria-pressed={chatScope === "library"} onClick={() => setChatScope("library")}>全库</button>
+    </div>
+  );
+  return (
+    <aside className="cv-assistant" aria-label="研究助手">
+      <ChatView
+        scope={scope}
+        threads={threads}
+        quote={null}
+        onClearQuote={null}
+        onJump={(citation) => navigate(paperPageLink(citation.paper_id, citation.page))}
+        showThreads
+        scopeSwitch={scopeSwitch}
+        composer={chatScope === "library" ? { draft: libraryChat.draft, setDraft: libraryChat.setDraft } : undefined}
+      />
+    </aside>
+  );
+}
+
 function Workspace({ store, view }: { store: CanvasStore; view: CanvasView }) {
   const toast = useToast();
   const flow = useReactFlow();
   const [shelf, setShelf] = useState(() => window.matchMedia("(min-width: 900px)").matches);
+  const wide = useMedia("(min-width: 1100px)");
+  const assistant = useColumn("canvas:assistant", { docked: wide, autoOpen: false, yielding: false });
   const [mode, setMode] = useState<"canvas" | "outline">("canvas");
-  const [tool, setTool] = useState<"select" | "hand">("select");
+  const [tool, setTool] = useState<CanvasTool>("select");
   const [editing, setEditing] = useState<string | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const [peek, setPeek] = useState<string | null>(null);
@@ -100,7 +139,7 @@ function Workspace({ store, view }: { store: CanvasStore; view: CanvasView }) {
     setConnectFrom(id);
     toast("点另一张卡片，连到它");
   };
-  useCanvasKeys({ ui, selection, setTool, startConnect, closeAll: () => { setPeek(null); setConnectFrom(null); setChainMode(false); }, onHelp: () => setHelp(true), onFrame: () => makeFrame(middle()) });
+  useCanvasKeys({ ui, selection, setTool, startConnect, closeAll: () => { setPeek(null); setConnectFrom(null); setChainMode(false); setTool("select"); }, onHelp: () => setHelp(true), onFrame: () => makeFrame(middle()) });
   const onSelection = useCallback((nodes: string[], edge: string | null) => {
     setSelection((prev) => (prev.edge === edge && prev.nodes.join() === nodes.join() ? prev : { nodes, edge }));
   }, []);
@@ -121,9 +160,10 @@ function Workspace({ store, view }: { store: CanvasStore; view: CanvasView }) {
           </div>
           <button className="cv-iconbtn" onClick={store.undo} disabled={!store.canUndo} aria-label="撤销" title="撤销（⌘Z）"><Undo2 size={16} /></button>
           <button className="cv-iconbtn" onClick={store.redo} disabled={!store.canRedo} aria-label="重做" title="重做（⇧⌘Z）"><Redo2 size={16} /></button>
+          <button className="cv-iconbtn" aria-pressed={assistant.open} onClick={assistant.toggle} aria-label="助手" title="研究助手"><MessagesSquare size={16} /></button>
           <button className="cv-iconbtn" onClick={() => setHelp(true)} aria-label="快捷键与图例"><Keyboard size={16} /></button>
         </header>
-        <div className={`cv-stage${shelf ? "" : " shelf-off"}`}>
+        <div className={`cv-stage${shelf ? "" : " shelf-off"}${assistant.open ? " has-assistant" : ""}`}>
           {shelf && <Shelf topicId={view.canvas.topic_id} onCanvas={onCanvas} onAdd={(id) => addPaper(id)} onFind={(id) => addPaper(id)} />}
           <main className="cv-main">
             {mode === "canvas"
@@ -132,6 +172,7 @@ function Workspace({ store, view }: { store: CanvasStore; view: CanvasView }) {
               : <Outline go={(id) => ui.focusNode(id)} />}
             {peek && <Peek nodeId={peek} onClose={() => setPeek(null)} onExcerpt={placeExcerpt} />}
           </main>
+          {assistant.open && <CanvasAssistant canvasId={view.canvas.id} />}
         </div>
       </div>
       {changeFor && <ChangeMind store={store} view={view} nodeId={changeFor} onClose={() => setChangeFor(null)} />}

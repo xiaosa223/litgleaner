@@ -62,8 +62,8 @@ def db(tmp_path: Path):
     url = _legacy(tmp_path / "qa.db")
     upgrade_database(url)
     database = Database(url)
-    database.write(text("INSERT INTO qa_thread VALUES ('P1','paper','P1','','t','t')"))
-    database.write(text("INSERT INTO qa_thread VALUES ('P2','paper','P2','','t','t')"))
+    database.write(text("INSERT INTO qa_thread VALUES ('P1','paper','P1','','t','t',NULL)"))
+    database.write(text("INSERT INTO qa_thread VALUES ('P2','paper','P2','','t','t',NULL)"))
     yield database
     database.dispose()
 
@@ -278,7 +278,7 @@ def test_annotation_question_reference_is_a_real_foreign_key(db):
 def _add_linked_question_answer_and_annotation(url):
     database = Database(url)
     item = _question()
-    database.write(text("INSERT INTO qa_thread VALUES ('P1','paper','P1','','t','t')"))
+    database.write(text("INSERT INTO qa_thread VALUES ('P1','paper','P1','','t','t',NULL)"))
     database.write(insert(qa_message).values(**item))
     database.write(
         insert(annotation).values(

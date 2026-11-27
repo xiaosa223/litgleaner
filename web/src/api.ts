@@ -191,6 +191,12 @@ async function streamTranslation(path: string, body: unknown, handlers: Translat
   }
 }
 
+function qaScopeParams(scope: QaScope): Record<string, string> {
+  if (scope.scope === "paper") return { scope: "paper", paper_id: scope.paperId };
+  if (scope.scope === "canvas") return { scope: "canvas", canvas_id: scope.canvasId };
+  return { scope: "library" };
+}
+
 export const api = {
   preferences: () => get<Record<string, unknown>>("/api/preferences"),
   setPreference: (key: string, value: unknown) => send<void>("PUT", `/api/preferences/${encodeURIComponent(key)}`, { value }),
@@ -243,9 +249,9 @@ export const api = {
   uploadPaper: (file: File, paperId?: string) =>
     upload<AddedPaper>(paperId ? `/api/inbox/files?${new URLSearchParams({ paper_id: paperId })}` : "/api/inbox/files", file),
   qaThreads: (scope: QaScope) =>
-    get<QaThread[]>(`/api/qa/threads?${new URLSearchParams(scope.scope === "paper" ? { scope: "paper", paper_id: scope.paperId } : { scope: "library" })}`),
+    get<QaThread[]>(`/api/qa/threads?${new URLSearchParams(qaScopeParams(scope))}`),
   createQaThread: (scope: QaScope) =>
-    send<QaThread>("POST", "/api/qa/threads", scope.scope === "paper" ? { scope: "paper", paper_id: scope.paperId } : { scope: "library" }),
+    send<QaThread>("POST", "/api/qa/threads", qaScopeParams(scope)),
   renameQaThread: (threadId: string, title: string) =>
     send<QaThread>("PATCH", `/api/qa/threads/${encodeURIComponent(threadId)}`, { title }),
   qaMessages: (threadId: string, signal?: AbortSignal) =>

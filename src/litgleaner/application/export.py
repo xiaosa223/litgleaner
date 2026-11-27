@@ -9,6 +9,7 @@ from typing import Any
 
 from litgleaner.application.context import AppContext
 from litgleaner.application.documents import pdf_key
+from litgleaner.application.export_canvas import files as canvas_files
 from litgleaner.application.export_format import label
 from litgleaner.application.export_learning import LearningExport, collect
 from litgleaner.application.export_markdown import concept_markdown, paper_markdown
@@ -56,6 +57,12 @@ def _readme(snapshot: ExportSnapshot, concepts: list[ExportConcept], include_pdf
         f"- [{label(item.concept.name)}]({export_name('concepts', item.concept.id)})"
         for item in concepts
     ]
+    lines += ["\n## 研究台面"]
+    lines += [
+        f"- [{label(item.canvas.question)}]({export_name('canvases', item.canvas.id)})"
+        f" · [JSON]({export_name('canvases', item.canvas.id, 'json')})"
+        for item in snapshot.canvases
+    ]
     return "\n\n".join(lines) + "\n"
 
 
@@ -85,6 +92,8 @@ def _content(
     for concept in concepts:
         extra = learned.concept_sections.get(concept.concept.id, "")
         yield _text(export_name("concepts", concept.concept.id), concept_markdown(concept, extra))
+    for canvas in snapshot.canvases:
+        yield from canvas_files(canvas)
     refs = render_references(tuple((item.paper, item.aliases) for item in snapshot.papers))
     yield _text("references.bib", refs.bibtex)
     yield _text("references.csl.json", refs.csl_json)
@@ -120,6 +129,7 @@ def mine(ctx: AppContext, *, include_pdfs: bool = False) -> Iterator[ExportFile]
         "files": [],
         "warnings": [],
         "answer_cards": learned.answer_cards,
+        "canvases": len(snapshot.canvases),
     }
     attachments = _pdf_entries(ctx, snapshot, manifest["warnings"]) if include_pdfs else ()
     for entry in chain(_content(snapshot, learned, include_pdfs), attachments):

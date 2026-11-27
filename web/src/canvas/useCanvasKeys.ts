@@ -1,12 +1,13 @@
 import { useReactFlow } from "@xyflow/react";
 import { useEffect, useRef } from "react";
 import type { CanvasUi } from "./context";
+import type { CanvasTool } from "./drag";
 import { EDGE_TYPES } from "./graph";
 
 interface Keys {
   ui: CanvasUi;
   selection: { nodes: string[]; edge: string | null };
-  setTool: (tool: "select" | "hand") => void;
+  setTool: (tool: CanvasTool) => void;
   startConnect: (id: string) => void;
   closeAll: () => void;
   onHelp: () => void;
@@ -69,7 +70,11 @@ export function useCanvasKeys(keys: Keys) {
       if (event.key === "?") { onHelp(); return; }
       if (event.repeat) return;
       if (key === "n") { event.preventDefault(); const c = center(); ui.createNote({ x: c.x - 112, y: c.y - 24 }, undefined, true); return; }
-      if (key === "f") { onFrame(); return; }
+      if (key === "f") {
+        if (selection.nodes.some((id) => ui.view.nodes.find((n) => n.id === id)?.kind !== "frame")) onFrame();
+        else setTool("frame");
+        return;
+      }
       if (key === "v") { setTool("select"); return; }
       if (key === "h") { setTool("hand"); return; }
       if (key === "l" && ui.single) { startConnect(ui.single); return; }

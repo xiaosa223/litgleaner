@@ -13,6 +13,7 @@ from tests.integration.relation_migration_helpers import (
     CANVAS_TRIGGERS,
     CAPTURE_TRIGGERS,
     LEARNING_TRIGGERS,
+    MEMORY_TRIGGERS,
     QA_THREAD_TRIGGERS,
     RELATION_TRIGGERS,
     assert_legacy_preserved,
@@ -106,6 +107,7 @@ def test_0019_preserves_all_old_data_constraints_and_fts_and_matches_complete_me
         | LEARNING_TRIGGERS
         | QA_THREAD_TRIGGERS
         | CANVAS_TRIGGERS
+        | MEMORY_TRIGGERS
     )
     engine = create_engine(url)
     try:

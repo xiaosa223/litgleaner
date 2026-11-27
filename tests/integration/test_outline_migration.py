@@ -12,6 +12,7 @@ from tests.integration.relation_migration_helpers import (
     CANVAS_TRIGGERS,
     CAPTURE_TRIGGERS,
     LEARNING_TRIGGERS,
+    MEMORY_TRIGGERS,
     QA_THREAD_TRIGGERS,
     RELATION_TRIGGERS,
     assert_legacy_preserved,
@@ -74,7 +75,12 @@ def test_0017_preserves_old_tables_facts_keys_triggers_and_matches_metadata(tmp_
         | LEARNING_TRIGGERS
         | QA_THREAD_TRIGGERS
         | CANVAS_TRIGGERS
+        | MEMORY_TRIGGERS
     )
+    _assert_schema_and_queries(url)
+
+
+def _assert_schema_and_queries(url):
     engine = create_engine(url)
     try:
         with engine.connect() as connection:

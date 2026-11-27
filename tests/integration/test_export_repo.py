@@ -7,6 +7,7 @@ from threading import Event
 import pytest
 from sqlalchemy import event
 
+from litgleaner.domain.canvas import Canvas, CanvasEdge, CanvasNode, CanvasNoteRevision
 from litgleaner.domain.goal_links import GoalLink
 from litgleaner.domain.identity import Alias
 from litgleaner.domain.knowledge import ConceptOccurrence
@@ -249,12 +250,13 @@ def test_concept_aliases_and_occurrences_keep_languages_zero_pages_and_original_
 
 
 @pytest.mark.parametrize("count", [0, 10, 1000])
-def test_snapshot_uses_seventeen_parameterless_selects_on_one_connection_and_never_writes(
+def test_snapshot_uses_twenty_one_parameterless_ordered_selects_on_one_connection_and_never_writes(
     store, count, monkeypatch
 ):
     with store.atomic():
         for n in reversed(range(count)):
             store.papers.insert(paper(f"P{n:04}"))
+            store.canvases.add(Canvas(f"C{n:04}", "topic", "问题", (), "t0", "t0"))
     with store._db._engine.connect() as connection:
         connection.connection.driver_connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
     statements, connections = [], set()
@@ -273,18 +275,82 @@ def test_snapshot_uses_seventeen_parameterless_selects_on_one_connection_and_nev
     finally:
         event.remove(store._db._engine, "before_cursor_execute", capture)
     selects = [(sql, params) for sql, params in statements if sql.startswith("SELECT")]
-    # 12 次论文与概念事实 + 4 次学习记录 + 1 次用户元数据修正
-    assert len(selects) == 17 and len(connections) == 1
+    assert len(selects) == 21 and len(connections) == 1
     assert all(not params for _sql, params in selects)
+    assert all("ORDER BY" in sql for sql, _params in selects)
     assert all(sql.startswith(("SELECT", "BEGIN")) for sql, _params in statements)
     assert tuple(item.paper.id for item in snapshot.papers) == tuple(
         f"P{n:04}" for n in range(count)
     )
+    assert tuple(item.canvas.id for item in snapshot.canvases) == tuple(
+        f"C{n:04}" for n in range(count)
+    )
     assert store._db._active is None
+
+
+def _seed_canvas_snapshot(store):
+    store.papers.insert(paper("P"))
+    for identifier in ("Z", "A", "deleted", "empty"):
+        store.canvases.add(Canvas(identifier, "topic", identifier, ("g1", "g2"), "t0", "t1"))
+    nodes = (
+        CanvasNode("n2", "A", "note", 1, 2, "t0", "t1", text="当前", tag="conclusion"),
+        CanvasNode(
+            "n1",
+            "A",
+            "excerpt",
+            3,
+            4,
+            "t0",
+            "t1",
+            paper_id="P",
+            quote="原文",
+            page=0,
+            bbox=(0, 1, 2, 3),
+            excerpt_source="fulltext",
+        ),
+        CanvasNode("gone", "A", "note", 0, 0, "t0", "t1", text="删除", tag="idea"),
+        CanvasNode("hidden", "deleted", "note", 0, 0, "t0", "t1", text="隐藏", tag="idea"),
+    )
+    for node in nodes:
+        store.canvases.save_node(node, new=True)
+    edge = CanvasEdge("e1", "A", "n1", "n2", "support", "t0", "t1", "用户理由")
+    store.canvases.save_edge(edge, new=True)
+    store.canvases.save_edge(
+        CanvasEdge("gone-edge", "A", "n2", "gone", "rebut", "t0", "t1"),
+        new=True,
+    )
+    revisions = (
+        CanvasNoteRevision("r2", "n2", "第二次", "conclusion", "t0"),
+        CanvasNoteRevision("r1", "n2", "第一次", "idea", "t0"),
+        CanvasNoteRevision("r0", "n2", "最初", "idea", "t-1"),
+    )
+    for revision in (
+        *revisions,
+        CanvasNoteRevision("gone-r", "gone", "删除", "idea", "t0"),
+        CanvasNoteRevision("hidden-r", "hidden", "隐藏", "idea", "t0"),
+    ):
+        store.canvases.add_revision(revision)
+    store.canvases.delete_edge("gone-edge", "t2")
+    store.canvases.delete_node("gone", "t2", "token")
+    store.canvases.delete("deleted", "t2")
+    return nodes, edge, revisions
+
+
+def test_canvas_snapshot_decodes_json_filters_deleted_and_orders_history(store):
+    nodes, edge, revisions = _seed_canvas_snapshot(store)
+    exported = store.export_snapshot().canvases
+    assert tuple(item.canvas.id for item in exported) == ("A", "Z", "empty")
+    assert exported[0].canvas.goal_ids == ("g1", "g2")
+    assert exported[0].nodes == (nodes[1], nodes[0])
+    assert exported[0].edges == (edge,)
+    assert exported[0].revisions == (revisions[2], revisions[1], revisions[0])
+    assert all(item.nodes == item.edges == item.revisions == () for item in exported[1:])
 
 
 def test_snapshot_is_consistent_when_another_writer_changes_metadata_and_reading(store):
     store.papers.insert(paper("A"))
+    original = Canvas("C", "topic", "旧问题", ("old-goal",), "t0", "t0")
+    store.canvases.add(original)
     writer = SqlStore(str(store._db._engine.url))
     started = Event()
     futures = []
@@ -294,6 +360,7 @@ def test_snapshot_is_consistent_when_another_writer_changes_metadata_and_reading
         with writer.atomic():
             writer.papers.fill_missing("A", {"abstract": "新摘要"})
             writer.reader.set_state("A", "read", {"page": 4}, "t2")
+            writer.canvases.update(Canvas("C", "topic", "新问题", (), "t0", "t2"))
 
     with ThreadPoolExecutor(max_workers=1) as executor:
 
@@ -304,11 +371,14 @@ def test_snapshot_is_consistent_when_another_writer_changes_metadata_and_reading
 
         event.listen(store._db._engine, "after_cursor_execute", capture)
         try:
-            exported = store.export_snapshot().papers[0]
+            snapshot = store.export_snapshot()
+            exported = snapshot.papers[0]
         finally:
             event.remove(store._db._engine, "after_cursor_execute", capture)
         assert exported.paper.abstract is None and exported.reading is None
+        assert snapshot.canvases[0].canvas == original
         futures[0].result(timeout=5)
     writer.dispose()
     updated = store.export_snapshot().papers[0]
     assert updated.paper.abstract == "新摘要" and updated.reading.status == "read"
+    assert store.export_snapshot().canvases[0].canvas.question == "新问题"

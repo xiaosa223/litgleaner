@@ -7,22 +7,29 @@ from typing import Any
 
 from sqlalchemy import Row, select, text
 
+from litgleaner.domain.canvas import Canvas, CanvasEdge, CanvasNode
 from litgleaner.domain.identity import Alias
 from litgleaner.domain.outline import TopicOutline
 from litgleaner.domain.paper_relation import RelateBatch
 from litgleaner.domain.topic_map import TopicMap
+from litgleaner.infra.db.canvas_repo import _active_values, _canvas_values, _node_values
 from litgleaner.infra.db.catalog_repo import library_scope
 from litgleaner.infra.db.database import Database
 from litgleaner.infra.db.embedding_repo import _embedding
 from litgleaner.infra.db.export_repo import _group, _reading
 from litgleaner.infra.db.judgments_repo import _to_assessment
+from litgleaner.infra.db.learning_repo import _card
 from litgleaner.infra.db.papers_repo import _to_paper
 from litgleaner.infra.db.qa_repo import _answer, _question
 from litgleaner.infra.db.reader_repo import _to_annotation
 from litgleaner.infra.db.relation_repo import _relation
 from litgleaner.infra.db.schema import (
     annotation,
+    answer_card,
     assessment,
+    canvas,
+    canvas_edge,
+    canvas_node,
     extraction,
     feedback,
     fulltext,
@@ -72,6 +79,10 @@ class _Rows:
     relations: Sequence[Row[Any]]
     relate_batches: Sequence[Row[Any]]
     annotations: Sequence[Row[Any]]
+    cards: Sequence[Row[Any]]
+    canvases: Sequence[Row[Any]]
+    nodes: Sequence[Row[Any]]
+    edges: Sequence[Row[Any]]
 
 
 def _scores(
@@ -192,7 +203,21 @@ def _snapshot(rows: _Rows) -> StaleSnapshot:
             if row.user_status_decided and row.status != "superseded"
         ),
         annotations=tuple(_to_annotation(row) for row in rows.annotations),
+        **_user_memory(rows),
     )
+
+
+def _user_memory(rows: _Rows) -> dict[str, Any]:
+    return {
+        "answer_cards": tuple(_card(row) for row in rows.cards),
+        "canvases": tuple(Canvas(**_canvas_values(row)) for row in rows.canvases),
+        "canvas_nodes": tuple(
+            CanvasNode(**_active_values(_node_values(row))) for row in rows.nodes
+        ),
+        "canvas_edges": tuple(
+            CanvasEdge(**_active_values(dict(row._mapping))) for row in rows.edges
+        ),
+    }
 
 
 def _embedding_rows(db: Database) -> Sequence[Row[Any]]:
@@ -246,8 +271,30 @@ class SqlStaleRepo:
                     )
                 ),
                 **_frozen_rows(self._db),
+                **_user_memory_rows(self._db),
             )
         return _snapshot(rows)
+
+
+def _user_memory_rows(db: Database) -> dict[str, Sequence[Row[Any]]]:
+    return {
+        "cards": db.fetch(select(answer_card).order_by(answer_card.c.id)),
+        "canvases": db.fetch(
+            select(canvas).where(canvas.c.deleted_at.is_(None)).order_by(canvas.c.id)
+        ),
+        "nodes": db.fetch(
+            select(canvas_node)
+            .join(canvas, canvas.c.id == canvas_node.c.canvas_id)
+            .where(canvas.c.deleted_at.is_(None), canvas_node.c.deleted_at.is_(None))
+            .order_by(canvas_node.c.id)
+        ),
+        "edges": db.fetch(
+            select(canvas_edge)
+            .join(canvas, canvas.c.id == canvas_edge.c.canvas_id)
+            .where(canvas.c.deleted_at.is_(None), canvas_edge.c.deleted_at.is_(None))
+            .order_by(canvas_edge.c.id)
+        ),
+    }
 
 
 def _frozen_rows(db: Database) -> dict[str, Sequence[Row[Any]]]:

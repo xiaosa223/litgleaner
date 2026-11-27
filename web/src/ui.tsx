@@ -37,22 +37,33 @@ export function UserText({ text }: { text: string }) {
   );
 }
 
-type Toast = (text: string) => void;
+export interface ToastAction { label: string; onClick: () => void }
+type Toast = (text: string, action?: ToastAction) => void;
 const TOAST_MS = 1900; // 与 motion.css 里 toast 动画的时长一致
+const TOAST_ACTION_MS = 4200;
 const ToastContext = createContext<Toast>(() => undefined);
 export const useToast = () => useContext(ToastContext);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [message, setMessage] = useState<{ text: string; id: number } | null>(null);
-  const show = useCallback((text: string) => {
+  const [message, setMessage] = useState<{ text: string; id: number; action?: ToastAction } | null>(null);
+  const show = useCallback((text: string, action?: ToastAction) => {
     const id = Date.now();
-    setMessage({ text, id });
-    window.setTimeout(() => setMessage((current) => (current?.id === id ? null : current)), TOAST_MS);
+    setMessage({ text, id, action });
+    window.setTimeout(() => setMessage((current) => (current?.id === id ? null : current)), action ? TOAST_ACTION_MS : TOAST_MS);
   }, []);
   return (
     <ToastContext.Provider value={show}>
       {children}
-      {message && <div key={message.id} className="toast" role="status">{message.text}</div>}
+      {message && (
+        <div key={message.id} className={`toast${message.action ? " toast-action" : ""}`} role="status">
+          <span>{message.text}</span>
+          {message.action && (
+            <button type="button" className="toast-btn" onClick={() => { const act = message.action; setMessage(null); act?.onClick(); }}>
+              {message.action.label}
+            </button>
+          )}
+        </div>
+      )}
     </ToastContext.Provider>
   );
 }

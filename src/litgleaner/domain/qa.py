@@ -10,12 +10,13 @@ from litgleaner.domain.language import LanguageCode
 @dataclass(frozen=True)
 class QAThread:
     id: str
-    scope: Literal["paper", "library"]
+    scope: Literal["paper", "library", "canvas"]
     paper_id: str | None
     title: str
     created_at: str
     updated_at: str
     last_question: str | None = None
+    canvas_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class Question:
     created_at: str
     thread_id: str = ""
     attachments: tuple[QAAttachment, ...] = ()
+    canvas_id: str | None = None
 
 
 @dataclass(frozen=True)

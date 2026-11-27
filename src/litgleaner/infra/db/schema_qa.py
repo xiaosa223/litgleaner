@@ -19,15 +19,23 @@ def define_thread(metadata: MetaData) -> Table:
         Column("id", String, primary_key=True),
         Column("scope", String, nullable=False),
         Column("paper_id", String, ForeignKey("paper.id"), nullable=True),
+        Column(
+            "canvas_id",
+            String,
+            ForeignKey("canvas.id", name="fk_qa_thread_canvas"),
+            nullable=True,
+        ),
         Column("title", Text, nullable=False),
         Column("created_at", String, nullable=False),
         Column("updated_at", String, nullable=False),
         CheckConstraint(
-            "(scope = 'paper' AND paper_id IS NOT NULL) OR "
-            "(scope = 'library' AND paper_id IS NULL)",
+            "(scope = 'paper' AND paper_id IS NOT NULL AND canvas_id IS NULL) OR "
+            "(scope = 'library' AND paper_id IS NULL AND canvas_id IS NULL) OR "
+            "(scope = 'canvas' AND paper_id IS NULL AND canvas_id IS NOT NULL)",
             name="ck_qa_thread_scope",
         ),
         Index("ix_qa_thread_scope_updated", "scope", "paper_id", "updated_at", "id"),
+        Index("ix_qa_thread_canvas_updated", "scope", "canvas_id", "updated_at", "id"),
     )
 
 

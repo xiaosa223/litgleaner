@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from litgleaner.application.context import AppContext
 from litgleaner.application.memory import _input_problem
+from litgleaner.application.qa_canvas import in_scope, paper_ids
 from litgleaner.application.qa_memory_candidates import (
     Candidate,
     ScanBudget,
@@ -54,6 +55,8 @@ def _relation_candidates(basis: StaleInputs, question: Question) -> list[PaperRe
             row.status != "valid"
             or not {row.paper_a, row.paper_b} <= basis.snapshot.library_paper_ids
         ):
+            continue
+        if not all(in_scope(basis, question, id_) for id_ in (row.paper_a, row.paper_b)):
             continue
         if question.paper_id is not None and question.paper_id not in (row.paper_a, row.paper_b):
             continue
@@ -149,6 +152,26 @@ def _user_source(
     )
 
 
+def _card_source(hit: QASearchHit, basis: StaleInputs) -> QASource | None:
+    card = next((row for row in basis.snapshot.answer_cards if row.id == hit.id), None)
+    if (
+        card is None
+        or card.paper_id != hit.paper_id
+        or card.text != hit.text
+        or hit.page is not None
+    ):
+        return None
+    return QASource(
+        "",
+        card.paper_id,
+        "note",
+        card.text,
+        None,
+        source_id="answer_card:" + card.id,
+        version=stable_hash(card.model_dump(mode="json")),
+    )
+
+
 def _author_hit(hit: QASearchHit, basis: StaleInputs) -> QASource | None:
     state = basis.snapshot.fulltexts.get(hit.paper_id)
     if (
@@ -180,14 +203,13 @@ def _hit_candidates(
     questions = {row.id: row for row in basis.snapshot.questions}
     accepted: list[Candidate] = []
     for hit in hits[:64]:
-        if (
-            hit.paper_id != question.paper_id
-            and hit.paper_id not in basis.snapshot.library_paper_ids
-        ):
+        if not in_scope(basis, question, hit.paper_id):
             continue
         source = (
             _author_hit(hit, basis)
             if hit.authorship == "author"
+            else _card_source(hit, basis)
+            if hit.kind == "answer_card" and hit.authorship == "user"
             else _user_source(hit, basis, annotations, questions)
         )
         if source is None or not math.isfinite(hit.rank):
@@ -241,8 +263,12 @@ def _backgrounds(
     return result
 
 
-def collect(ctx: AppContext, question: Question, basis: StaleInputs) -> QARetrieval:
+def collect(
+    ctx: AppContext, question: Question, basis: StaleInputs, reserved: tuple[str, ...] = ()
+) -> QARetrieval:
     budget = ScanBudget(2_000_000 - len(question.selection or ""), 4000 - bool(question.selection))
+    for text in reserved:
+        budget.whole(text)
     warnings: list[str] = []
     candidates: dict[str, Candidate] = {}
     if question.paper_id is not None:
@@ -254,14 +280,22 @@ def collect(ctx: AppContext, question: Question, basis: StaleInputs) -> QARetrie
     warnings.extend(relation_warnings)
     vectors, vector_warnings = prepare(ctx, question, basis)
     warnings.extend(vector_warnings)
-    allowed = tuple(
-        sorted(
-            basis.snapshot.library_paper_ids | ({question.paper_id} if question.paper_id else set())
+    allowed = (
+        tuple(sorted(paper_ids(basis, question.canvas_id)))
+        if question.canvas_id
+        else tuple(
+            sorted(
+                basis.snapshot.library_paper_ids
+                | ({question.paper_id} if question.paper_id else set())
+            )
         )
     )
     hits = ctx.store.search.qa_hits(question.text, allowed, limit=64)
     _merge(candidates, _hit_candidates(hits, basis, question, budget))
+    _canvas_candidates(basis, question, budget, candidates, warnings)
     for paper_id in vectors.paper_ids if vectors is not None else ():
+        if not in_scope(basis, question, paper_id):
+            continue
         try:
             _merge(candidates, document_candidates(basis, question, paper_id, budget))
         except ValueError:
@@ -272,3 +306,21 @@ def collect(ctx: AppContext, question: Question, basis: StaleInputs) -> QARetrie
     return QARetrieval(
         sources, relations, backgrounds, tuple(dict.fromkeys((*warnings, *rank_warnings)))
     )
+
+
+def _canvas_candidates(
+    basis: StaleInputs,
+    question: Question,
+    budget: ScanBudget,
+    candidates: dict[str, Candidate],
+    warnings: list[str],
+) -> None:
+    if question.canvas_id is None:
+        return
+    for paper_id in sorted(paper_ids(basis, question.canvas_id)):
+        if budget.chars <= 0 or budget.sources <= 0:
+            break
+        try:
+            _merge(candidates, document_candidates(basis, question, paper_id, budget))
+        except ValueError:
+            warnings.append(f"{paper_id}：画布论文原文不可读")

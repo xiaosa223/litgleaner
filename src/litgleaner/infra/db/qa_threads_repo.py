@@ -10,7 +10,14 @@ from litgleaner.infra.db.schema import qa_message, qa_thread
 
 def _thread(row: Row[Any], last_question: str | None = None) -> QAThread:
     return QAThread(
-        row.id, row.scope, row.paper_id, row.title, row.created_at, row.updated_at, last_question
+        row.id,
+        row.scope,
+        row.paper_id,
+        row.title,
+        row.created_at,
+        row.updated_at,
+        last_question,
+        row.canvas_id,
     )
 
 
@@ -26,6 +33,7 @@ class SqlQAThreads:
                     id=thread.id,
                     scope=thread.scope,
                     paper_id=thread.paper_id,
+                    canvas_id=thread.canvas_id,
                     title=thread.title,
                     created_at=thread.created_at,
                     updated_at=thread.updated_at,
@@ -39,11 +47,18 @@ class SqlQAThreads:
         return _thread(rows[0]) if rows else None
 
     def threads(
-        self, scope: Literal["paper", "library"], paper_id: str | None = None
+        self,
+        scope: Literal["paper", "library", "canvas"],
+        paper_id: str | None = None,
+        canvas_id: str | None = None,
     ) -> tuple[QAThread, ...]:
         recent = (
             select(qa_thread)
-            .where(qa_thread.c.scope == scope, qa_thread.c.paper_id == paper_id)
+            .where(
+                qa_thread.c.scope == scope,
+                qa_thread.c.paper_id == paper_id,
+                qa_thread.c.canvas_id == canvas_id,
+            )
             .order_by(qa_thread.c.updated_at.desc(), qa_thread.c.id.desc())
             .limit(200)
             .cte("recent_threads")
@@ -73,7 +88,10 @@ class SqlQAThreads:
         )
 
     def empty_thread(
-        self, scope: Literal["paper", "library"], paper_id: str | None = None
+        self,
+        scope: Literal["paper", "library", "canvas"],
+        paper_id: str | None = None,
+        canvas_id: str | None = None,
     ) -> QAThread | None:
         questions = select(qa_message.c.id).where(
             qa_message.c.thread_id == qa_thread.c.id,
@@ -84,6 +102,7 @@ class SqlQAThreads:
             .where(
                 qa_thread.c.scope == scope,
                 qa_thread.c.paper_id == paper_id,
+                qa_thread.c.canvas_id == canvas_id,
                 ~questions.exists(),
             )
             .order_by(qa_thread.c.updated_at.desc(), qa_thread.c.id.desc())

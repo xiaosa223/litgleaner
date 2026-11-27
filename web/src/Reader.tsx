@@ -6,9 +6,10 @@ import { FlowView, type FlowTranslation } from "./FlowView";
 import { MetadataPrompt } from "./panel/Metadata";
 import { Panel, PANEL_TABS, type Tab } from "./panel/Panel";
 import { pageFromSearch, paperPageLink } from "./pageLink";
-import { navigate, updateQuery, useQueryField } from "./router";
+import { navigate, paths, updateQuery, useQueryField } from "./router";
 import { selectForQa, type QaSelection } from "./qa";
 import { AttachPdf } from "./AddPaper";
+import { CanvasPickerModal, placeExcerptOnCanvas } from "./CanvasPickerModal";
 import { usePdf } from "./pdf";
 import { MOD } from "./platform";
 import { PdfView, type BlockAction, type Focus, type PdfZoom } from "./PdfView";
@@ -21,7 +22,7 @@ import { verifiedHighlights } from "./topicExport";
 import { useTranslations } from "./translations";
 import { useWholeTranslation, WholeTranslationDialog } from "./WholeTranslation";
 import { Toc } from "./Toc";
-import type { Annotation, Block, ReadingStatus } from "./types";
+import type { Annotation, BBox, Block, ReadingStatus } from "./types";
 import { Modal, useToast } from "./ui";
 import { useColumn } from "./useColumn";
 import { useAsync } from "./useAsync";
@@ -93,6 +94,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [focus, setFocus] = useState<(Focus & { quote: string | null }) | null>(null);
   const [selection, setSelection] = useState<TextSelection | null>(null);
   const [noteTarget, setNoteTarget] = useState<NoteTarget | null>(null);
+  const [canvasTarget, setCanvasTarget] = useState<NoteTarget | null>(null);
   const [autoHl, setAutoHl] = useState(false);
   const [help, setHelp] = useState(false);
   const [wholeOpen, setWholeOpen] = useState(false);
@@ -209,12 +211,23 @@ export function Reader({ paperId }: { paperId: string }) {
     }
   };
 
-  const onSelectionAction = (action: "translate" | "highlight" | "note" | "ask" | "auto", sel: TextSelection) => {
+  const selectionBBox = (target: NoteTarget): BBox | undefined => {
+    if (target.block?.bbox) return target.block.bbox;
+    if (!target.rects.length) return undefined;
+    const x0 = Math.max(0, Math.min(...target.rects.map((r) => r[0])));
+    const y0 = Math.max(0, Math.min(...target.rects.map((r) => r[1])));
+    const x1 = Math.min(1000, Math.max(...target.rects.map((r) => r[0] + r[2])));
+    const y1 = Math.min(1000, Math.max(...target.rects.map((r) => r[1] + r[3])));
+    return x1 > x0 && y1 > y0 ? [x0, y0, x1, y1] : undefined;
+  };
+
+  const onSelectionAction = (action: "translate" | "highlight" | "note" | "canvas" | "ask" | "auto", sel: TextSelection) => {
     setSelection(null);
     if (action === "translate") { setPopup(sel); return; }
     const target: NoteTarget = { quote: sel.text, page: sel.page, block: sel.block, rects: sel.rects };
     if (action === "ask") { sel.clear(); ask(sel.text, sel.page); return; }
     if (action === "note") { setNoteTarget(target); return; }
+    if (action === "canvas") { sel.clear(); setCanvasTarget(target); return; }
     if (action === "auto") { setAutoHl(true); toast("连续高亮已开启：选中即高亮，按 Esc 关闭"); }
     sel.clear();
     void create("highlight", target, null);
@@ -334,6 +347,22 @@ export function Reader({ paperId }: { paperId: string }) {
         onNote={() => { const p = popup; setPopup(null); setNoteTarget({ quote: p.text, page: p.page, block: p.block, rects: p.rects }); }} />}
       {noteTarget && <NoteDialog target={noteTarget} onCancel={() => setNoteTarget(null)}
         onSave={(body) => { const t = noteTarget; setNoteTarget(null); window.getSelection()?.removeAllRanges(); void create("note", t, body); }} />}
+      {canvasTarget && canvasTarget.quote && (
+        <CanvasPickerModal title="摘到哪个研究台面？" preferredTopicId={null} preview={canvasTarget.quote}
+          onClose={() => setCanvasTarget(null)}
+          onSelect={async (canvas) => {
+            const t = canvasTarget;
+            await placeExcerptOnCanvas(canvas.id, {
+              paperId,
+              quote: t.quote ?? "",
+              page: t.page,
+              bbox: selectionBBox(t),
+            });
+            setCanvasTarget(null);
+            window.getSelection()?.removeAllRanges();
+            toast("已摘到研究台面", { label: "打开台面", onClick: () => navigate(paths.canvas(canvas.id)) });
+          }} />
+      )}
       {wholeOpen && <WholeTranslationDialog plan={whole.plan} failure={whole.failure} onConfirm={whole.confirm} onRefresh={whole.refresh} onClose={() => setWholeOpen(false)} />}
       {help && (
         <Modal onClose={() => setHelp(false)} width={440}>

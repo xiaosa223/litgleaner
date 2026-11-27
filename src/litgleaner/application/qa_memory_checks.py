@@ -5,8 +5,10 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
 
+from litgleaner.application.qa_canvas import in_scope
 from litgleaner.application.stale_inputs import StaleInputs
 from litgleaner.domain.evidence import clean_untrusted
+from litgleaner.domain.guidance import AnswerCard
 from litgleaner.domain.hashing import stable_hash
 from litgleaner.domain.paper_relation import PaperRelation
 from litgleaner.domain.qa import Question
@@ -91,6 +93,15 @@ def actual_sources(sources: tuple[QASource, ...]) -> list[dict[str, Any]]:
 
 
 def user_record(basis: StaleInputs, source: QASource) -> Any:
+    if source.kind == "note" and (source.source_id or "").startswith("answer_card:"):
+        return next(
+            (
+                record
+                for record in basis.snapshot.answer_cards
+                if "answer_card:" + record.id == source.source_id
+            ),
+            None,
+        )
     records = basis.snapshot.annotations if source.kind == "note" else basis.snapshot.questions
     return next((record for record in records if record.id == source.source_id), None)
 
@@ -108,7 +119,9 @@ def canonical_text(basis: StaleInputs, source: QASource) -> str | None:
     record = user_record(basis, source)
     if record is None:
         return None
-    text = record.body if source.kind == "note" else record.text
+    text = (
+        record.body if source.kind == "note" and not isinstance(record, AnswerCard) else record.text
+    )
     return text if isinstance(text, str) else None
 
 
@@ -132,8 +145,13 @@ def _author_problem(
         ):
             return "问答选区来源与冻结问题的原文或页码不符", None
         texts = ("\n".join(block.text for block in document.blocks if block.page == source.page),)
-    elif source.id.startswith("relation:"):
-        if not _relation_fragment(source, relations):
+    elif source.id.startswith(("relation:", "canvas_excerpt:")):
+        matches = (
+            _relation_fragment(source, relations)
+            if source.id.startswith("relation:")
+            else _canvas_fragment(basis, source, question)
+        )
+        if not matches:
             return "问答关系原文与冻结关系身份或证据不符", None
         texts = (canonical_text(basis, source) or "",)
     else:
@@ -141,6 +159,20 @@ def _author_problem(
     if not any(contains(source.text, text) for text in texts):
         return "问答已发送原文片段不再匹配指定论文的原页", None
     return None, None
+
+
+def _canvas_fragment(basis: StaleInputs, source: QASource, question: Question) -> bool:
+    node = next(
+        (node for node in basis.snapshot.canvas_nodes if source.id == "canvas_excerpt:" + node.id),
+        None,
+    )
+    return node is not None and (
+        node.canvas_id,
+        node.paper_id,
+        node.quote,
+        node.page,
+        node.excerpt_source,
+    ) == (question.canvas_id, source.paper_id, source.text, source.page, "fulltext")
 
 
 def _relation_fragment(source: QASource, relations: Mapping[str, PaperRelation]) -> bool:
@@ -166,10 +198,7 @@ def source_problem(
 ) -> tuple[str | None, str | None]:
     if source.paper_id not in basis.papers:
         return "问答已发送来源论文不存在", None
-    if (
-        source.paper_id != question.paper_id
-        and source.paper_id not in basis.snapshot.library_paper_ids
-    ):
+    if not in_scope(basis, question, source.paper_id):
         return "问答已发送来源论文已退出文库", None
     if source.kind == "author":
         return _author_problem(basis, source, relations, question)
@@ -187,11 +216,16 @@ def _user_problem(
     versions = (
         question_fingerprints(record)
         if isinstance(record, Question)
+        else frozenset((stable_hash(record.model_dump(mode="json")),))
+        if isinstance(record, AnswerCard)
         else frozenset((stable_hash(asdict(record)),))
     )
-    if source.version not in versions or source.page != record.page:
+    page = None if isinstance(record, AnswerCard) else record.page
+    if source.version not in versions or source.page != page:
         return "问答已发送用户来源的版本或页码已变化", None
-    text = record.body if source.kind == "note" else record.text
+    text = (
+        record.body if source.kind == "note" and not isinstance(record, AnswerCard) else record.text
+    )
     if not isinstance(text, str) or not contains(source.text, text):
         return "问答已发送片段不在规范用户正文中", None
     return None, None

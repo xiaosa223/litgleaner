@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from litgleaner.application import qa_canvas, qa_canvas_excerpts
 from litgleaner.application.context import AppContext
 from litgleaner.application.qa_bibliography import Bibliography, bibliography
 from litgleaner.application.qa_context import TOKEN_BUDGET, qa_token_count, validate_selection
@@ -64,6 +65,9 @@ class _Builder:
     backgrounds: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     history: list[dict[str, Any]] = field(default_factory=list)
     paper_metadata: dict[str, Bibliography] = field(default_factory=dict)
+    canvas: dict[str, Any] | None = None
+    canvas_notes: list[dict[str, Any]] = field(default_factory=list)
+    canvas_excerpts: list[dict[str, Any]] = field(default_factory=list)
 
     def data(
         self,
@@ -72,6 +76,7 @@ class _Builder:
         backgrounds: Mapping[str, Mapping[str, Any]],
     ) -> dict[str, Any]:
         ids = {source.paper_id for source in sources}
+        ids.update(item["paper_id"] for item in self.canvas_excerpts)
         if self.question.paper_id is not None:
             ids.add(self.question.paper_id)
         data: dict[str, Any] = {
@@ -95,6 +100,10 @@ class _Builder:
             data["conversation_history"] = {"purpose": _HISTORY_PURPOSE, "turns": self.history}
         if self.paper_metadata:
             data["paper_metadata"] = self.paper_metadata
+        if self.canvas is not None:
+            data["canvas"] = self.canvas
+            data["canvas_notes"] = self.canvas_notes
+            data["canvas_excerpts"] = self.canvas_excerpts
         return data
 
     def fits(
@@ -125,6 +134,28 @@ class _Builder:
             self.paper_metadata[paper_id] = record
             if not self.fits(self.sources, self.relations, self.backgrounds):
                 del self.paper_metadata[paper_id]
+
+
+def _canvas(builder: _Builder) -> None:
+    builder.canvas = qa_canvas.scope(builder.basis, builder.question)
+    if builder.question.canvas_id is None:
+        return
+    if not builder.fits(builder.sources, builder.relations, builder.backgrounds):
+        raise InvalidRequest("画布标题与问题超过问答输入预算")
+    _canvas_excerpts(builder, builder.question.canvas_id)
+    for note in qa_canvas.records(builder.basis, builder.question.canvas_id):
+        builder.canvas_notes.append(note)
+        if not builder.fits(builder.sources, builder.relations, builder.backgrounds, limit=3000):
+            builder.canvas_notes.pop()
+
+
+def _canvas_excerpts(builder: _Builder, canvas_id: str) -> None:
+    for source in qa_canvas_excerpts.fulltext(builder.basis, canvas_id):
+        builder.add(source, limit=3000)
+    for excerpt in qa_canvas_excerpts.abstracts(builder.basis, canvas_id):
+        builder.canvas_excerpts.append(excerpt)
+        if not builder.fits(builder.sources, builder.relations, builder.backgrounds, limit=3000):
+            builder.canvas_excerpts.pop()
 
 
 def _main(builder: _Builder, found: QARetrieval) -> None:
@@ -273,19 +304,40 @@ def prepare(
     )
     if not builder.fits([], [], {}):
         raise InvalidRequest("问答输入过长，请缩小问题或系统提示后重新提问")
-    found = collect(ctx, question, basis)
+    _canvas(builder)
+    reserved = _reserved(builder)
+    found = collect(ctx, question, basis, reserved) if reserved else collect(ctx, question, basis)
     if question.paper_id is not None:
         _main(builder, found)
     _memory(builder, found)
     _history(builder, turns)
     data = builder.data(builder.sources, builder.relations, builder.backgrounds)
     text = clean_untrusted(json.dumps(data, ensure_ascii=False, sort_keys=True))
+    manifest = _manifest(builder, document, route.prompt.version, text, found)
+    if images:
+        manifest["images"] = [asdict(image) for image in images]
+    return manifest
+
+
+def _reserved(builder: _Builder) -> tuple[str, ...]:
+    return (
+        tuple(source.text for source in builder.sources)
+        + tuple(row["text"] for row in builder.canvas_notes)
+        + tuple(row["quote"] for row in builder.canvas_excerpts)
+    )
+
+
+def _manifest(
+    builder: _Builder, document: Any, prompt: str, text: str, found: QARetrieval
+) -> dict[str, Any]:
+    question, basis = builder.question, builder.basis
+    ctx = basis.ctx
     manifest: dict[str, Any] = {
         "contract": CONTRACT,
         "inputs": text,
-        "system": system,
+        "system": builder.system,
         "producer": producer_version(ctx),
-        "prompt": route.prompt.version,
+        "prompt": prompt,
         "reading_language": question.reading_language,
         "question_hash": stable_hash(asdict(question)),
         "profile_hash": stable_hash(builder.profile),
@@ -297,12 +349,14 @@ def prepare(
         "sources": [asdict(source) for source in builder.sources],
         "relations": builder.relations,
         "backgrounds": builder.backgrounds,
-        "papers": data["papers"],
+        "papers": builder.data(builder.sources, builder.relations, builder.backgrounds)["papers"],
         "paper_metadata": builder.paper_metadata,
         "warnings": list(found.warnings),
     }
-    if images:
-        manifest["images"] = [asdict(image) for image in images]
+    if builder.canvas is not None:
+        manifest["canvas"] = builder.canvas
+        manifest["canvas_notes"] = builder.canvas_notes
+        manifest["canvas_excerpts"] = builder.canvas_excerpts
     return manifest
 
 

@@ -46,6 +46,7 @@ def _hit(row: SearchCandidate, terms: tuple[str, ...]) -> SearchHit:
         search_excerpt(row.text, list(terms)),
         row.page,
         row.authorship,
+        canvas_id=row.canvas_id,
     )
 
 

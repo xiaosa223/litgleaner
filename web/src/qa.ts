@@ -27,9 +27,9 @@ export interface QaStatement {
   text: string; inference: boolean; citations: QaCitation[];
   note_citations: QaNoteCitation[]; mentioned_paper_ids: string[];
 }
-export type QaScope = { scope: "paper"; paperId: string } | { scope: "library" };
+export type QaScope = { scope: "paper"; paperId: string } | { scope: "library" } | { scope: "canvas"; canvasId: string };
 export interface QaThread {
-  id: string; scope: "paper" | "library"; paper_id: string | null; title: string;
+  id: string; scope: "paper" | "library" | "canvas"; paper_id: string | null; canvas_id?: string | null; title: string;
   created_at: string; updated_at: string; last_question: string | null;
 }
 export interface QaView {

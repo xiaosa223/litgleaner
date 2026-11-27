@@ -240,7 +240,7 @@ def test_qa_limit_is_capped_at_sixty_four_after_valid_source_filters(store):
     assert len(store.search.qa_hits("quasar", ("P1",), 1000)) == 64
 
 
-def test_stale_snapshot_has_eighteen_reads_canonical_notes_and_no_writes(store, monkeypatch):
+def test_stale_snapshot_has_twenty_two_reads_canonical_notes_and_no_writes(store, monkeypatch):
     first = note(store)
     second = note(store, kind="highlight", page=0)
     deleted = note(store)
@@ -268,7 +268,7 @@ def test_stale_snapshot_has_eighteen_reads_canonical_notes_and_no_writes(store, 
         loaded = store.stale_snapshot()
     finally:
         event.remove(store._db._engine, "before_cursor_execute", captured)
-    assert len([sql for sql in statements if sql.startswith("SELECT")]) == 18
+    assert len([sql for sql in statements if sql.startswith("SELECT")]) == 22
     assert len(connections) == 1
     assert loaded.annotations == tuple(
         sorted(

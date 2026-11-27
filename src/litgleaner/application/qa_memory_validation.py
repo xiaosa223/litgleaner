@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from litgleaner.application import qa_canvas
 from litgleaner.application.qa_bibliography import bibliography
 from litgleaner.application.qa_memory_checks import (
     actual_sources,
@@ -182,9 +183,7 @@ def _background_input(
 
 
 def _in_scope(basis: StaleInputs, question: Question, paper_id: str) -> bool:
-    return paper_id in basis.papers and (
-        paper_id == question.paper_id or paper_id in basis.snapshot.library_paper_ids
-    )
+    return qa_canvas.in_scope(basis, question, paper_id)
 
 
 def _titles(
@@ -245,11 +244,17 @@ def check_sources(
         reasons.append("问答冻结的问题身份或内容已变化")
     if inputs.get("sources") != actual_sources(sources):
         reasons.append("问答冻结来源与完整清洗消息不一致")
+    reasons.extend(qa_canvas.check(basis, question, manifest, inputs))
     relations = _relations(basis, question, manifest.get("relations"), reasons, unchecked)
     _actual_relations(relations, inputs, reasons)
     ids = _backgrounds(basis, question, manifest.get("backgrounds"), reasons, unchecked)
     _actual_backgrounds(manifest, inputs, reasons)
     ids.update(source.paper_id for source in sources)
+    ids.update(
+        item["paper_id"]
+        for item in manifest.get("canvas_excerpts", ())
+        if isinstance(item, Mapping) and isinstance(item.get("paper_id"), str)
+    )
     if question.paper_id is not None:
         ids.add(question.paper_id)
     ids.update(

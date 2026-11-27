@@ -30,8 +30,9 @@ class AskBody(_Body):
 
 
 class ThreadBody(_Body):
-    scope: Literal["paper", "library"]
+    scope: Literal["paper", "library", "canvas"]
     paper_id: str | None = None
+    canvas_id: str | None = None
 
 
 class TitleBody(_Body):
@@ -41,13 +42,16 @@ class TitleBody(_Body):
 def install_qa_routes(app: FastAPI, wake_interactive: Callable[[], None] | None = None) -> None:
     @app.get("/api/qa/threads")
     def threads(
-        ctx: Context, scope: Literal["paper", "library"], paper_id: str | None = None
+        ctx: Context,
+        scope: Literal["paper", "library", "canvas"],
+        paper_id: str | None = None,
+        canvas_id: str | None = None,
     ) -> tuple[QAThread, ...]:
-        return qa_threads.list_threads(ctx, scope, paper_id)
+        return qa_threads.list_threads(ctx, scope, paper_id, canvas_id)
 
     @app.post("/api/qa/threads", status_code=201)
     def create(ctx: Context, body: ThreadBody) -> QAThread:
-        return qa_threads.create(ctx, body.scope, body.paper_id)
+        return qa_threads.create(ctx, body.scope, body.paper_id, body.canvas_id)
 
     @app.patch("/api/qa/threads/{thread_id}")
     def rename(ctx: Context, thread_id: str, body: TitleBody) -> QAThread:

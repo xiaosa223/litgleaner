@@ -52,3 +52,16 @@ test("只有概念结果带概念编号，供“要学”使用", () => {
   const shown = paletteHits([hit("concept", { id: "c-9" }), hit("paper")]);
   assert.deepEqual(shown.map((item) => item.conceptId), [null, "c-9"]);
 });
+
+test("个人回答卡片和研究台面命中跳转到对应页面", () => {
+  const shown = paletteHits([
+    hit("canvas", { id: "node:n1", paper_id: "", canvas_id: "c1", title: "实验设计争议", authorship: "user", text: "补充对照组" }),
+    hit("answer_card", { id: "ac1", paper_id: "p1", title: "Attention", authorship: "user", text: "自注意力取代循环" }),
+  ]);
+  assert.equal(shown[0].group, "回答卡片");
+  assert.equal(shown[0].go, "/papers/p1");
+  assert.match(shown[0].meta, /^我的记录/);
+  assert.equal(shown[1].group, "研究台面");
+  assert.equal(shown[1].go, "/canvases/c1");
+  assert.equal(shown[1].key, "c1:canvas:node:n1");
+});

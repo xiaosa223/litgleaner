@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
 
+from litgleaner.application import qa_canvas
 from litgleaner.application.qa_bibliography import bibliography
 from litgleaner.application.qa_context import TOKEN_BUDGET, qa_token_count
 from litgleaner.application.qa_memory_input import (
@@ -141,19 +142,7 @@ def state_token(basis: StaleInputs, manifest: Mapping[str, Any]) -> str:
         extraction_ids.update(relation.get("source_hashes", {}))
     return stable_hash(
         {
-            "configuration": {
-                "producer": producer_version(basis.ctx),
-                "profile": research_profile(basis),
-                "language": basis.ctx.settings.reading_language,
-                "chunker": basis.ctx.settings.chunker.version,
-                "extract_producer": extraction_producer_version(basis.ctx)
-                if extraction_ids
-                else None,
-                "extract_budget": basis.ctx.settings.assess_token_budget
-                if extraction_ids
-                else None,
-                "relations": dict(configuration(basis.ctx)) if relation_ids else None,
-            },
+            "configuration": _configuration(basis, bool(extraction_ids), bool(relation_ids)),
             "papers": {id_: basis.papers[id_].title for id_ in ids if id_ in basis.papers},
             "paper_metadata": {
                 id_: bibliography(basis, id_)
@@ -168,6 +157,12 @@ def state_token(basis: StaleInputs, manifest: Mapping[str, Any]) -> str:
             },
             "notes": [asdict(note) for note in basis.snapshot.annotations if note.id in note_ids],
             "questions": [asdict(q) for q in basis.snapshot.questions if q.id in question_ids],
+            "answer_cards": [
+                card.model_dump(mode="json")
+                for card in basis.snapshot.answer_cards
+                if "answer_card:" + card.id in note_ids
+            ],
+            "canvas": qa_canvas.state(basis, manifest),
             "relations": [
                 r.model_dump(mode="json") for r in basis.snapshot.relations if r.id in relation_ids
             ],
@@ -178,3 +173,15 @@ def state_token(basis: StaleInputs, manifest: Mapping[str, Any]) -> str:
             },
         }
     )
+
+
+def _configuration(basis: StaleInputs, extraction: bool, relations: bool) -> dict[str, Any]:
+    return {
+        "producer": producer_version(basis.ctx),
+        "profile": research_profile(basis),
+        "language": basis.ctx.settings.reading_language,
+        "chunker": basis.ctx.settings.chunker.version,
+        "extract_producer": extraction_producer_version(basis.ctx) if extraction else None,
+        "extract_budget": basis.ctx.settings.assess_token_budget if extraction else None,
+        "relations": dict(configuration(basis.ctx)) if relations else None,
+    }

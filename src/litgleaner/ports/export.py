@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from litgleaner.domain.canvas import Canvas, CanvasEdge, CanvasNode, CanvasNoteRevision
 from litgleaner.domain.correction import Correction
 from litgleaner.domain.guidance import AnswerCard, Evaluation, Guide
 from litgleaner.domain.identity import Alias
@@ -51,10 +52,19 @@ class ExportLearning:
 
 
 @dataclass(frozen=True)
+class ExportCanvas:
+    canvas: Canvas
+    nodes: tuple[CanvasNode, ...]
+    edges: tuple[CanvasEdge, ...]
+    revisions: tuple[CanvasNoteRevision, ...]
+
+
+@dataclass(frozen=True)
 class ExportSnapshot:
     papers: tuple[ExportPaper, ...]
     concepts: tuple[ExportConcept, ...]
     learning: ExportLearning = ExportLearning()
+    canvases: tuple[ExportCanvas, ...] = ()
 
 
 @dataclass(frozen=True)

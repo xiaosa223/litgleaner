@@ -41,8 +41,9 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
   scope: QaScope; quote: QaSelection | null; onClearQuote: (() => void) | null;
   scopeSwitch?: ReactNode; switchMode: ReactNode;
 }) {
-  const key = `codex:sessions:${scope.scope}`;
-  const currentKey = `codex:current:${scope.scope}`;
+  const scopeKey = scope.scope === "canvas" ? `canvas:${scope.canvasId}` : scope.scope;
+  const key = `codex:sessions:${scopeKey}`;
+  const currentKey = `codex:current:${scopeKey}`;
   const [recent, setRecent] = useState(() => recentSessions(key));
   const [session, setSession] = useState<string | null>(() => {
     const saved = readPref<string | null>(currentKey, null);

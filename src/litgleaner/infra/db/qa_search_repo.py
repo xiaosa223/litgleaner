@@ -21,6 +21,8 @@ _CANONICAL = (
     "a.id=substr(f.id,1,length(f.id)-length(:body_suffix)) "
     "AND f.id=a.id || :body_suffix AND a.paper_id=f.paper_id "
     "AND a.kind=f.kind AND a.deleted_at IS NULL AND a.body=f.text AND a.page IS f.page)) "
+    "OR (f.kind='answer_card' AND f.authorship='user' AND f.page IS NULL AND EXISTS "
+    "(SELECT 1 FROM answer_card c WHERE c.id=f.id AND c.paper_id=f.paper_id AND c.text=f.text)) "
     "OR (f.kind='qa' AND f.authorship='user' AND EXISTS "
     "(SELECT 1 FROM qa_message q WHERE q.id=f.id AND q.paper_id=f.paper_id "
     "AND q.role='question' AND q.text=f.text AND q.page IS f.page)))"

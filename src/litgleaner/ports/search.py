@@ -1,12 +1,22 @@
 """本地全文和个人记忆检索。索引是事实记录的可重建投影。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 from litgleaner.domain.document import Block
 from litgleaner.ports.embedding import EmbeddingSnapshot
 
-SearchKind = Literal["paper", "fulltext", "note", "highlight", "extraction", "qa", "concept"]
+SearchKind = Literal[
+    "paper",
+    "fulltext",
+    "note",
+    "highlight",
+    "extraction",
+    "qa",
+    "concept",
+    "answer_card",
+    "canvas",
+]
 Authorship = Literal["author", "user", "model"]
 
 
@@ -19,6 +29,7 @@ class SearchHit:
     text: str
     page: int | None
     authorship: Authorship
+    canvas_id: str | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)

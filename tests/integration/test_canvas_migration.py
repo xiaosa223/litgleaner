@@ -5,7 +5,11 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import create_engine
-from tests.integration.relation_migration_helpers import CANVAS_TABLES, CANVAS_TRIGGERS
+from tests.integration.relation_migration_helpers import (
+    CANVAS_TABLES,
+    CANVAS_TRIGGERS,
+    MEMORY_TRIGGERS,
+)
 
 from litgleaner.infra.db.migrate import (
     alembic_config,
@@ -15,6 +19,7 @@ from litgleaner.infra.db.migrate import (
 )
 from litgleaner.infra.db.schema import metadata
 from litgleaner.infra.db.schema_rules import include_schema_object
+from litgleaner.infra.db.search_index import register_search_functions
 
 
 def _snapshot(path):
@@ -40,8 +45,9 @@ def test_0035_upgrade_and_downgrade_preserve_0034_schema_and_facts(tmp_path):
     _assert_head_schema(url)
     assert {n for t, n, _ in _snapshot(path) if t == "trigger"} - {
         n for t, n, _ in before if t == "trigger"
-    } == CANVAS_TRIGGERS
+    } == CANVAS_TRIGGERS | MEMORY_TRIGGERS
     with sqlite3.connect(path) as conn:
+        register_search_functions(conn)
         assert {n for t, n, _ in _snapshot(path) if t == "table"} >= CANVAS_TABLES
         conn.execute("INSERT INTO canvas VALUES ('c','topic','What?','[]','t','t',NULL)")
         conn.execute(

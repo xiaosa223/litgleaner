@@ -93,7 +93,7 @@ def _validate(
     if qa_token_count(text + " " + (selection or "") + " " + attached_text) > 1600:
         raise InvalidRequest("问题、选区或附件过长，请缩小范围后提问")
     if library and (selection is not None or page is not None):
-        raise InvalidRequest("全库会话不接受选区或页码")
+        raise InvalidRequest("全库或画布会话不接受选区或页码")
 
 
 def queue(
@@ -112,7 +112,12 @@ def queue(
     if existing := ctx.store.qa.by_request(thread_id, request_id):
         return _same_request(existing, text, selection, page, stored_attachments)
     _validate(
-        text, selection, page, request_id, stored_attachments, library=thread.scope == "library"
+        text,
+        selection,
+        page,
+        request_id,
+        stored_attachments,
+        library=thread.scope != "paper",
     )
     question = Question(
         str(ULID()),
@@ -125,6 +130,7 @@ def queue(
         ctx.now_iso(),
         thread_id,
         stored_attachments,
+        thread.canvas_id,
     )
     return _enqueue(ctx, question, images)
 

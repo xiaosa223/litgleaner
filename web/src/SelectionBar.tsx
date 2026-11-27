@@ -12,12 +12,12 @@ export interface NoteTarget {
   rects: Rect[];
 }
 
-const BAR_WIDTH = 320;
+const BAR_WIDTH = 390;
 
 export function SelectionBar({ selection, autoHl, canAsk, onAction }: {
-  selection: TextSelection; autoHl: boolean; canAsk: boolean; onAction: (action: "translate" | "highlight" | "note" | "ask" | "auto") => void;
+  selection: TextSelection; autoHl: boolean; canAsk: boolean; onAction: (action: "translate" | "highlight" | "note" | "canvas" | "ask" | "auto") => void;
 }) {
-  const width = selection.truncatedPages ? 390 : BAR_WIDTH;
+  const width = selection.truncatedPages ? 450 : BAR_WIDTH;
   const left = Math.max(8, Math.min(selection.anchor.x - width / 2, window.innerWidth - width - 8));
   const top = Math.max(8, selection.anchor.top - 44);
   return (
@@ -28,6 +28,7 @@ export function SelectionBar({ selection, autoHl, canAsk, onAction }: {
       <button onClick={() => onAction("translate")}>翻译</button>
       <button onClick={() => onAction("highlight")}>高亮</button>
       <button onClick={() => onAction("note")}>记笔记</button>
+      <button onClick={() => onAction("canvas")}>摘到台面…</button>
       {canAsk && <button onClick={() => onAction("ask")}>问</button>}
       <button className={autoHl ? "on" : ""} title="之后每次选中都直接高亮，不再弹出菜单" onClick={() => onAction("auto")}>连续高亮</button>
     </div>

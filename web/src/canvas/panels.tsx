@@ -2,6 +2,7 @@ import { Popover } from "@base-ui/react/popover";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { CircleCheck, Eye, Frame, GitBranch, Hand, Maximize, MousePointer2, Spline, StickyNote, ZoomIn, ZoomOut } from "lucide-react";
 import type { CanvasUi } from "./context";
+import type { CanvasTool } from "./drag";
 import { nodeText } from "./graph";
 
 type CheckKey = "ungrounded_conclusions" | "unanswered_rebuttals" | "open_questions" | "lonely_notes";
@@ -54,7 +55,7 @@ export function ChecksPanel({ ui }: { ui: CanvasUi }) {
 }
 
 export function ToolsPanel({ ui, tool, setTool, connectFrom, setConnectFrom }: {
-  ui: CanvasUi; tool: "select" | "hand"; setTool: (t: "select" | "hand") => void; connectFrom: string | null; setConnectFrom: (id: string | null) => void;
+  ui: CanvasUi; tool: CanvasTool; setTool: (t: CanvasTool) => void; connectFrom: string | null; setConnectFrom: (id: string | null) => void;
 }) {
   const flow = useReactFlow();
   const center = () => { const rect = document.querySelector(".cv-flow")?.getBoundingClientRect(); return flow.screenToFlowPosition({ x: (rect?.left ?? 0) + (rect?.width ?? 0) / 2, y: (rect?.top ?? 0) + (rect?.height ?? 0) / 2 }); };
@@ -64,7 +65,10 @@ export function ToolsPanel({ ui, tool, setTool, connectFrom, setConnectFrom }: {
       <button className="cv-tool" aria-pressed={tool === "hand"} onClick={() => setTool("hand")} title="平移：拖空白处移动画布（H）" aria-label="平移"><Hand size={16} /></button>
       <span className="cv-sep" />
       <button className="cv-tool" onClick={() => { const c = center(); ui.createNote({ x: c.x - 112, y: c.y - 24 }, undefined, true); }} title="写一个想法（N）" aria-label="写一个想法"><StickyNote size={16} /></button>
-      <button className="cv-tool" onClick={() => ui.makeFrame(center())} title="画一个区域：框住选中的卡片，没有选中就放在中间（F）" aria-label="区域"><Frame size={16} /></button>
+      <button className="cv-tool" aria-pressed={tool === "frame"} onClick={() => {
+        if (flow.getNodes().some((n) => n.selected && n.type !== "frame")) ui.makeFrame(center());
+        else setTool(tool === "frame" ? "select" : "frame");
+      }} title="区域：拖出区域框，或框住选中的卡片（F）" aria-label="区域"><Frame size={16} /></button>
       <button className="cv-tool" aria-pressed={Boolean(connectFrom)} disabled={!ui.single || ui.view.nodes.find((n) => n.id === ui.single)?.kind === "frame"} onClick={() => setConnectFrom(connectFrom ? null : ui.single)} title="从选中的卡片连线，再点另一张（L）" aria-label="连线"><Spline size={16} /></button>
       <span className="cv-sep" />
       <button className="cv-tool" aria-pressed={ui.chainMode} disabled={!ui.single} onClick={ui.toggleChain} title="只看选中卡片的推理链（R）" aria-label="推理链"><Eye size={16} /></button>

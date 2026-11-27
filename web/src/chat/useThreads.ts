@@ -5,7 +5,7 @@ import type { QaScope, QaThread } from "../qa";
 type Choice = string | null | undefined;
 
 export function useThreads(scope: QaScope) {
-  const key = scope.scope === "paper" ? `paper:${scope.paperId}` : "library";
+  const key = scope.scope === "paper" ? `paper:${scope.paperId}` : scope.scope === "canvas" ? `canvas:${scope.canvasId}` : "library";
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const sequence = useRef(0);

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from litgleaner.application.context import AppContext
 from litgleaner.application.embeddings import project_vectors
+from litgleaner.application.qa_canvas import paper_ids
 from litgleaner.application.qa_memory_candidates import Candidate
 from litgleaner.application.query_vectors import embed as _embed
 from litgleaner.application.query_vectors import identity as _identity
@@ -38,6 +39,8 @@ def prepare(
         allowed = basis.snapshot.library_paper_ids | (
             {question.paper_id} if question.paper_id else set()
         )
+        if question.canvas_id:
+            allowed = paper_ids(basis, question.canvas_id)
         data = EmbeddingSnapshot(
             tuple(p for p in basis.snapshot.papers if p.id in allowed),
             basis.snapshot.fulltexts,

@@ -40,6 +40,7 @@
 /* 提示条：出现、停留、淡出都在一段动画里，时长与 ui.tsx 的 TOAST_MS 一致 */
 @keyframes toast { 0% { opacity: 0; transform: translate(-50%, 8px); } 9%, 88% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 4px); } }
 .toast { animation: toast 1.9s var(--ease-out) both; box-shadow: var(--shadow); }
+.toast.toast-action { animation: fade-in var(--dur) ease both; }
 /* 换页面时内容轻轻淡入 */
 .screen-in { animation: fade-in var(--dur) ease; }
 

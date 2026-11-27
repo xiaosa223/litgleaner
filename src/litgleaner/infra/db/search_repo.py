@@ -23,7 +23,10 @@ from litgleaner.ports.search import (
 )
 
 _WORDS = re.compile(r"\w+", re.UNICODE)
-_KINDS = "('paper', 'fulltext', 'note', 'highlight', 'extraction', 'qa', 'concept')"
+_KINDS = (
+    "('paper', 'fulltext', 'note', 'highlight', 'extraction', 'qa', 'concept', "
+    "'answer_card', 'canvas')"
+)
 
 
 def _terms(query: str) -> list[str]:
@@ -52,9 +55,10 @@ def _lexical_statement(terms: list[str], limit: int) -> TextClause:
     conditions, params, ranked = _conditions(terms)
     rank = RANK_SQL if ranked else "0"
     return text(
-        "SELECT f.kind, f.id, f.paper_id, p.title, f.text, f.page, f.authorship, "
+        "SELECT f.kind, f.id, f.paper_id, COALESCE(p.title, f.title) AS title, "
+        "f.text, f.page, f.authorship, f.source_version, "
         f"{rank} AS rank "
-        "FROM memory_fts AS f JOIN paper AS p ON p.id = f.paper_id "
+        "FROM memory_fts AS f LEFT JOIN paper AS p ON p.id = f.paper_id "
         f"WHERE f.kind IN {_KINDS} AND ({conditions or '0'}) "
         "AND (f.kind != 'fulltext' OR EXISTS "
         "(SELECT 1 FROM fulltext WHERE paper_id = f.paper_id AND doc_key = f.source_version)) "
@@ -72,6 +76,7 @@ def _candidate(row: Row[Any]) -> SearchCandidate:
         int(row.page) if row.page is not None else None,
         cast(Authorship, row.authorship),
         float(row.rank),
+        canvas_id=row.source_version if row.kind == "canvas" else None,
     )
 
 
@@ -98,6 +103,7 @@ class SqlSearchRepo:
                 search_excerpt(row.text, terms),
                 int(row.page) if row.page is not None else None,
                 cast(Authorship, row.authorship),
+                canvas_id=row.source_version if row.kind == "canvas" else None,
             )
             for row in self._db.fetch(statement)
         )

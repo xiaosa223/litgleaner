@@ -126,11 +126,23 @@ def test_0015_upgrade_preserves_old_facts_triggers_foreign_keys_and_matches_sche
                 ("qa_thread", "thread_id", "id", "NO ACTION", "NO ACTION", "NONE")
             }
             (thread,) = after["qa_thread"]
-            assert thread == (after[table][0][-1], "paper", "P", "Original question", "t", "t")
+            assert thread == (
+                after[table][0][-1],
+                "paper",
+                "P",
+                "Original question",
+                "t",
+                "t",
+                None,
+            )
         else:
             assert_added_columns(table, before[table], after[table])
             assert foreign_keys[table] == current_keys[table]
     assert_search_upgrade_triggers(triggers, current)
+    _assert_schema_and_queries(url)
+
+
+def _assert_schema_and_queries(url):
     engine = create_engine(url)
     try:
         with engine.connect() as conn:

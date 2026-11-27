@@ -282,7 +282,18 @@ blockquote.author { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var
 .modal { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .modal .box { background: var(--surface); border-radius: 14px; max-width: 640px; width: 100%; max-height: 85vh; overflow: auto; padding: 18px 20px; box-shadow: var(--shadow); }
 .modal pre { white-space: pre-wrap; background: var(--surface-2); padding: 12px; border-radius: 8px; font-size: 13px; }
-.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 6px 14px; border-radius: 8px; z-index: 70; font-size: 13px; }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 6px 14px; border-radius: 8px; z-index: 70; font-size: 13px; display: inline-flex; align-items: center; gap: 10px; }
+.toast-btn { border: 0; background: color-mix(in srgb, var(--bg) 16%, transparent); color: var(--bg); border-radius: 6px; padding: 2px 9px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.toast-btn:hover { background: color-mix(in srgb, var(--bg) 26%, transparent); }
+.canvas-pick-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow: auto; }
+.canvas-pick-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); cursor: pointer; }
+.canvas-pick-item:hover:not(:disabled) { background: var(--fill); border-color: var(--accent); }
+.canvas-pick-item:disabled { opacity: .6; cursor: wait; }
+.canvas-pick-main { min-width: 0; flex: 1; }
+.canvas-pick-q { font: 600 13.5px/1.4 var(--serif); }
+.canvas-pick-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.canvas-pick-row { display: flex; gap: 8px; align-items: center; }
+.canvas-pick-row .field { flex: 1; }
 
 .progress { font-size: 12px; color: var(--ok); }
 

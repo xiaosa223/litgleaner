@@ -19,6 +19,7 @@ import "./chat.css";
 const SUGGESTIONS: Record<QaScope["scope"], string[]> = {
   paper: ["这篇论文解决了什么问题？", "方法和已有做法的关键区别在哪？", "实验结论有哪些局限？"],
   library: ["我读过的论文里，哪些用了对比学习？", "比较我文库里几种方法的优缺点", "我的笔记里提到过哪些没解决的问题？"],
+  canvas: ["梳理当前画布里的主要分歧与共识", "画布上的结论还缺哪些原文支撑？", "对比台面上几篇论文的方法差异"],
 };
 
 function UserMessage({ text, quote, attachments }: {
@@ -99,7 +100,7 @@ export function ChatView(props: ChatProps) {
   return (
     <>
       {ready && <Activity mode={native ? "visible" : "hidden"}>
-        <CodexPanel key={props.scope.scope} scope={props.scope} quote={props.quote} onClearQuote={props.onClearQuote}
+        <CodexPanel key={props.scope.scope === "canvas" ? `canvas:${props.scope.canvasId}` : props.scope.scope} scope={props.scope} quote={props.quote} onClearQuote={props.onClearQuote}
           scopeSwitch={props.scopeSwitch} switchMode={switchMode} />
       </Activity>}
       <Activity mode={native ? "hidden" : "visible"}>
@@ -184,7 +185,7 @@ function VerifiedChat({ scope, threads, quote, onClearQuote, onJump, onAnswered,
   return (
     <div className="chat">
       <div className="chat-head">
-        {scopeSwitch ?? <span className="tag">{scope.scope === "paper" ? "本文" : "全库"}</span>}
+        {scopeSwitch ?? <span className="tag">{scope.scope === "paper" ? "本文" : scope.scope === "canvas" ? "本画布" : "全库"}</span>}
         {renaming && threads.current ? (
           <>
             <input className="field" style={{ flex: 1, minWidth: 120 }} aria-label="会话标题" autoFocus maxLength={120} value={titleDraft}
@@ -215,10 +216,12 @@ function VerifiedChat({ scope, threads, quote, onClearQuote, onJump, onAnswered,
           {!loading && views.length === 0 && !outgoing && (
             <div className="chat-empty">
               <MessagesSquare size={20} aria-hidden />
-              <h3>{scope.scope === "paper" ? "问这篇论文" : "问你的文库"}</h3>
+              <h3>{scope.scope === "paper" ? "问这篇论文" : scope.scope === "canvas" ? "问这张台面" : "问你的文库"}</h3>
               <p>{scope.scope === "paper"
                 ? "选中原文再提问会带上这段；回答附原文页码，没有依据的部分标为模型推断。"
-                : "回答只引用你文库里的论文原文和你自己的笔记，每条引文都会核对；找不到依据时会直接说证据不足。"}</p>
+                : scope.scope === "canvas"
+                  ? "回答只引用台面上的论文摘录与你写的想法卡片，每条引文都会核对；找不到依据时会直接说证据不足。"
+                  : "回答只引用你文库里的论文原文和你自己的笔记，每条引文都会核对；找不到依据时会直接说证据不足。"}</p>
               <div className="chat-suggest">{(suggestions ?? SUGGESTIONS[scope.scope]).map((text) => <button key={text} onClick={() => { setDraft(text); input.current?.focus(); }}>{text}</button>)}</div>
             </div>
           )}
@@ -242,7 +245,7 @@ function VerifiedChat({ scope, threads, quote, onClearQuote, onJump, onAnswered,
       </div>
       <Composer draft={draft} onDraft={setDraft} onSend={() => void ask()} sending={sending} quote={quote} onClearQuote={onClearQuote}
         attachments={attachments} onAttachments={setAttachments} controls={<AnswererChip answerers={answerer} />}
-        placeholder={quote ? "针对这段提问" : scope.scope === "paper" ? "针对整篇提问" : "问你读过的论文"} inputRef={input}
+        placeholder={quote ? "针对这段提问" : scope.scope === "paper" ? "针对整篇提问" : scope.scope === "canvas" ? "围绕当前画布提问" : "问你读过的论文"} inputRef={input}
         note="提问会使用模型额度；草稿未经核验，以核验后的回答为准。" />
     </div>
   );

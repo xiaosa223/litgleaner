@@ -7,6 +7,7 @@ from typing import Any, cast
 
 from sqlalchemy import Row, select, text
 
+from litgleaner.domain.canvas import Canvas, CanvasEdge, CanvasNode, CanvasNoteRevision
 from litgleaner.domain.correction import Correction
 from litgleaner.domain.guidance import Evaluation, Guide
 from litgleaner.domain.identity import Alias
@@ -23,6 +24,10 @@ from litgleaner.infra.db.schema import (
     answer_card,
     answer_evaluation,
     assessment,
+    canvas,
+    canvas_edge,
+    canvas_node,
+    canvas_note_revision,
     concept,
     concept_alias,
     concept_occurrence,
@@ -37,7 +42,13 @@ from litgleaner.infra.db.schema import (
     reading_state,
     score,
 )
-from litgleaner.ports.export import ExportConcept, ExportLearning, ExportPaper, ExportSnapshot
+from litgleaner.ports.export import (
+    ExportCanvas,
+    ExportConcept,
+    ExportLearning,
+    ExportPaper,
+    ExportSnapshot,
+)
 
 
 @dataclass(frozen=True)
@@ -59,6 +70,10 @@ class _Rows:
     evaluations: Sequence[Row[Any]] = ()
     events: Sequence[Row[Any]] = ()
     corrections: Sequence[Row[Any]] = ()
+    canvases: Sequence[Row[Any]] = ()
+    canvas_nodes: Sequence[Row[Any]] = ()
+    canvas_edges: Sequence[Row[Any]] = ()
+    canvas_revisions: Sequence[Row[Any]] = ()
 
 
 def _learning(rows: _Rows) -> ExportLearning:
@@ -157,6 +172,59 @@ def _concepts(rows: _Rows) -> tuple[ExportConcept, ...]:
     )
 
 
+def _canvas_node(row: Row[Any]) -> CanvasNode:
+    values = dict(row._mapping)
+    if values.get("bbox") is not None:
+        values["bbox"] = tuple(values["bbox"])
+    values.pop("deleted_at", None)
+    values.pop("deleted_with", None)
+    return CanvasNode(**values)
+
+
+def _canvases(rows: _Rows) -> tuple[ExportCanvas, ...]:
+    nodes = _group(rows.canvas_nodes, lambda row: row.canvas_id, _canvas_node)
+    edges = _group(
+        rows.canvas_edges,
+        lambda row: row.canvas_id,
+        lambda row: CanvasEdge(
+            row.id,
+            row.canvas_id,
+            row.source_id,
+            row.target_id,
+            row.type,
+            row.created_at,
+            row.updated_at,
+            row.reason,
+            row.answered,
+        ),
+    )
+    revisions = _group(
+        rows.canvas_revisions,
+        lambda row: row.node_id,
+        lambda row: CanvasNoteRevision(row.id, row.node_id, row.text, row.tag, row.created_at),
+    )
+    return tuple(
+        ExportCanvas(
+            Canvas(
+                row.id,
+                row.topic_id,
+                row.question,
+                tuple(row.goal_ids),
+                row.created_at,
+                row.updated_at,
+            ),
+            nodes.get(row.id, ()),
+            edges.get(row.id, ()),
+            tuple(
+                revision
+                for node in nodes.get(row.id, ())
+                for revision in revisions.get(node.id, ())
+            ),
+        )
+        for row in rows.canvases
+    )
+
+
 class SqlExportRepo:
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -205,8 +273,9 @@ class SqlExportRepo:
                     )
                 ),
                 **self._learning_rows(),
+                **self._canvas_rows(),
             )
-        return ExportSnapshot(_papers(rows), _concepts(rows), _learning(rows))
+        return ExportSnapshot(_papers(rows), _concepts(rows), _learning(rows), _canvases(rows))
 
     def _learning_rows(self) -> dict[str, Sequence[Row[Any]]]:
         """学习记录的 4 次无参查询；只在 snapshot 的同一事务里调用。"""
@@ -236,6 +305,36 @@ class SqlExportRepo:
             "events": self._db.fetch(
                 select(mastery_event).order_by(
                     mastery_event.c.concept_id, mastery_event.c.created_at, mastery_event.c.id
+                )
+            ),
+        }
+
+    def _canvas_rows(self) -> dict[str, Sequence[Row[Any]]]:
+        return {
+            "canvases": self._db.fetch(
+                select(canvas).where(canvas.c.deleted_at.is_(None)).order_by(canvas.c.id)
+            ),
+            "canvas_nodes": self._db.fetch(
+                select(canvas_node)
+                .join(canvas, canvas.c.id == canvas_node.c.canvas_id)
+                .where(canvas.c.deleted_at.is_(None), canvas_node.c.deleted_at.is_(None))
+                .order_by(canvas_node.c.canvas_id, canvas_node.c.created_at, canvas_node.c.id)
+            ),
+            "canvas_edges": self._db.fetch(
+                select(canvas_edge)
+                .join(canvas, canvas.c.id == canvas_edge.c.canvas_id)
+                .where(canvas.c.deleted_at.is_(None), canvas_edge.c.deleted_at.is_(None))
+                .order_by(canvas_edge.c.canvas_id, canvas_edge.c.created_at, canvas_edge.c.id)
+            ),
+            "canvas_revisions": self._db.fetch(
+                select(canvas_note_revision)
+                .join(canvas_node, canvas_node.c.id == canvas_note_revision.c.node_id)
+                .join(canvas, canvas.c.id == canvas_node.c.canvas_id)
+                .where(canvas.c.deleted_at.is_(None), canvas_node.c.deleted_at.is_(None))
+                .order_by(
+                    canvas_note_revision.c.node_id,
+                    canvas_note_revision.c.created_at,
+                    canvas_note_revision.c.id,
                 )
             ),
         }

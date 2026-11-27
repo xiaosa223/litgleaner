@@ -6,7 +6,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from litgleaner.domain.canvas import Canvas, CanvasEdge, CanvasNode
 from litgleaner.domain.embedding import PaperEmbedding
+from litgleaner.domain.guidance import AnswerCard
 from litgleaner.domain.identity import Alias
 from litgleaner.domain.outline import TopicOutline
 from litgleaner.domain.paper import Paper
@@ -66,3 +68,7 @@ class StaleSnapshot:
     user_decided_pairs: frozenset[tuple[str, str]] = frozenset()
     user_decided_relation_ids: frozenset[str] = frozenset()
     annotations: tuple[Annotation, ...] = ()
+    answer_cards: tuple[AnswerCard, ...] = ()
+    canvases: tuple[Canvas, ...] = ()
+    canvas_nodes: tuple[CanvasNode, ...] = ()
+    canvas_edges: tuple[CanvasEdge, ...] = ()
