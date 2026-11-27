@@ -38,6 +38,8 @@ class EmbeddingSettingsView:
     cached: int
     pending: int
     reason: str | None = None
+    runtime_installed: bool = True
+    bundled: bool = False
 
 
 @dataclass(frozen=True)
@@ -47,7 +49,19 @@ class ReembedSummary:
     skipped: int
 
 
+@dataclass(frozen=True)
+class AutostartSettingsView:
+    enabled: bool
+    supported: bool
+    platform: str
+    reason: str | None = None
+
+
 class SystemSettings(Protocol):
+    def autostart_view(self) -> AutostartSettingsView: ...
+
+    def save_autostart(self, enabled: bool) -> AutostartSettingsView: ...
+
     def language_view(self) -> LanguageSettingsView: ...
 
     def save_language(self, ui: str, reading: str) -> LanguageSettingsView: ...

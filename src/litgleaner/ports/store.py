@@ -16,6 +16,7 @@ from litgleaner.ports.export import ExportStore
 from litgleaner.ports.knowledge import KnowledgeRepo
 from litgleaner.ports.learning import LearningRepo
 from litgleaner.ports.llm import LLMCall
+from litgleaner.ports.paper_identity import PaperIdentityRepo
 from litgleaner.ports.preferences import PreferenceRepo
 from litgleaner.ports.qa import QARepo
 from litgleaner.ports.reextract import ReextractStore
@@ -197,7 +198,7 @@ class LibraryRecord:
     warnings: tuple[str, ...] = ()
 
 
-class PaperRepo(Protocol):
+class PaperRepo(PaperIdentityRepo, Protocol):
     def find_ids_by_aliases(self, aliases: Iterable[Alias]) -> frozenset[str]: ...
     def find_by_title_key(self, key: str) -> tuple[Paper, ...]: ...
     def insert(self, paper: Paper) -> None: ...

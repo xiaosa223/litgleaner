@@ -6,9 +6,11 @@ from pydantic import ValidationError
 from litgleaner.domain.identity import (
     Alias,
     ExistingPaper,
+    alias_conflict_candidates,
     decide_resolution,
     normalize_arxiv_id,
     normalize_doi,
+    paper_merge_candidate,
     record_aliases,
     title_key,
 )
@@ -137,3 +139,52 @@ def test_same_title_without_authors_is_not_high_confidence():
     decision = decide_resolution(record(authors=()), frozenset(), (existing,))
     assert decision.kind == "new"
     assert decision.conflicting_ids == ("P1",)
+
+
+def test_fuzzy_candidate_has_stable_pair_id_and_retains_source_direction():
+    left = ExistingPaper("Z", ("Alice Smith",), title_key(LONG_TITLE))
+    right = ExistingPaper("A", ("A. Smith",), title_key(LONG_TITLE.removesuffix("s")))
+    candidate = paper_merge_candidate(left, right, "now")
+    reverse = paper_merge_candidate(right, left, "now")
+    assert candidate is not None and reverse is not None
+    assert (candidate.id, candidate.score) == (reverse.id, reverse.score)
+    assert (candidate.source_paper_id, candidate.target_paper_id) == ("Z", "A")
+
+
+@pytest.mark.parametrize(
+    ("title", "authors"),
+    [
+        (LONG_TITLE.removesuffix("s"), ("Grace Hopper",)),
+        (LONG_TITLE.removesuffix("s"), ()),
+        (LONG_TITLE.removesuffix("s"), (". Smith",)),
+        ("A Paper About Computer Vision", ("Alice Smith",)),
+        ("Editorial", ("Alice Smith",)),
+    ],
+)
+def test_fuzzy_candidate_requires_similar_non_generic_title_and_compatible_author(title, authors):
+    left = ExistingPaper("A", ("Alice Smith",), title_key(LONG_TITLE))
+    right = ExistingPaper("B", authors, title_key(title))
+    assert paper_merge_candidate(left, right, "now") is None
+
+
+@pytest.mark.parametrize(
+    "year, matched", [("2024-12-01", True), ("2023-01-01", False), (None, False)]
+)
+def test_fuzzy_candidate_can_use_publication_year_without_author_evidence(year, matched):
+    left = ExistingPaper("A", (), title_key(LONG_TITLE), "2024-01-01")
+    right = ExistingPaper("B", (), title_key(LONG_TITLE.removesuffix("s")), year)
+    candidate = paper_merge_candidate(left, right, "now")
+    assert (candidate is not None) is matched
+    if candidate is not None:
+        assert candidate.reason == "fuzzy_title_year"
+
+
+def test_alias_conflict_candidates_depend_only_on_actual_unique_ids():
+    candidates = alias_conflict_candidates(["C", "B", "A", "A"], "now")
+    assert {(item.source_paper_id, item.target_paper_id) for item in candidates} == {
+        ("B", "A"),
+        ("C", "A"),
+        ("C", "B"),
+    }
+    assert candidates == alias_conflict_candidates(["A", "B", "C"], "now")
+    assert all(item.reason == "alias_conflict" and item.status == "pending" for item in candidates)

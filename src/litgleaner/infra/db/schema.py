@@ -25,6 +25,7 @@ from litgleaner.infra.db.schema_learning import (
     define_correction,
     define_learning,
 )
+from litgleaner.infra.db.schema_merge import define_merge_candidate
 from litgleaner.infra.db.schema_outline import define_outline
 from litgleaner.infra.db.schema_preferences import define_preferences
 from litgleaner.infra.db.schema_qa import define_messages, define_thread
@@ -32,7 +33,7 @@ from litgleaner.infra.db.schema_relation import define_relations
 from litgleaner.infra.db.schema_survey import define_survey
 from litgleaner.infra.db.schema_topic_map import define_topic_map
 from litgleaner.infra.db.schema_venues import define_venue_snapshot
-from litgleaner.infra.db.source_capture_schema import define_capture
+from litgleaner.infra.db.source_capture_schema import define_capture, define_replay
 
 metadata = MetaData()
 ui_preference = define_preferences(metadata)
@@ -43,6 +44,8 @@ topic_map = define_topic_map(metadata)
 topic_outline = define_outline(metadata)
 memory_admission, relate_batch, paper_relation = define_relations(metadata)
 source_capture_attempt, source_capture_input = define_capture(metadata)
+source_replay_completion = define_replay(metadata)
+merge_candidate = define_merge_candidate(metadata)
 
 paper = Table(
     "paper",

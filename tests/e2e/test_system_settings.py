@@ -1,4 +1,5 @@
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -6,8 +7,9 @@ import yaml
 from fastapi.testclient import TestClient
 
 from litgleaner import cli_shared
+from litgleaner.adapters.embeddings import fastembed
 from litgleaner.adapters.parsers.pdf_text import PdfTextParser
-from litgleaner.infra.config import load_config
+from litgleaner.infra.config import LoadedConfig, load_config
 from litgleaner.infra.run_lock import try_run_lock
 from litgleaner.server.app import create_app
 from litgleaner.server.security import LocalSecurity
@@ -18,8 +20,12 @@ from tests.e2e.test_model_settings import MemorySecrets
 ROOT = Path(__file__).parents[2]
 
 
-def _client(harness: Harness) -> tuple[TestClient, ModelRuntime]:
-    runtime = ModelRuntime(load_config(harness.root / "config"), harness.ctx, MemorySecrets())
+def _client(
+    harness: Harness, config: LoadedConfig | None = None
+) -> tuple[TestClient, ModelRuntime]:
+    runtime = ModelRuntime(
+        config or load_config(harness.root / "config"), harness.ctx, MemorySecrets()
+    )
     app = create_app(
         harness.ctx,
         LocalSecurity(48155, launch_token="sys-test"),
@@ -92,6 +98,82 @@ def test_embedding_settings_preview_and_lock_contention(harness: Harness):
         locked = client.post("/api/settings/embeddings/reembed", json={})
         assert locked.status_code == 422
         assert "正在运行" in locked.json()["detail"]
+
+
+def test_autostart_api_reads_and_updates_login_registration(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    with monkeypatch.context() as platform:
+        platform.setattr("sys.platform", "darwin")
+        platform.setattr(Path, "home", staticmethod(lambda: tmp_path))
+        client, _runtime = _client(harness)
+    route = "/api/settings/autostart"
+    assert client.get(route).json() == {
+        "supported": True,
+        "enabled": False,
+        "platform": "darwin",
+        "reason": None,
+    }
+    csrf = client.headers.pop("X-CSRF-Token")
+    assert client.put(route, json={"enabled": True}).status_code == 403
+    client.headers["X-CSRF-Token"] = csrf
+    assert client.put(route, json={"enabled": "yes"}).status_code == 422
+    assert client.put(route, json={"enabled": True}).json()["enabled"] is True
+    assert client.get(route).json()["enabled"] is True
+    assert len(list((tmp_path / "Library" / "LaunchAgents").glob("*.plist"))) == 1
+    assert client.put(route, json={"enabled": False}).json()["enabled"] is False
+    assert not list((tmp_path / "Library" / "LaunchAgents").glob("*.plist"))
+    assert _runtime.autostart_view().enabled is False
+    assert _runtime.save_autostart(False).enabled is False
+
+
+def test_autostart_without_system_settings_reports_unavailable(harness: Harness):
+    client, _runtime = _client(harness)
+    client.app.state.system_settings = None
+    response = client.get("/api/settings/autostart")
+    assert response.status_code == 200
+    assert response.json()["reason"] == "unavailable"
+    assert response.json()["supported"] is False
+
+
+@pytest.mark.parametrize("bundled", [False, True])
+@pytest.mark.parametrize("bundle_dir", [False, True])
+def test_embedding_runtime_distinguishes_missing_dependency_from_model_download(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, bundled: bool, bundle_dir: bool
+):
+    config = load_config(harness.root / "config")
+    if bundled:
+        monkeypatch.setenv("LITGLEANER_BUNDLED_EMBEDDINGS", "1")
+    else:
+        monkeypatch.delenv("LITGLEANER_BUNDLED_EMBEDDINGS", raising=False)
+    if bundle_dir:
+        config = replace(config, bundle_dir=harness.root / "bundle")
+    client, _runtime = _client(harness, config)
+    monkeypatch.setattr(fastembed._RUNTIME, "loaded", None)
+    monkeypatch.setattr(fastembed, "_runtime_version", lambda: None)
+
+    def unexpected_sdk():
+        pytest.fail("Embedding settings must never import the SDK")
+
+    monkeypatch.setattr(fastembed, "_sdk", unexpected_sdk)
+    route = "/api/settings/embeddings"
+    missing = client.get(route).json()
+    assert missing["enabled"] is True
+    assert missing["available"] is False
+    assert missing["runtime_installed"] is False
+    assert missing["bundled"] is bundled
+    assert missing["reason"] == "缺少 memory 可选依赖，请先安装后执行本地重算"
+    blocked = client.post(f"{route}/reembed", json={})
+    assert blocked.status_code == 422
+    assert blocked.json()["detail"] == (
+        "embedding_runtime_not_included" if bundled else "embedding_runtime_missing"
+    )
+
+    monkeypatch.setattr(fastembed, "_runtime_version", lambda: "test")
+    unprepared = client.get(route).json()
+    assert unprepared["available"] is False
+    assert unprepared["runtime_installed"] is True
+    assert "尚未准备" in unprepared["reason"]
 
 
 def test_serve_context_boots_clean_repo_config_without_api_keys_or_manual_upgrade(

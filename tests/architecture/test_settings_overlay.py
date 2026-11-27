@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).parents[2] / "src" / "litgleaner"
-BASE_FILES = ("llm.yaml", "sources.yaml")
+BASE_FILES = ("llm.yaml", "sources.yaml", "retention.yaml", "retention.local.yaml")
 PY_FILES = sorted(path for path in SRC.rglob("*.py") if path != SRC / "infra/config.py")
 
 

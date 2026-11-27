@@ -7,9 +7,16 @@ from typing import Any
 from sqlalchemy import ColumnElement, Row, func, or_, select, update
 from sqlalchemy.dialects.sqlite import insert
 
-from litgleaner.domain.identity import Alias
+from litgleaner.domain.identity import (
+    Alias,
+    ExistingPaper,
+    MergeCandidateStatus,
+    MergeDecision,
+    PaperMergeCandidate,
+)
 from litgleaner.domain.paper import Paper
 from litgleaner.infra.db.database import Database, requested_ids
+from litgleaner.infra.db.paper_merge import SqlPaperMergeRepo
 from litgleaner.infra.db.schema import (
     artifact,
     extraction,
@@ -49,6 +56,7 @@ def _to_paper(row: Row[Any]) -> Paper:
 class SqlPaperRepo:
     def __init__(self, db: Database) -> None:
         self._db = db
+        self._merges = SqlPaperMergeRepo(db)
 
     def find_ids_by_aliases(self, aliases: Iterable[Alias]) -> frozenset[str]:
         found: set[str] = set()
@@ -64,6 +72,25 @@ class SqlPaperRepo:
     def find_by_title_key(self, key: str) -> tuple[Paper, ...]:
         rows = self._db.fetch(select(paper).where(paper.c.title_key == key).order_by(paper.c.id))
         return tuple(_to_paper(row) for row in rows)
+
+    def find_merge_neighbors(self, key: str, *, fuzzy: bool) -> tuple[ExistingPaper, ...]:
+        return self._merges.neighbors(key, fuzzy=fuzzy)
+
+    def add_merge_candidate(self, candidate: PaperMergeCandidate) -> bool:
+        return self._merges.add(candidate)
+
+    def list_merge_candidates(
+        self, *, status: MergeCandidateStatus | None = "pending"
+    ) -> tuple[PaperMergeCandidate, ...]:
+        return self._merges.list(status=status)
+
+    def decide_merge_candidate(
+        self, candidate_id: str, decision: MergeDecision, now: str
+    ) -> PaperMergeCandidate | None:
+        return self._merges.decide(candidate_id, decision, now, self.log_merge)
+
+    def undo_merge_candidate(self, candidate_id: str, now: str) -> PaperMergeCandidate | None:
+        return self._merges.undo(candidate_id, now, self.log_merge)
 
     def insert(self, item: Paper) -> None:
         self._db.write(

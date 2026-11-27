@@ -1,10 +1,14 @@
-"""去重规则：标识符相同才自动合并；标题加第一作者相同视为高置信；其余不猜。"""
+"""论文身份解析与待人工确认的模糊匹配。"""
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Literal
+from difflib import SequenceMatcher
+from itertools import combinations
+from typing import Any, Literal
 
+from litgleaner.domain.hashing import stable_hash
 from litgleaner.domain.paper import SourceRecord
 
 _DOI_PREFIX = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:)", re.IGNORECASE)
@@ -15,7 +19,13 @@ _ARXIV_BODY = re.compile(r"^(\d{4}\.\d{4,5}|[a-z\-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d
 
 # “Editorial”“Erratum” 这类短标题到处都有，只靠标题不能判断是同一篇。
 MIN_TITLE_KEY_LENGTH = 15
+FUZZY_TITLE_THRESHOLD = 0.9
 BIBLIOGRAPHIC_SCHEMES = ("doi", "arxiv", "pmid", "pmcid")
+MergeDecision = Literal["accepted", "rejected"]
+MergeCandidateStatus = Literal["pending", "accepted", "rejected", "undone"]
+MergeCandidateReason = Literal[
+    "same_title", "fuzzy_title_author", "fuzzy_title_year", "alias_conflict"
+]
 
 
 def normalize_doi(value: str | None) -> str | None:
@@ -46,7 +56,7 @@ def _name_parts(author: str) -> tuple[str, ...]:
     """统一成“名 姓”的顺序。“Smith, Alice” 和 “Alice Smith” 是同一个人。"""
     family, comma, given = author.partition(",")
     ordered = f"{given} {family}" if comma else author
-    return tuple(part.strip(".").casefold() for part in ordered.split())
+    return tuple(clean for part in ordered.split() if (clean := part.strip(".").casefold()))
 
 
 def _names_match(first: str, second: str) -> bool:
@@ -69,6 +79,8 @@ class Alias:
 class ExistingPaper:
     id: str
     authors: tuple[str, ...]
+    title_key: str = ""
+    published_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +89,64 @@ class Resolution:
     paper_id: str | None = None
     reason: str | None = None
     conflicting_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class PaperMergeCandidate:
+    id: str
+    source_paper_id: str
+    target_paper_id: str
+    reason: MergeCandidateReason
+    score: float
+    created_at: str
+    status: MergeCandidateStatus = "pending"
+    decided_at: str | None = None
+    detail: dict[str, Any] | None = None
+
+
+def alias_conflict_candidates(ids: Iterable[str], now: str) -> tuple[PaperMergeCandidate, ...]:
+    return tuple(
+        PaperMergeCandidate(
+            stable_hash([target, source]), source, target, "alias_conflict", 1.0, now
+        )
+        for target, source in combinations(sorted(set(ids)), 2)
+    )
+
+
+def paper_merge_candidate(
+    paper: ExistingPaper, other: ExistingPaper, now: str
+) -> PaperMergeCandidate | None:
+    if (
+        paper.id == other.id
+        or min(len(paper.title_key), len(other.title_key)) < MIN_TITLE_KEY_LENGTH
+    ):
+        return None
+    if paper.title_key == other.title_key:
+        reason: MergeCandidateReason = "same_title"
+        score = 1.0
+    else:
+        author_matches = bool(
+            paper.authors and other.authors and _names_match(paper.authors[0], other.authors[0])
+        )
+        year_matches = bool(
+            paper.published_at
+            and other.published_at
+            and paper.published_at[:4].isdigit()
+            and paper.published_at[:4] == other.published_at[:4]
+        )
+        if not author_matches and not year_matches:
+            return None
+        first, second = sorted((paper.title_key, other.title_key))
+        matcher = SequenceMatcher(None, first, second, autojunk=False)
+        if matcher.quick_ratio() < FUZZY_TITLE_THRESHOLD:
+            return None
+        score = matcher.ratio()
+        if score < FUZZY_TITLE_THRESHOLD:
+            return None
+        reason = "fuzzy_title_author" if author_matches else "fuzzy_title_year"
+    return PaperMergeCandidate(
+        stable_hash(sorted((paper.id, other.id))), paper.id, other.id, reason, score, now
+    )
 
 
 def record_aliases(record: SourceRecord) -> tuple[Alias, ...]:

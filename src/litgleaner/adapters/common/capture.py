@@ -47,6 +47,8 @@ def _json_bytes(value: object) -> bytes:
 
 def captured_today(today: Callable[[], date]) -> Callable[[], date]:
     def recorded() -> date:
+        if (replay := replay_input()) is not None:
+            return date.fromisoformat(json.loads(replay.take("today")))
         value = today()
         if (sink := _ACTIVE.get()) is not None:
             sink.append("today", _json_bytes(value.isoformat()))
@@ -56,6 +58,8 @@ def captured_today(today: Callable[[], date]) -> Callable[[], date]:
 
 
 def read_source_bytes(reader: Callable[[], bytes]) -> bytes:
+    if (replay := replay_input()) is not None:
+        return replay.take("file")
     raw = reader()
     if (sink := _ACTIVE.get()) is not None:
         sink.append("file", raw)
@@ -299,6 +303,31 @@ class SqlRows(Protocol):
 
 class SqlReader(Protocol):
     def execute(self, sql: str, parameters: Sequence[Any] = (), /) -> SqlRows: ...
+
+
+class SourceReplayInput(SqlReader, Protocol):
+    timestamp: float
+
+    def take(self, kind: str) -> bytes: ...
+    def respond(self, request: httpx.Request) -> httpx.Response: ...
+    def on_close(self, close: Callable[[], None]) -> None: ...
+
+
+_REPLAY: ContextVar[SourceReplayInput | None] = ContextVar("source_replay_input", default=None)
+
+
+def replay_input() -> SourceReplayInput | None:
+    return _REPLAY.get()
+
+
+@contextmanager
+def replay_inputs(replay: SourceReplayInput) -> Iterator[None]:
+    token = _REPLAY.set(replay)
+    try:
+        with capture_inputs(None):
+            yield
+    finally:
+        _REPLAY.reset(token)
 
 
 class _Rows:

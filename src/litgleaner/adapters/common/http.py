@@ -18,6 +18,7 @@ from litgleaner.adapters.common.capture import (
     capture_format,
     capture_http,
     capture_inputs,
+    replay_input,
     scrub_response_text,
     scrub_text,
     secret_variants,
@@ -55,13 +56,13 @@ def _pause(seconds: float) -> None:
     time.sleep(seconds)
 
 
-def _rate_wait(response: httpx.Response, attempt: int) -> float | None:
+def _rate_wait(response: httpx.Response, attempt: int, now: float | None = None) -> float | None:
     if response.status_code != 429 or attempt >= RATE_RETRIES:
         return None
     header = response.headers.get("Retry-After") or response.headers.get("X-RateLimit-Retry-After")
     if not header:
         return float(_RATE_BACKOFF_SECONDS * (attempt + 1))
-    seconds = retry_after_seconds(header)
+    seconds = retry_after_seconds(header, now)
     return float(seconds) if seconds <= MAX_RATE_WAIT_SECONDS else None
 
 
@@ -97,7 +98,9 @@ class HttpClient:
     ) -> None:
         self.service = service
         # 全文来源不需要原始留档，关掉以免长时间运行时内存一直增长。
-        self._keep_raw = keep_raw
+        replay = replay_input()
+        self._keep_raw = keep_raw and replay is None
+        self._replay_time = replay.timestamp if replay is not None else None
         plain = tuple(s for s in secrets if s)
         # URL 里的密钥是编码后的形式，也要一起脱敏。
         self._secrets = secret_variants(plain)
@@ -112,13 +115,16 @@ class HttpClient:
             headers={"User-Agent": user_agent(contact_email), **(headers or {})},
             timeout=timeout,
             follow_redirects=follow_redirects,
-            transport=transport,
+            transport=httpx.MockTransport(replay.respond) if replay is not None else transport,
+            trust_env=replay is None,
             event_hooks={
                 "request": [self._drop_secrets_off_origin],
                 "response": [self._capture_response],
             },
         )
-        self._min_interval = min_interval
+        if replay is not None:
+            replay.on_close(self.close)
+        self._min_interval = min_interval if replay is None else 0
         self._monotonic = monotonic
         self._sleep = sleep
         self._last: float | None = None
@@ -169,10 +175,11 @@ class HttpClient:
             except httpx.HTTPError as error:
                 raise TransientError(f"连接 {self.service} 失败：{type(error).__name__}") from error
             self._remember(response)
-            wait = _rate_wait(response, attempt)
+            wait = _rate_wait(response, attempt, self._replay_time)
             if wait is None:
                 return response
-            _pause(wait)
+            if self._replay_time is None:
+                _pause(wait)
             attempt += 1
 
     def get(
@@ -288,7 +295,9 @@ class HttpClient:
             header = response.headers.get("Retry-After") or response.headers.get(
                 "X-RateLimit-Retry-After"
             )
-            raise RateLimited(text, retry_after_seconds=retry_after_seconds(header))
+            raise RateLimited(
+                text, retry_after_seconds=retry_after_seconds(header, self._replay_time)
+            )
         if status in {400, 422}:
             raise SchemaChanged(f"{text}（请求不被接受，适配器可能需要修改）")
         raise TransientError(text)

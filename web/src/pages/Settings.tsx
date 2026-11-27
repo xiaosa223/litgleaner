@@ -88,6 +88,7 @@ function SourcesSettings() {
 
 function EmbeddingSettings() {
   const toast = useToast();
+  const { msg, t, errorText } = useI18n();
   const [state, reload] = useAsync(() => api.embeddings(), []);
   const [busy, setBusy] = useState(false);
   if (state.state === "error") return null;
@@ -96,10 +97,10 @@ function EmbeddingSettings() {
     setBusy(true);
     try {
       const res = await api.reembed();
-      toast(`向量计算完成：新增 ${res.created} 篇，复用 ${res.reused} 篇`);
+      toast(t(msg.settings.embeddingToastDone, { created: res.created, reused: res.reused }));
       reload();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "向量计算失败");
+      toast(error instanceof Error ? errorText(error.message) : msg.settings.embeddingToastFailed);
     } finally {
       setBusy(false);
     }
@@ -107,22 +108,89 @@ function EmbeddingSettings() {
 
   return (
     <>
-      <h2 className="block-title">本地语义向量</h2>
+      <h2 className="block-title">{msg.settings.embeddingSection}</h2>
       <div className="group">
-        {state.state === "loading" && <div className="setting"><span><Wait>正在检查本地向量…</Wait></span></div>}
+        {state.state === "loading" && <div className="setting"><span><Wait>{msg.settings.embeddingLoading}</Wait></span></div>}
+        {state.state === "ready" && (() => {
+          const runtimeInstalled = state.data.runtime_installed !== false;
+          const canRun = runtimeInstalled && state.data.enabled;
+          return (
+            <div className="setting">
+              <div>
+                <b>{state.data.model ?? msg.settings.embeddingDefaultModel}</b>
+                <span className="d">
+                  {t(msg.settings.embeddingDesc, {
+                    total: state.data.total_papers,
+                    cached: state.data.cached,
+                    pending: state.data.pending,
+                  })}
+                </span>
+                {!runtimeInstalled && (
+                  <span className="d" style={{ color: "var(--muted)" }}>{msg.settings.embeddingNotBundled}</span>
+                )}
+                {state.data.reason && runtimeInstalled && <span className="d">{state.data.reason}</span>}
+              </div>
+              {runtimeInstalled && (
+                <button className={state.data.available && state.data.pending === 0 ? "ghost sm" : "primary sm"}
+                  disabled={busy || !canRun} onClick={() => void run()}>
+                  {busy
+                    ? <Wait inButton>{msg.settings.embeddingBusyBtn}</Wait>
+                    : !state.data.available
+                      ? msg.settings.embeddingInitBtn
+                      : state.data.pending > 0
+                        ? t(msg.settings.embeddingBackfillBtn, { n: state.data.pending })
+                        : msg.settings.embeddingVerifyBtn}
+                </button>
+              )}
+            </div>
+          );
+        })()}
+      </div>
+    </>
+  );
+}
+
+function AutostartSettings() {
+  const toast = useToast();
+  const { msg, errorText } = useI18n();
+  const [state, reload] = useAsync(() => api.autostart(), []);
+  const [busy, setBusy] = useState(false);
+  if (state.state === "error") return null;
+
+  const toggle = async () => {
+    if (state.state !== "ready") return;
+    const next = !state.data.enabled;
+    setBusy(true);
+    try {
+      const saved = await api.saveAutostart(next);
+      toast(saved.enabled ? msg.settings.autostartSavedOn : msg.settings.autostartSavedOff);
+      reload();
+    } catch (error) {
+      toast(error instanceof Error ? errorText(error.message) : msg.settings.autostartFailed);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2 className="block-title">{msg.settings.systemSection}</h2>
+      <div className="group">
+        {state.state === "loading" && <div className="setting"><span><Wait>{msg.settings.autostartTitle}</Wait></span></div>}
         {state.state === "ready" && (
           <div className="setting">
             <div>
-              <b>{state.data.model ?? "本地嵌入模型"}</b>
-              <span className="d">
-                用于全库搜索混排、问答跨论文召回与相似论文发现，在本机离线运行，不消耗大模型费用。
-                {` 文库共 ${state.data.total_papers} 篇，已缓存 ${state.data.cached} 篇，待计算 ${state.data.pending} 篇。`}
-              </span>
-              {state.data.reason && <span className="d">{state.data.reason}</span>}
+              <b>{msg.settings.autostartTitle}</b>
+              <span className="d">{msg.settings.autostartDesc}</span>
+              {!state.data.supported && (
+                <span className="d" style={{ color: "var(--muted)" }}>
+                  {state.data.reason ?? msg.settings.autostartUnsupported}
+                </span>
+              )}
             </div>
-            <button className={state.data.available && state.data.pending === 0 ? "ghost sm" : "primary sm"}
-              disabled={busy || !state.data.enabled} onClick={() => void run()}>
-              {busy ? <Wait inButton>正在计算…</Wait> : !state.data.available ? "下载并初始化" : state.data.pending > 0 ? `补算 ${state.data.pending} 篇` : "重新核验"}
+            <button className={state.data.enabled ? "ghost sm" : "primary sm"}
+              disabled={busy || !state.data.supported} onClick={() => void toggle()}>
+              {state.data.enabled ? msg.settings.autostartDisable : msg.settings.autostartEnable}
             </button>
           </div>
         )}
@@ -305,6 +373,8 @@ export function Settings() {
       <VenueSettings />
 
       <EmbeddingSettings />
+
+      <AutostartSettings />
 
       <h2 className="block-title">{msg.settings.languageSection}</h2>
       <div className="group">

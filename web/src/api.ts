@@ -350,7 +350,10 @@ export const api = {
   embeddings: () => get<{
     enabled: boolean; model: string | null; dimensions: number | null; available: boolean;
     total_papers: number; cached: number; pending: number; reason: string | null;
+    runtime_installed?: boolean; bundled?: boolean;
   }>("/api/settings/embeddings"),
+  autostart: () => get<{ enabled: boolean; supported: boolean; platform: string; reason: string | null }>("/api/settings/autostart"),
+  saveAutostart: (enabled: boolean) => send<{ enabled: boolean; supported: boolean; platform: string; reason: string | null }>("PUT", "/api/settings/autostart", { enabled }),
   reembed: () => send<{ created: number; reused: number; skipped: number }>("POST", "/api/settings/embeddings/reembed", {}),
   venues: () => get<VenueCatalogView>("/api/settings/venues"),
   venueSync: () => get<VenueSyncStatus>("/api/venues/sync"),

@@ -84,3 +84,20 @@ def define_capture(metadata: MetaData) -> tuple[Table, Table]:
         CheckConstraint("length(sha256)=64 AND sha256 NOT GLOB '*[^0-9a-f]*'"),
     )
     return attempt, inputs
+
+
+def define_replay(metadata: MetaData) -> Table:
+    return Table(
+        "source_replay_completion",
+        metadata,
+        Column(
+            "attempt_id",
+            String,
+            ForeignKey("source_capture_attempt.id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        Column("decoder_version", String, primary_key=True),
+        Column("completed_at", String, nullable=False),
+        CheckConstraint("length(trim(decoder_version))>0"),
+        CheckConstraint("length(trim(completed_at))>0"),
+    )

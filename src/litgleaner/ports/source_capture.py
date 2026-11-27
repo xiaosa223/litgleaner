@@ -11,6 +11,10 @@ CapturePurpose = Literal["discover", "inbox", "references", "survey"]
 CaptureStatus = Literal["started", "returned", "raised"]
 
 
+class ReplayMismatch(ValueError):
+    pass
+
+
 @dataclass(frozen=True)
 class SourceRecipe:
     adapter: str
@@ -69,6 +73,8 @@ class CaptureRepo(Protocol):
     def list(
         self, source: str, since: str | None = None, *, limit: int = 100, after: str | None = None
     ) -> tuple[CaptureAttempt, ...]: ...
+    def replay_completed(self, attempt_id: str, decoder_version: str) -> bool: ...
+    def complete_replay(self, attempt_id: str, decoder_version: str, completed_at: str) -> None: ...
 
 
 class SourceCapture(Protocol):

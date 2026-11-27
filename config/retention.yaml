@@ -1,0 +1,6 @@
+raw_days: 30
+parser_raw_days: 30
+pdf_days: 180
+doc_days: 90
+keep_must_read: true
+keep_library_entries: true

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from litgleaner.adapters.common.capture import CapturedSqlReader, SqlReader
+from litgleaner.adapters.common.capture import CapturedSqlReader, SqlReader, replay_input
 from litgleaner.adapters.zotero.discovery import DB_NAME
 from litgleaner.adapters.zotero.mapping import item_arxiv, item_doi
 from litgleaner.domain.errors import ConfigError, SchemaChanged, TransientError
@@ -109,8 +109,14 @@ def snapshot(data_dir: Path) -> Iterator[sqlite3.Connection]:
 
 
 class LocalLibrary:
-    def __init__(self, data_dir: Path) -> None:
-        self.data_dir = data_dir
+    def __init__(self, data_dir: Path | None) -> None:
+        self._data_dir = data_dir
+
+    @property
+    def data_dir(self) -> Path:
+        if self._data_dir is None or replay_input() is not None:
+            raise RuntimeError("离线来源不能打开 Zotero 数据库")
+        return self._data_dir
 
     def read_collection(self, collection: str) -> tuple[SeedEntry, ...]:
         try:
@@ -137,19 +143,10 @@ class LocalLibrary:
         self, *, after: str, limit: int, collection: str | None
     ) -> list[dict[str, Any]]:
         """用户“我的文库”里 dateAdded 晚于 after 的常规条目，按加入时间升序。"""
+        if (replay := replay_input()) is not None:
+            return _recent_items(replay, after, limit, collection)
         with snapshot(self.data_dir) as connection:
-            db = CapturedSqlReader(connection)
-            params: list[Any] = [after]
-            clause = ""
-            if collection is not None:
-                ids = _collection_ids(db, collection)
-                clause = (
-                    "AND i.itemID IN (SELECT itemID FROM collectionItems "
-                    f"WHERE collectionID IN ({_marks(ids)}))"
-                )
-                params += ids
-            rows = db.execute(_ITEMS.format(collection=clause), [*params, limit]).fetchall()
-            return _load_items(db, rows)
+            return _recent_items(CapturedSqlReader(connection), after, limit, collection)
 
     def pdf_attachments(self, *, doi: str | None, arxiv: str | None) -> list[Attachment]:
         """按 DOI 或 arXiv 编号找到条目（所有本地库），返回其 PDF 子附件，先加入的在前。"""
@@ -168,6 +165,22 @@ class LocalLibrary:
                 for item in matched
                 for key, mode, path in db.execute(_PDF_ATTACHMENTS, (item["itemID"],))
             ]
+
+
+def _recent_items(
+    db: SqlReader, after: str, limit: int, collection: str | None
+) -> list[dict[str, Any]]:
+    params: list[Any] = [after]
+    clause = ""
+    if collection is not None:
+        ids = _collection_ids(db, collection)
+        clause = (
+            "AND i.itemID IN (SELECT itemID FROM collectionItems "
+            f"WHERE collectionID IN ({_marks(ids)}))"
+        )
+        params += ids
+    rows = db.execute(_ITEMS.format(collection=clause), [*params, limit]).fetchall()
+    return _load_items(db, rows)
 
 
 def _marks(values: Sequence[Any]) -> str:

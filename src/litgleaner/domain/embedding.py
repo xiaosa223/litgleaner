@@ -24,6 +24,7 @@ class EmbeddingModel:
     producer_version: str | None
     available: bool
     reason: str | None = None
+    runtime_available: bool = True
 
 
 @dataclass(frozen=True)

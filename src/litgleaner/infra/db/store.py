@@ -3,7 +3,7 @@
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from litgleaner.infra.db.admission_repo import SqlAdmissionRepo
 from litgleaner.infra.db.candidate_repo import SqlCandidateRepo
@@ -32,6 +32,7 @@ from litgleaner.infra.db.reading_memory_repo import SqlReadingMemoryRepo
 from litgleaner.infra.db.reading_route_repo import SqlReadingRouteRepo
 from litgleaner.infra.db.reextract_repo import SqlReextractRepo
 from litgleaner.infra.db.relation_repo import SqlRelationRepo
+from litgleaner.infra.db.retention_repo import SqlRetentionRepo
 from litgleaner.infra.db.schema import (
     annotation,
     artifact,
@@ -43,10 +44,13 @@ from litgleaner.infra.db.schema import (
     fulltext,
     inbox,
     library_entry,
+    llm_call,
     paper,
     reading_state,
     score,
     sighting,
+    source_capture_attempt,
+    source_capture_input,
     triage,
 )
 from litgleaner.infra.db.search_repo import SqlSearchRepo
@@ -81,12 +85,14 @@ _COUNTED = (
     reading_state,
     annotation,
     inbox,
+    source_capture_attempt,
+    source_capture_input,
 )
 
 
 class SqlStore:
-    def __init__(self, url: str) -> None:
-        self._db = Database(url)
+    def __init__(self, url: str, *, read_only: bool = False) -> None:
+        self._db = Database(url, read_only=read_only)
         self._preferences = SqlPreferenceRepo(self._db)
         self._embeddings = SqlEmbeddingRepo(self._db)
         self._papers = SqlPaperRepo(self._db)
@@ -115,6 +121,7 @@ class SqlStore:
         self._admissions = SqlAdmissionRepo(self._db)
         self._relations = SqlRelationRepo(self._db)
         self._venues = SqlVenueSnapshotRepo(self._db)
+        self.retention = SqlRetentionRepo(self._db)
 
     @property
     def preferences(self) -> SqlPreferenceRepo:
@@ -262,10 +269,32 @@ class SqlStore:
             table.name: int(self._db.fetch(select(func.count()).select_from(table))[0][0])
             for table in _COUNTED
         }
-        for kind in ("pdf", "doc", "parser_raw"):
-            statement = select(func.count()).select_from(artifact).where(artifact.c.kind == kind)
-            counts[f"artifact_{kind}"] = int(self._db.fetch(statement)[0][0])
+        counts.update(dict.fromkeys(("artifact_pdf", "artifact_doc", "artifact_parser_raw"), 0))
+        statement = select(
+            artifact.c.kind, func.count().label("total"), func.sum(artifact.c.size).label("bytes")
+        ).group_by(artifact.c.kind)
+        counts["artifact_bytes"] = 0
+        for row in self._db.fetch(statement):
+            counts[f"artifact_{row.kind}"] = int(row.total)
+            counts[f"artifact_bytes:{row.kind}"] = int(row.bytes)
+            counts["artifact_bytes"] += int(row.bytes)
+        pages = int(self._db.fetch(text("PRAGMA page_count"))[0][0])
+        page_size = int(self._db.fetch(text("PRAGMA page_size"))[0][0])
+        counts["database_bytes"] = pages * page_size
         return counts
+
+    def storage_counts(self) -> dict[str, int]:
+        with self._db.read_snapshot():
+            sources = self.papers.source_contribution()
+            return {
+                **self.stats(),
+                **{f"source:{name}": count for name, count in sources.items()},
+                "llm_calls": int(self._db.fetch(select(func.count()).select_from(llm_call))[0][0]),
+            }
+
+    def storage_schema_revision(self) -> str | None:
+        rows = self._db.fetch(text("SELECT version_num FROM alembic_version"))
+        return str(rows[0][0]) if len(rows) == 1 else None
 
     def dispose(self) -> None:
         self._db.dispose()

@@ -48,9 +48,7 @@ class BuildArgs:
     academic_browser: AcademicBrowser | None = None
     data_dir: Path | None = None
     seen: dict[str, bool] = field(default_factory=dict, repr=False, compare=False)
-    contact_email: str | None = field(
-        default_factory=lambda: os.environ.get(CONTACT_EMAIL) or None, init=False
-    )
+    contact_email: str | None = field(default_factory=lambda: os.environ.get(CONTACT_EMAIL) or None)
 
     def secret(self, env_name: str) -> str:
         """先读环境变量，再读系统钥匙串；配置文件里只写密钥名。"""

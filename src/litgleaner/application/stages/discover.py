@@ -16,8 +16,11 @@ from litgleaner.application.source_fetch import fetch, scopes
 from litgleaner.application.stages.base import Stage
 from litgleaner.application.topics import active_topics
 from litgleaner.domain.identity import (
+    MIN_TITLE_KEY_LENGTH,
     ExistingPaper,
+    alias_conflict_candidates,
     decide_resolution,
+    paper_merge_candidate,
     record_aliases,
     title_key,
 )
@@ -44,12 +47,6 @@ def _new_paper(record: SourceRecord, key: str, now: str) -> Paper:
     )
 
 
-def _title_matches(papers: PaperRepo, key: str) -> tuple[ExistingPaper, ...]:
-    if not key:
-        return ()
-    return tuple(ExistingPaper(p.id, p.authors) for p in papers.find_by_title_key(key))
-
-
 def resolve_record(
     papers: PaperRepo, record: SourceRecord, now: str, *, match_title: bool = True
 ) -> str:
@@ -57,11 +54,15 @@ def resolve_record(
     aliases = record_aliases(record)
     key = title_key(record.title)
     hits = papers.find_ids_by_aliases(aliases)
-    matches = _title_matches(papers, key) if not hits and match_title else ()
+    matches = (
+        papers.find_merge_neighbors(key, fuzzy=False) if not hits and match_title and key else ()
+    )
     decision = decide_resolution(record, hits, matches)
     detail = {"title": record.title, "candidates": list(decision.conflicting_ids)}
     if decision.kind == "conflict":
         paper_id = decision.conflicting_ids[0]
+        for candidate in alias_conflict_candidates(decision.conflicting_ids, now):
+            papers.add_merge_candidate(candidate)
         papers.log_merge(paper_id, "alias_conflict", "pending", detail, now)
         return paper_id
     if decision.kind == "existing" and decision.paper_id:
@@ -72,9 +73,23 @@ def resolve_record(
     paper = _new_paper(record, key, now)
     papers.insert(paper)
     papers.add_aliases(paper.id, aliases)
+    if match_title:
+        _propose_title_candidates(papers, paper, now)
     if decision.conflicting_ids:
         papers.log_merge(paper.id, "same_title", "pending", detail, now)
     return paper.id
+
+
+def _propose_title_candidates(papers: PaperRepo, paper: Paper, now: str) -> None:
+    if len(paper.title_key) < MIN_TITLE_KEY_LENGTH:
+        return
+    identity = ExistingPaper(paper.id, paper.authors, paper.title_key, paper.published_at)
+    neighbors = papers.find_merge_neighbors(
+        paper.title_key, fuzzy=bool(paper.authors or paper.published_at)
+    )
+    for neighbor in neighbors:
+        if (candidate := paper_merge_candidate(identity, neighbor, now)) is not None:
+            papers.add_merge_candidate(candidate)
 
 
 def _optional_fields(record: SourceRecord) -> dict[str, str | int | None]:

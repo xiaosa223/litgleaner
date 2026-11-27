@@ -4,6 +4,7 @@
 """
 
 import json
+import sqlite3
 import threading
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -36,11 +37,25 @@ def _set_pragmas(connection: Any, _record: Any) -> None:
     cursor.close()
 
 
+def open_read_only_connection(path: Path) -> sqlite3.Connection:
+    uri = path.as_uri() + "?mode=ro"
+    if not any(Path(f"{path}{suffix}").exists() for suffix in ("-wal", "-shm")):
+        uri += "&immutable=1"
+    connection = sqlite3.connect(uri, uri=True, check_same_thread=False)
+    register_search_functions(connection)
+    return connection
+
+
 class Database:
-    def __init__(self, url: str) -> None:
-        ensure_parent_dir(url)
-        self._engine: Engine = create_engine(url)
-        event.listen(self._engine, "connect", _set_pragmas)
+    def __init__(self, url: str, *, read_only: bool = False) -> None:
+        self._engine: Engine
+        if read_only:
+            path = Path(make_url(url).database or "").resolve()
+            self._engine = create_engine(url, creator=lambda: open_read_only_connection(path))
+        else:
+            ensure_parent_dir(url)
+            self._engine = create_engine(url)
+            event.listen(self._engine, "connect", _set_pragmas)
         self._local = threading.local()
 
     def dispose(self) -> None:

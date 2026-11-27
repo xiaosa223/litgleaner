@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from litgleaner.infra.config import LoadedConfig
+from litgleaner.infra.read_settings import ReadSettings
 
 if sys.platform == "win32":
     import msvcrt
@@ -40,7 +41,7 @@ def _try_lock_path(path: Path) -> Iterator[bool]:
 
 
 @contextmanager
-def try_run_lock(config: LoadedConfig) -> Iterator[bool]:
+def try_run_lock(config: ReadSettings | LoadedConfig) -> Iterator[bool]:
     path = config.path(config.app.database).with_suffix(".lock")
     with _try_lock_path(path) as acquired:
         yield acquired
@@ -53,21 +54,21 @@ def try_subscription_lock(directory: Path) -> Iterator[bool]:
 
 
 @contextmanager
-def try_interactive_lock(config: LoadedConfig) -> Iterator[bool]:
+def try_interactive_lock(config: ReadSettings | LoadedConfig) -> Iterator[bool]:
     path = config.path(config.app.database).with_suffix(".interactive.lock")
     with _try_lock_path(path) as acquired:
         yield acquired
 
 
 @contextmanager
-def try_institutional_pdf_lock(config: LoadedConfig) -> Iterator[bool]:
+def try_institutional_pdf_lock(config: ReadSettings | LoadedConfig) -> Iterator[bool]:
     path = config.path(config.app.database).with_suffix(".institutional-pdf.lock")
     with _try_lock_path(path) as acquired:
         yield acquired
 
 
 @contextmanager
-def try_all_run_locks(config: LoadedConfig) -> Iterator[bool]:
+def try_all_run_locks(config: ReadSettings | LoadedConfig) -> Iterator[bool]:
     with try_run_lock(config) as main_ok:
         if not main_ok:
             yield False

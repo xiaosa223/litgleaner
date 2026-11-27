@@ -169,6 +169,7 @@ class LocalEmbedder:
             version,
             version is not None and reason is None,
             reason,
+            runtime_available=runtime is not None,
         )
 
     def describe(self) -> EmbeddingModel:

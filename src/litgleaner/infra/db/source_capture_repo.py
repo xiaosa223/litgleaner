@@ -12,6 +12,7 @@ from sqlalchemy import Row, func, insert, select, update
 from litgleaner.infra.db.database import Database
 from litgleaner.infra.db.schema import source_capture_attempt as attempt_table
 from litgleaner.infra.db.schema import source_capture_input as input_table
+from litgleaner.infra.db.schema import source_replay_completion as completion_table
 from litgleaner.ports.source_capture import (
     CaptureAttempt,
     CapturedInput,
@@ -200,6 +201,26 @@ class SqlCaptureRepo:
                 row.attempt_id, row.position, row.kind, row.blob_key, row.sha256, row.size
             )
             for row in rows
+        )
+
+    def replay_completed(self, attempt_id: str, decoder_version: str) -> bool:
+        return bool(
+            self._db.fetch(
+                select(completion_table.c.attempt_id).where(
+                    completion_table.c.attempt_id == attempt_id,
+                    completion_table.c.decoder_version == decoder_version,
+                )
+            )
+        )
+
+    def complete_replay(self, attempt_id: str, decoder_version: str, completed_at: str) -> None:
+        _stamp(completed_at)
+        self._db.write(
+            insert(completion_table).values(
+                attempt_id=_text(attempt_id),
+                decoder_version=_text(decoder_version),
+                completed_at=completed_at,
+            )
         )
 
     def list(

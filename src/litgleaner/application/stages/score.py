@@ -1,56 +1,87 @@
 """算分阶段：纯本地计算，权重变化后重新运行即可，不产生 LLM 费用。"""
 
-from collections.abc import Iterable, Mapping
-from datetime import datetime
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from litgleaner.application.context import AppContext
 from litgleaner.application.stages.base import Stage
 from litgleaner.application.topics import active_topics
 from litgleaner.domain.bibliometrics import BibliometricResult, evaluate_bibliometrics
+from litgleaner.domain.identity import Alias
 from litgleaner.domain.rubric import Rubric, ScoreResult, compute_score
 from litgleaner.domain.topic import Topic
-from litgleaner.ports.store import Assessment, JobSpec
+from litgleaner.domain.venues import VenueCatalog
+from litgleaner.ports.citation import CitationRepo
+from litgleaner.ports.store import Assessment, JobSpec, JudgmentRepo, PaperRepo
 
 
-def _topic_citations(ctx: AppContext, assessment: Assessment) -> int:
-    citing = {item.citing_paper_id for item in ctx.store.citations.incoming(assessment.paper_id)}
+@dataclass(frozen=True)
+class ScoringInputs:
+    papers: PaperRepo
+    judgments: JudgmentRepo
+    citations: CitationRepo
+    venue_catalog: VenueCatalog
+    timezone: ZoneInfo
+    today: Callable[[], date]
+    preprint_alias: Callable[[Alias], bool]
+
+
+def _topic_citations(inputs: ScoringInputs, assessment: Assessment) -> int:
+    citing = {item.citing_paper_id for item in inputs.citations.incoming(assessment.paper_id)}
     scope = (assessment.topic_id, assessment.topic_hash)
-    return sum(scope in ctx.store.judgments.relevant_topics(paper_id) for paper_id in citing)
+    return sum(scope in inputs.judgments.relevant_topics(paper_id) for paper_id in citing)
 
 
-def _bibliometrics(ctx: AppContext, rubric: Rubric, assessment: Assessment) -> BibliometricResult:
+def _bibliometrics(
+    inputs: ScoringInputs, rubric: Rubric, assessment: Assessment
+) -> BibliometricResult:
     config = rubric.bibliometrics
     if config is None or not config.affects_policy:
         return BibliometricResult()
-    paper = ctx.store.papers.get(assessment.paper_id)
+    paper = inputs.papers.get(assessment.paper_id)
     if paper is None:
         raise ValueError(f"论文不存在：{assessment.paper_id}")
     reference = (
-        datetime.fromisoformat(assessment.created_at).astimezone(ctx.settings.timezone).date()
+        datetime.fromisoformat(assessment.created_at).astimezone(inputs.timezone).date()
         if assessment.created_at
-        else ctx.today()
+        else inputs.today()
     )
     citation = config.citation_impact
     count = (
-        _topic_citations(ctx, assessment)
+        _topic_citations(inputs, assessment)
         if (citation.enabled and citation.use_topic_citations) or citation.min_citations_after_years
         else 0
     )
-    aliases = ctx.store.papers.aliases_of(paper.id) if config.venue_impact.uses_catalog else ()
+    aliases = inputs.papers.aliases_of(paper.id) if config.venue_impact.uses_catalog else ()
     return evaluate_bibliometrics(
         config,
         paper,
-        ctx.venue_catalog,
+        inputs.venue_catalog,
         levels_max=rubric.levels.max,
         reference_date=reference,
         topic_citations=count,
-        has_non_journal_preprint_alias=any(ctx.preprint_alias(alias) for alias in aliases),
+        has_non_journal_preprint_alias=any(inputs.preprint_alias(alias) for alias in aliases),
     )
 
 
 def score_for(ctx: AppContext, rubric: Rubric, assessment: Assessment) -> ScoreResult:
-    bib = _bibliometrics(ctx, rubric, assessment)
+    inputs = ScoringInputs(
+        ctx.store.papers,
+        ctx.store.judgments,
+        ctx.store.citations,
+        ctx.venue_catalog,
+        ctx.settings.timezone,
+        ctx.today,
+        ctx.preprint_alias,
+    )
+    return score_assessment(inputs, rubric, assessment)
+
+
+def score_assessment(inputs: ScoringInputs, rubric: Rubric, assessment: Assessment) -> ScoreResult:
+    bib = _bibliometrics(inputs, rubric, assessment)
     return compute_score(
         rubric,
         assessment.levels,

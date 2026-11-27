@@ -25,11 +25,16 @@
 
 ### 关闭和退出
 
-关掉窗口后拾穗仍在后台运行，定时检索和飞书按钮照常工作；点程序坞图标或菜单栏的麦穗图标可以重新打开。要完全退出，用菜单栏图标里的“退出拾穗”或按 ⌘Q。
+关掉窗口后拾穗仍在后台运行，定时检索和飞书按钮照常工作；点程序坞图标或菜单栏的麦穗图标可以重新打开。要完全退出，用菜单栏图标里的“退出拾穗”或按 `⌘Q` / `Alt+F4`。外壳先关闭服务标准输入流（`--exit-on-stdin-close`），Windows 上等待服务优雅退出，仅在超时后才强制结束进程树。
+
+### 开机自启动与日志轮转
+
+- **开机自启动**：可在设置页开关（对应 `GET/PUT /api/settings/autostart`），分别写入 macOS LaunchAgents（`~/Library/LaunchAgents/com.litgleaner.app.plist`）、Windows 注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 或 Linux `~/.config/autostart/litgleaner.desktop`。
+- **日志轮转**：`service.log` 在桌面外壳启动前与 CLI `--log-file` 模式下按单文件 10 MB、最多保留 5 份历史日志自动轮转，日志内不记录密钥或访问令牌。
 
 ### 升级
 
-有新版本时下载新的 dmg 覆盖安装。服务启动时如果发现数据库需要升级，会先自动备份再迁移。
+有新版本时下载新的 dmg（macOS）或 NSIS 安装包（Windows）覆盖安装。服务启动时如果发现数据库需要升级，会先自动备份再迁移。
 
 ### 启动失败
 
@@ -45,6 +50,6 @@ uv sync
 (cd desktop && pnpm install && pnpm dist)
 ```
 
-`pnpm dist` 依次跑外壳测试、编译外壳、准备运行时（`scripts/stage.mjs`：构建前端和 wheel，复制 uv 管理的独立 CPython，按 `uv.lock` 装依赖，组装默认配置和提示词），再用 electron-builder 生成 `desktop/release/LitGleaner-<版本>-<架构>.dmg`。只想在开发时用 Electron 窗口打开，执行 `pnpm stage` 一次之后用 `pnpm start`。
+`pnpm dist` 依次跑外壳测试、编译外壳、生成多尺寸 Windows `.ico` 图标（`node scripts/icons.mjs`）、准备运行时（`scripts/stage.mjs`：构建前端和 wheel，复制 uv 管理的独立 CPython，按 `uv.lock` 装依赖，组装默认配置和提示词），再用 electron-builder 生成 macOS `.dmg` 或 Windows NSIS 安装包。只想在开发时用 Electron 窗口打开，执行 `pnpm stage` 一次之后用 `pnpm start`。
 
-为另一种芯片打包时给 stage 加 `--arch x64` 或 `--arch arm64`，再用 `electron-builder --mac --x64` 或 `--arm64`；跨架构打包的运行时不做启动自检，要在对应的电脑上实测。
+为另一种芯片打包时给 stage 加 `--arch x64` 或 `--arch arm64`，再用 `electron-builder --mac --x64` 或 `--arm64`（或 Windows 下 `electron-builder --win --x64`）；跨架构打包的运行时不做启动自检，要在对应的电脑上实测。

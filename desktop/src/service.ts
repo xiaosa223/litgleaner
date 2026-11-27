@@ -5,9 +5,9 @@ import { createInterface } from "node:readline";
 
 import { serveArguments, type DataLayout, type RuntimeLayout } from "./layout.ts";
 import { launchUrlFrom } from "./links.ts";
+import { rotateLogFiles, stopChildProcess } from "./service-control.ts";
 
 const READY_TIMEOUT_MS = 120_000;
-const STOP_GRACE_MS = 8_000;
 const LOG_TAIL_BYTES = 4_000;
 
 export class ServiceStartError extends Error {
@@ -37,6 +37,7 @@ export class ServiceProcess {
 
   start(onUnexpectedExit: (code: number | null) => void): Promise<string> {
     mkdirSync(this.data.logs, { recursive: true });
+    rotateLogFiles(this.logFile);
     const log = createWriteStream(this.logFile, { flags: "a" });
     log.on("error", () => undefined);
     log.write(`\n--- ${new Date().toISOString()} 启动服务 ---\n`);
@@ -91,21 +92,8 @@ export class ServiceProcess {
   }
 
   stop(): Promise<void> {
-    const child = this.child;
     this.stopping = true;
-    if (child === null || child.pid === undefined || child.exitCode !== null) {
-      return Promise.resolve();
-    }
-    const pid = child.pid;
-    return new Promise((resolve) => {
-      const force = setTimeout(() => killTree(pid, "SIGKILL"), STOP_GRACE_MS);
-      child.once("close", () => {
-        clearTimeout(force);
-        resolve();
-      });
-      child.stdin?.end();
-      killTree(pid, "SIGINT");
-    });
+    return stopChildProcess(this.child);
   }
 }
 
@@ -119,16 +107,4 @@ export function serviceEnvironment(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     PYTHONIOENCODING: "utf-8",
     PYTHONNOUSERSITE: "1",
   };
-}
-
-function killTree(pid: number, signal: NodeJS.Signals): void {
-  try {
-    if (process.platform === "win32") {
-      spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true });
-    } else {
-      process.kill(-pid, signal);
-    }
-  } catch {
-    return;
-  }
 }

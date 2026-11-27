@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from pydantic import Field, field_validator, model_validator
 
@@ -17,6 +17,7 @@ from litgleaner.domain.language import UILanguageCode, normalize_language_tag
 from litgleaner.domain.memory_policy import MemoryPolicy
 from litgleaner.domain.outline import TopicOutlineSettings
 from litgleaner.domain.relate_settings import RelateSettings
+from litgleaner.domain.retention import RetentionPolicy
 from litgleaner.domain.routing import ALL_TOPICS, PUBLIC_TOPICS, Route
 from litgleaner.domain.rubric import Rubric
 from litgleaner.domain.survey import SurveySettings
@@ -26,6 +27,7 @@ from litgleaner.domain.venues import VenueCatalog
 from litgleaner.infra.config_files import load_config_file
 from litgleaner.infra.config_overlay import load_layered_model
 from litgleaner.infra.journal_sets import build_venue_catalog, load_journal_sets
+from litgleaner.infra.read_settings import ReadSettings, load_timezone
 from litgleaner.ports.model_settings import USER_INITIATED_TASKS, ModelTask
 
 BASE_CONFIG_FILES = ("llm.yaml", "sources.yaml")
@@ -235,6 +237,7 @@ class LoadedConfig:
     memory: MemoryConfig = field(default_factory=MemoryConfig)
     venue_catalog: VenueCatalog = field(default_factory=VenueCatalog)
     bundle_dir: Path | None = None
+    retention: RetentionPolicy = field(default_factory=RetentionPolicy)
 
     @property
     def settings_dir(self) -> Path:
@@ -340,11 +343,24 @@ def _check_routes(
         raise ConfigError("路由 id 不能重复")
 
 
-def _zone(name: str) -> ZoneInfo:
-    try:
-        return ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError) as error:
-        raise ConfigError(f"无效的时区：{name}") from error
+def load_read_settings(config_dir: Path) -> ReadSettings:
+    directory = config_dir.resolve()
+    app = load_layered_model(directory, "app", AppSettings, base_dir=directory)
+    topics = _load_topics(directory / "topics")
+    rubrics = _load_rubrics(directory / "rubrics")
+    journal_files = load_journal_sets(directory / "journals")
+    journals = {name: journal.issns for name, journal in journal_files.items()}
+    _check_topics(topics, rubrics, journals)
+    return ReadSettings(
+        directory,
+        app,
+        topics,
+        rubrics,
+        build_venue_catalog(journal_files),
+        load_timezone(app.timezone),
+        journals,
+        lambda: load_layered_model(directory, "retention", RetentionPolicy),
+    )
 
 
 def load_config(config_dir: Path, *, bundle_dir: Path | None = None) -> LoadedConfig:
@@ -358,30 +374,26 @@ def load_config(config_dir: Path, *, bundle_dir: Path | None = None) -> LoadedCo
             f"配置目录 {directory} 中存在旧基底副本：{', '.join(stale)}，请删除这些文件；"
             "界面设置保存在 *.local.yaml 中，不受影响"
         )
-    app = load_layered_model(directory, "app", AppSettings, base_dir=directory)
+    settings = load_read_settings(directory)
     channels = load_config_file(directory / "channels.yaml", ChannelsFile)
-    topics = _load_topics(directory / "topics")
-    rubrics = _load_rubrics(directory / "rubrics")
-    journal_files = load_journal_sets(directory / "journals")
-    journals = {name: journal.issns for name, journal in journal_files.items()}
-    _check_topics(topics, rubrics, journals)
-    _check_routes(channels, topics, rubrics)
+    _check_routes(channels, settings.topics, settings.rubrics)
     return LoadedConfig(
-        root=directory.parent,
-        app=app,
+        root=settings.root,
+        app=settings.app,
         sources=load_layered_model(directory, "sources", SourcesFile, base_dir=base_dir).sources,
         channels=channels.channels,
         routes=channels.routes,
         llm=load_layered_model(directory, "llm", LLMFile, base_dir=base_dir),
-        topics=topics,
-        rubrics=rubrics,
-        journal_sets=journals,
-        venue_catalog=build_venue_catalog(journal_files),
-        timezone=_zone(app.timezone),
-        glossaries=_load_glossaries(directory / "topics", topics),
+        topics=settings.topics,
+        rubrics=settings.rubrics,
+        journal_sets=settings.journal_sets,
+        venue_catalog=settings.venue_catalog,
+        timezone=settings.timezone,
+        glossaries=_load_glossaries(directory / "topics", settings.topics),
         config_dir=directory,
         memory=load_config_file(directory / "memory.yaml", MemoryConfig)
         if (directory / "memory.yaml").exists()
         else MemoryConfig(),
         bundle_dir=bundle,
+        retention=load_layered_model(directory, "retention", RetentionPolicy, base_dir=base_dir),
     )

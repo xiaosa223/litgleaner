@@ -1,7 +1,6 @@
 """命令行入口。这里只做参数处理和输出，业务逻辑都在 application。"""
 
 import json
-import logging
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -9,7 +8,7 @@ from typing import Annotated
 
 import typer
 
-from litgleaner import cli_library, cli_shared, cli_topic
+from litgleaner import cli_library, cli_offline, cli_shared, cli_topic
 from litgleaner.application.delivery_ops import resolve_delivery, unresolved_deliveries
 from litgleaner.application.pipeline import ON_DEMAND_NAMES, STAGE_NAMES, run_pipeline
 from litgleaner.application.rubric_ops import reassess, rescore
@@ -19,6 +18,8 @@ from litgleaner.application.survey import queue as queue_survey
 from litgleaner.application.topics import WorkPlan, activate_topic, backfill_topic, pause_topic
 from litgleaner.bootstrap import build_context
 from litgleaner.cli_library import export_app, feishu_app, memory_app, stale_command, zotero_app
+from litgleaner.cli_logging import service_log
+from litgleaner.cli_logging import setup_logging as configure_logging
 from litgleaner.cli_shared import DEFAULT_CONFIG as _DEFAULT_CONFIG
 from litgleaner.cli_shared import ConfigOption, fake_adapters, missing_credentials, missing_optional
 from litgleaner.cli_shared import context_or_exit as _context
@@ -43,6 +44,7 @@ for name, group in (
     ("topic", topic_app),
     ("rubric", rubric_app),
     ("jobs", jobs_app),
+    ("merge", cli_offline.merge_app),
     ("archive", archive_app),
     ("delivery", delivery_app),
     ("zotero", zotero_app),
@@ -56,7 +58,12 @@ for name, group in (
 app.command("stale")(stale_command)
 app.command("reextract")(cli_library.reextract_command)
 app.command("reparse")(cli_library.reparse_command)
+app.command("mcp")(cli_offline.mcp)
+app.command("stats")(cli_offline.stats)
+app.command("gc")(cli_offline.gc)
+app.command("replay")(cli_offline.replay)
 topic_app.command("draft")(cli_topic.draft_command)
+rubric_app.command("eval")(cli_offline.rubric_eval)
 SinceOption = cli_shared.SinceOption
 
 
@@ -150,23 +157,29 @@ def run(
 
 
 @app.command()
+@_friendly
 def serve(
     config: ConfigOption = _DEFAULT_CONFIG,
     port: Annotated[int, typer.Option(help="监听端口，0 表示随机", min=0, max=65535)] = 0,
     open_browser: Annotated[bool, typer.Option("--open/--no-open", help="启动后打开浏览器")] = True,
     bundle: cli_shared.BundleOption = None,
     exit_on_stdin_close: Annotated[bool, typer.Option("--exit-on-stdin-close")] = False,
+    *,
+    log_file: Annotated[
+        Path | None, typer.Option("--log-file", envvar="LITGLEANER_LOG_FILE")
+    ] = None,
 ) -> None:
     """启动常驻服务：领读器（只监听本机）加定时运行流程。Ctrl-C 停止。"""
-    loaded, ctx = cli_shared.serve_context_or_exit(config, bundle_dir=bundle)
-    service = Service(loaded, ctx, port=port)
-    service.start()
-    if exit_on_stdin_close:
-        watch_stdin(service)
-    _echo(f"领读器已启动，用这个链接打开（每次启动都会变）：\n{service.launch_url}")
-    if open_browser:
-        open_in_browser(service.launch_url, loaded.database_path.parent)
-    service.wait()
+    with service_log(log_file):
+        loaded, ctx = cli_shared.serve_context_or_exit(config, bundle_dir=bundle)
+        service = Service(loaded, ctx, port=port)
+        service.start()
+        if exit_on_stdin_close:
+            watch_stdin(service)
+        _echo(f"领读器已启动，用这个链接打开（每次启动都会变）：\n{service.launch_url}")
+        if open_browser:
+            open_in_browser(service.launch_url, loaded.database_path.parent)
+        service.wait()
 
 
 @app.command()
@@ -349,25 +362,6 @@ def delivery_resolve(
         raise typer.BadParameter("--sent 和 --resend 必须二选一")
     resolve_delivery(_context(config), digest_id, channel, resend=resend)
     _echo("已处理")
-
-
-@app.command()
-def stats(config: ConfigOption = _DEFAULT_CONFIG) -> None:
-    """查看各类数据量和信号源贡献。"""
-    ctx = _context(config)
-    for key, value in sorted(ctx.store.stats().items()):
-        _echo(f"{key}\t{value}")
-    for source, count in sorted(ctx.store.papers.source_contribution().items()):
-        _echo(f"source:{source}\t{count}")
-    _echo(f"llm_calls\t{ctx.store.runs.llm_call_count()}")
-
-
-def configure_logging() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    logging.getLogger("alembic").setLevel(logging.WARNING)
-    # httpx 在 INFO 级别会记录完整 URL，其中包括签名上传链接，不能写进日志
-    for noisy in ("httpx", "httpcore"):
-        logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
 def main() -> None:

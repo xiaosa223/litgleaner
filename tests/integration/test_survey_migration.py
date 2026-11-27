@@ -25,6 +25,8 @@ from litgleaner.infra.db.schema import metadata
 from litgleaner.infra.db.schema_rules import FTS_TABLES, include_schema_object
 from litgleaner.infra.db.store import SqlStore
 
+MAINTENANCE_TABLES = {"merge_candidate", "source_replay_completion"}
+
 
 def _legacy(path):
     url = f"sqlite:///{path}"
@@ -105,14 +107,26 @@ def test_0015_upgrade_preserves_old_facts_triggers_foreign_keys_and_matches_sche
     upgrade_database(url)
     upgrade_database(url)
     after, current, current_keys = _snapshot(path)
-    assert after.keys() == before.keys() | CAPTURE_TABLES | LEARNING_TABLES | CANVAS_TABLES | {
-        "qa_thread",
-        "venue_snapshot",
-        "ui_preference",
-    }
+    assert (
+        after.keys()
+        == before.keys()
+        | CAPTURE_TABLES
+        | LEARNING_TABLES
+        | CANVAS_TABLES
+        | MAINTENANCE_TABLES
+        | {
+            "qa_thread",
+            "venue_snapshot",
+            "ui_preference",
+        }
+    )
     assert all(
         after[name] == []
-        for name in CAPTURE_TABLES | LEARNING_TABLES | CANVAS_TABLES | {"ui_preference"}
+        for name in CAPTURE_TABLES
+        | LEARNING_TABLES
+        | CANVAS_TABLES
+        | MAINTENANCE_TABLES
+        | {"ui_preference"}
     )
     for table in before:
         if table == "feedback":

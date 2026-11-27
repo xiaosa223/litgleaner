@@ -37,8 +37,8 @@
 
 来源状态检查、JSON/XML 或条目映射失败，已经登记的输入仍可读取。后续业务事务回滚也保留凭据与输入。开始、输入或结束登记失败时，该次调用不会进入业务采纳，也不会推进在线游标。
 
-内部只读入口是 `store.source_captures.get(id)`、`inputs(id)` 和 `list(source, since, limit=100, after=None)`。列表按凭据 ID 升序分页，`since` 按原开始时刻比较并处理时区；一次最多 1000 条。输入内容需经 BlobStore 读取、解压并核对索引摘要。尚无产品 HTTP 接口或 CLI。
+内部只读入口是 `store.source_captures.get(id)`、`inputs(id)` 和 `list(source, since, limit=100, after=None)`。列表按凭据 ID 升序分页，`since` 按原开始时刻比较并处理时区；一次最多 1000 条。输入内容需经 BlobStore 读取、解压并核对索引摘要。
 
-离线重放后续须使用这些输入复用原来源解析器，严格核对请求顺序、参数和摘要，缺页时停止；按原用途恢复，并保持在线游标原值。它不会自动重绑已完成的收件箱、覆盖不可变调研预览或启动收费流程。
+离线重放已提供 CLI 入口 `litgleaner replay <source> [--since YYYY-MM-DD] [--dry-run|--execute]`：校验每次抓包的顺序与 SHA-256 摘要，完全离线复用原来源解析器（零外网请求），缺失页面或摘要不匹配时立刻报错停止；`--execute` 按原用途恢复记录，同时保持在线游标 `source_cursor` 原值不变，也不会自动覆盖已完成收件箱、不可变调研预览或启动收费流程。
 
 设计依据见 [ARCHITECTURE 6.3](ARCHITECTURE.md#63-规则)，来源能力见 [SOURCES](SOURCES.md)，实施进度见 [ROADMAP](ROADMAP.md)。

@@ -27,6 +27,16 @@ mac:
     LSApplicationCategoryType: public.app-category.education
   target:
     - target: dmg
+win:
+  icon: build-resources/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
 dmg:
   title: 拾穗 LitGleaner
   artifactName: LitGleaner-${version}-${arch}.${ext}

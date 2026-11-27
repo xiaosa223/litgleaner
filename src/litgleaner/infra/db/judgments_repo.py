@@ -226,6 +226,23 @@ class SqlJudgmentRepo:
         rows = self._db.fetch(select(assessment).where(assessment.c.id == assessment_id))
         return _to_assessment(rows[0]) if rows else None
 
+    def latest_assessments(
+        self, topic_id: str, topic_hash: str, semantic_hash: str
+    ) -> tuple[Assessment, ...]:
+        latest = (
+            select(func.max(assessment.c.id))
+            .where(
+                assessment.c.topic_id == topic_id,
+                assessment.c.topic_hash == topic_hash,
+                assessment.c.semantic_hash == semantic_hash,
+            )
+            .group_by(assessment.c.paper_id)
+        )
+        rows = self._db.fetch(
+            select(assessment).where(assessment.c.id.in_(latest)).order_by(assessment.c.paper_id)
+        )
+        return tuple(_to_assessment(row) for row in rows)
+
     def unscored_assessments(
         self, topic_id: str, semantic_hash: str, policy_hash: str
     ) -> tuple[int, ...]:

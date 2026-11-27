@@ -30,7 +30,12 @@ Editable user configuration is copied once to `config/` on first launch; base `l
 
 ## Closing & Quitting
 
-Closing the window hides it while keeping the background service running (macOS Dock/tray icon reopens it). Quit completely via **Quit LitGleaner** in the tray menu or `Cmd+Q` / `Alt+F4`. The shell closes the service stdin pipe so Python shuts down cleanly.
+Closing the window hides it while keeping the background service running (macOS Dock/tray icon reopens it). Quit completely via **Quit LitGleaner** in the tray menu or `Cmd+Q` / `Alt+F4`. The shell closes the service stdin pipe (`--exit-on-stdin-close`) first so Python shuts down cleanly on both macOS and Windows; `taskkill /T /F` is used only as a timeout fallback on Windows.
+
+## Autostart & Log Rotation
+
+- **Launch at login**: Toggle in Settings (`GET/PUT /api/settings/autostart`), managed via macOS LaunchAgents (`~/Library/LaunchAgents/com.litgleaner.app.plist`), Windows Registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, or Linux `~/.config/autostart/litgleaner.desktop`.
+- **Log rotation**: `service.log` rotates automatically at 10 MB with up to 5 archives (both in Electron desktop startup and CLI `litgleaner serve --log-file ...`); API keys and session tokens are never logged.
 
 ## Building from Source
 
@@ -41,5 +46,7 @@ uv sync
 (cd web && pnpm install)
 (cd desktop && pnpm install && pnpm dist)
 ```
+
+`pnpm dist` runs shell unit tests, compiles TypeScript, generates the multi-resolution Windows `.ico` icon (`node scripts/icons.mjs`), stages the bundled CPython runtime (`scripts/stage.mjs`), and builds the macOS `.dmg` or Windows NSIS installer.
 
 For cross-architecture macOS builds, run `node desktop/scripts/stage.mjs --arch x64` (or `arm64`) followed by `electron-builder --mac --x64` (or `--arm64`) and verify the staged runtime on the target architecture.

@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 
-from litgleaner.adapters.common.capture import captured_today
+from litgleaner.adapters.common.capture import captured_today, replay_input
 from litgleaner.adapters.common.options import Today, parse_options, utc_today
 from litgleaner.adapters.common.records import RecordBuilder, ensure_supported
 from litgleaner.adapters.zotero.discovery import discover_data_dir
@@ -68,7 +68,10 @@ class ZoteroSource:
                 transport=transport,
             )
         else:
-            self._local = LocalLibrary(discover_data_dir(self._options.data_dir))
+            data_dir = (
+                None if replay_input() is not None else discover_data_dir(self._options.data_dir)
+            )
+            self._local = LocalLibrary(data_dir)
 
     def fetch(self, query: Query, cursor: str | None) -> FetchResult:
         ensure_supported(self.capabilities, query)

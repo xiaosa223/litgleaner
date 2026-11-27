@@ -1,3 +1,4 @@
+import sys
 from typing import cast
 
 from fastapi import FastAPI, Request
@@ -6,6 +7,7 @@ from pydantic import Field
 
 from litgleaner.domain.errors import InvalidRequest
 from litgleaner.ports.source_settings import (
+    AutostartSettingsView,
     EmbeddingSettingsView,
     LanguageSettingsView,
     ReembedSummary,
@@ -27,6 +29,10 @@ class EmptyBody(RequestBody):
 class LanguageBody(RequestBody):
     ui: object = None
     reading: object = None
+
+
+class AutostartBody(RequestBody):
+    enabled: bool = Field(strict=True)
 
 
 _EMPTY = EmptyBody()
@@ -66,6 +72,17 @@ def install_system_settings_routes(app: FastAPI) -> None:
     @app.put("/api/settings/sources")
     def put_sources(request: Request, body: SourcesBody) -> SourceSettingsView:
         return _system_settings(request).save_sources(body.enabled)
+
+    @app.get("/api/settings/autostart")
+    def get_autostart(request: Request) -> AutostartSettingsView:
+        settings = _optional_settings(request)
+        if settings is None:
+            return AutostartSettingsView(False, False, sys.platform, "unavailable")
+        return settings.autostart_view()
+
+    @app.put("/api/settings/autostart")
+    def put_autostart(request: Request, body: AutostartBody) -> AutostartSettingsView:
+        return _system_settings(request).save_autostart(body.enabled)
 
     @app.get("/api/settings/embeddings")
     def get_embeddings(request: Request) -> EmbeddingSettingsView:

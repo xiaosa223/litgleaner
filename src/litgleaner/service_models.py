@@ -1,3 +1,4 @@
+import os
 import threading
 from collections.abc import Mapping
 from dataclasses import replace
@@ -12,14 +13,11 @@ from litgleaner.application.topic_setup import define_topic, revise_topic, with_
 from litgleaner.application.topics import ACTIVE, activate_topic, pause_topic
 from litgleaner.bootstrap import LLMS, build_llm, build_model_client, build_sources_bundle
 from litgleaner.bootstrap_args import has_declared_llm_key
-from litgleaner.domain.errors import (
-    ConfigError,
-    InvalidRequest,
-    NotFound,
-)
+from litgleaner.domain.errors import ConfigError, InvalidRequest, NotFound
 from litgleaner.domain.glossary import Glossary, GlossaryTerm
 from litgleaner.domain.topic import Topic, TopicQuery
 from litgleaner.infra.answerer_settings import AnswererSettings, agent_preferences
+from litgleaner.infra.autostart import build_autostart
 from litgleaner.infra.chatgpt_oauth import ChatGPTLogin, ChatGPTTokens
 from litgleaner.infra.config import CHATGPT_PLAN_PROTOCOL, LoadedConfig
 from litgleaner.infra.language_settings import LanguageConfigFile, language_view
@@ -42,6 +40,7 @@ from litgleaner.ports.model_settings import (
 )
 from litgleaner.ports.secrets import SecretStore
 from litgleaner.ports.source_settings import (
+    AutostartSettingsView,
     EmbeddingSettingsView,
     LanguageSettingsView,
     ReembedSummary,
@@ -51,16 +50,14 @@ from litgleaner.ports.topic_settings import ProfileChange, TopicFields, TopicPro
 
 
 class ModelRuntime:
-    """每次请求或调度取一个不可变快照；正在输出的流使用原来的快照。
-
-    在领读器里改模型设置或新建课题时写配置文件，再替换之后的快照。
-    """
+    """配置更新发布新快照，正在执行的请求继续使用原来的快照。"""
 
     def __init__(self, config: LoadedConfig, ctx: AppContext, secrets: SecretStore) -> None:
         self._lock = threading.RLock()
         self._file = ModelConfigFile(config, secrets)
         self._sources = SourceConfigFile(config)
         self._language = LanguageConfigFile(config)
+        self._autostart = build_autostart(config.settings_dir, config.bundle_dir)
         self._topics = TopicFiles(config.settings_dir / "topics")
         self._ctx = ctx
         self.rubric_settings = RubricRuntime(
@@ -353,14 +350,19 @@ class ModelRuntime:
             )
             return sources_view(candidate, self._file.secrets, built_sources.keys())
 
+    def autostart_view(self) -> AutostartSettingsView:
+        return self._autostart.view()
+
+    def save_autostart(self, enabled: bool) -> AutostartSettingsView:
+        return self._autostart.save(enabled)
+
     def embeddings_view(self) -> EmbeddingSettingsView:
         with self._lock:
-            ctx = self._ctx
-            enabled = self._file.config.memory.embedding.enabled
+            ctx, config = self._ctx, self._file.config
         plan = embeddings.preview(ctx)
         model = plan.model
         return EmbeddingSettingsView(
-            enabled=enabled,
+            enabled=config.memory.embedding.enabled,
             model=model.model if model else None,
             dimensions=model.dimensions if model else None,
             available=bool(model and model.available),
@@ -368,15 +370,20 @@ class ModelRuntime:
             cached=plan.cached,
             pending=len(plan.pending_paper_ids),
             reason=model.reason if model else None,
+            runtime_installed=model.runtime_available if model else True,
+            bundled=bool(os.environ.get("LITGLEANER_BUNDLED_EMBEDDINGS")),
         )
 
     def run_reembed(self) -> ReembedSummary:
         with self._lock:
-            config = self._file.config
-            ctx = self._ctx
+            ctx, config = self._ctx, self._file.config
+        bundled = bool(os.environ.get("LITGLEANER_BUNDLED_EMBEDDINGS"))
         with try_run_lock(config) as acquired:
             if not acquired:
                 raise InvalidRequest("后台流程正在运行，请稍后再执行本地向量计算")
+            if ctx.embedder is not None and not ctx.embedder.describe().runtime_available:
+                state = "not_included" if bundled else "missing"
+                raise InvalidRequest(f"embedding_runtime_{state}")
             result = embeddings.reembed(ctx)
         return ReembedSummary(result.created, result.reused, len(result.changed_paper_ids))
 
