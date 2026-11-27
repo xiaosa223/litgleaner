@@ -176,7 +176,7 @@ def has_interactive_work(ctx: AppContext) -> bool:
 
 
 def has_batch_on_demand_work(ctx: AppContext) -> bool:
-    return _has_due(ctx, BATCH_ON_DEMAND)
+    return _has_due(ctx, (*BATCH_ON_DEMAND, ParseStage()))
 
 
 def has_due_acquire_work(ctx: AppContext) -> bool:
@@ -198,7 +198,12 @@ def run_interactive(ctx: AppContext) -> RunReport:
 
 
 def run_batch_on_demand(ctx: AppContext) -> RunReport:
-    return RunReport(tuple(run_stage(ctx, stage) for stage in BATCH_ON_DEMAND))
+    parse = (
+        (run_stage(ctx, ParseStage(), specs=()),)
+        if ctx.store.jobs.due("parse", ctx.now_iso())
+        else ()
+    )
+    return RunReport((*parse, *(run_stage(ctx, stage) for stage in BATCH_ON_DEMAND)))
 
 
 def run_on_demand(ctx: AppContext) -> RunReport:

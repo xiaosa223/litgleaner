@@ -354,3 +354,15 @@ main.doc.pdf-mode .parse-note { flex: none; margin: 0 auto 4px; max-width: min(7
 .route-quotes { margin-top: 6px; font-size: 12px; }
 .route-quotes summary { cursor: pointer; color: var(--muted); padding: 2px 0; width: fit-content; }
 .route-quotes blockquote.author { font-size: 13px; }
+.term-hit { display: inline; border: 0; background: none; padding: 0; font: inherit; color: inherit; border-bottom: 1px dashed var(--accent); cursor: pointer; text-align: inherit; }
+.term-hit:hover { background: var(--pair); }
+.cite-hit { display: inline; border: 0; background: none; padding: 0 1px; font: inherit; color: var(--accent); font-weight: 600; cursor: pointer; }
+.cite-hit:hover { text-decoration: underline; }
+.tip-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.sec-questions { margin: 8px 0 16px; padding: 10px 12px; border-left: 2px solid var(--accent); background: var(--fill); border-radius: 0 8px 8px 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.sec-question { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.rel-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pending-bulk { margin: 10px 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.pending-bulk-list { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 10px 0; }
+.pending-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.work-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }

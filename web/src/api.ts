@@ -18,7 +18,7 @@ import type { DraftPreview, DraftStatus, DraftView, QueryBody } from "./topicQue
 import type { BackfillPlan, ProfileBody, TopicDetail } from "./topicSettings";
 import type { CountBody, TermCounts } from "./termCounts";
 import type {
-  OutlinePreview, OutlineStatus, OutlineView, ReadingMemory, TopicComparison, TopicReferences,
+  ImportantWorksView, OutlinePreview, OutlineStatus, OutlineView, PaperCitationList, PaperRelation, ReadingMemory, RelationKind, TopicComparison, TopicReferences,
 } from "./topicExport";
 import type { MapPreview, MapStatus, MapView, ReadingRoute, SurveyPreview, SurveyRound, SurveyStatus, TopicSummary } from "./topicView";
 import type {
@@ -234,6 +234,12 @@ export const api = {
   institutionalPdf: (id: string) => get<InstitutionalPdf>(`${paperPath(id)}/institutional-pdf`),
   requestInstitutionalPdf: (id: string) => send<InstitutionalPdf>("POST", `${paperPath(id)}/institutional-pdf`),
   openPaper: (id: string) => send<NonNullable<PaperView["reading"]>>("POST", `${paperPath(id)}/open`),
+  reparsePaper: (id: string) => send<{ paper_id: string; queued: boolean; already_queued?: boolean }>("POST", `${paperPath(id)}/reparse`),
+  relationFeedback: (relationId: string, body: { request_id: string; action: "confirm" | "reject" | "change"; kind?: RelationKind }) =>
+    send<PaperRelation>("POST", `/api/relations/${encodeURIComponent(relationId)}/feedback`, body),
+  importantWorks: (limit = 50, offset = 0, signal?: AbortSignal) =>
+    get<ImportantWorksView>(`/api/memory/important-works?${new URLSearchParams({ limit: String(limit), offset: String(offset) })}`, signal),
+  paperCitations: (id: string, signal?: AbortSignal) => get<PaperCitationList>(`${paperPath(id)}/citations`, signal),
   document: (id: string) => get<DocumentView>(`${paperPath(id)}/document`),
   pdfUrl: (id: string) => `${paperPath(id)}/pdf`,
   setReading: (id: string, status: ReadingStatus, position?: Record<string, number | string>) =>

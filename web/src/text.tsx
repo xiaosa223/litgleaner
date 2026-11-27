@@ -3,6 +3,13 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import type { ReactNode } from "react";
+import { splitTextWithInteractive, type InteractiveTerm } from "./textSpans";
+
+export interface RichInteractive {
+  terms?: readonly InteractiveTerm[];
+  citations?: ReadonlySet<string>;
+  onHit?: (hit: { kind: "concept"; id: string } | { kind: "citation"; ref: string }, rect: DOMRect) => void;
+}
 
 export function tex(source: string, display: boolean): ReactNode {
   try {
@@ -17,8 +24,31 @@ export function tex(source: string, display: boolean): ReactNode {
 const squash = (s: string) => s.replace(/\s+/g, " ");
 const needle = (s: string) => squash(s).trim();
 
+function renderInteractive(segment: string, interactive: RichInteractive | undefined, keyBase: string): ReactNode {
+  if (!segment || !interactive) return segment;
+  const spans = splitTextWithInteractive(segment, interactive.terms, interactive.citations);
+  if (spans.length === 1 && spans[0].kind === "plain") return spans[0].text;
+  return spans.map((span, idx) => {
+    if (span.kind === "plain") return span.text;
+    if (span.kind === "term") {
+      return (
+        <button key={`${keyBase}-t${idx}`} type="button" className="term-hit"
+          onClick={(e) => { e.stopPropagation(); interactive.onHit?.({ kind: "concept", id: span.conceptId }, e.currentTarget.getBoundingClientRect()); }}>
+          {span.text}
+        </button>
+      );
+    }
+    return (
+      <button key={`${keyBase}-c${idx}`} type="button" className="cite-hit"
+        onClick={(e) => { e.stopPropagation(); interactive.onHit?.({ kind: "citation", ref: span.ref }, e.currentTarget.getBoundingClientRect()); }}>
+        {span.text}
+      </button>
+    );
+  });
+}
+
 /** 把文本按高亮片段切开。片段按空白归一后匹配，找不到的忽略。 */
-function marked(text: string, marks: { quote: string; cls: string }[], keyBase: string): ReactNode[] {
+function marked(text: string, marks: { quote: string; cls: string }[], interactive: RichInteractive | undefined, keyBase: string): ReactNode[] {
   const flat = squash(text);
   const hits = marks
     .map((m) => ({ ...m, at: needle(m.quote) ? flat.indexOf(needle(m.quote)) : -1, len: needle(m.quote).length }))
@@ -28,21 +58,21 @@ function marked(text: string, marks: { quote: string; cls: string }[], keyBase: 
   let pos = 0;
   hits.forEach((hit, n) => {
     if (hit.at < pos) return; // 重叠的只标第一个
-    if (hit.at > pos) out.push(flat.slice(pos, hit.at));
+    if (hit.at > pos) out.push(renderInteractive(flat.slice(pos, hit.at), interactive, `${keyBase}-p${n}`));
     out.push(<mark key={`${keyBase}-m${n}`} className={hit.cls}>{flat.slice(hit.at, hit.at + hit.len)}</mark>);
     pos = hit.at + hit.len;
   });
-  if (pos < flat.length) out.push(flat.slice(pos));
+  if (pos < flat.length) out.push(renderInteractive(flat.slice(pos), interactive, `${keyBase}-end`));
   return out;
 }
 
 /** 正文：$...$ 和 $$...$$ 渲染为公式，其余为纯文本并标出高亮。 */
-export function rich(text: string, marks: { quote: string; cls: string }[] = []): ReactNode[] {
+export function rich(text: string, marks: { quote: string; cls: string }[] = [], interactive?: RichInteractive): ReactNode[] {
   const clean = text.replace(/<sup>(.*?)<\/sup>/g, "$1").replace(/<[^>]+>/g, "");
   return clean.split(/(\$\$[\s\S]+?\$\$|\$[^$]+\$)/).map((part, i) => {
     if (part.startsWith("$$") && part.length > 4) return <span key={i}>{tex(part.slice(2, -2), true)}</span>;
     if (part.startsWith("$") && part.length > 2) return <span key={i}>{tex(part.slice(1, -1), false)}</span>;
-    return <span key={i}>{marked(part, marks, String(i))}</span>;
+    return <span key={i}>{marked(part, marks, interactive, String(i))}</span>;
   });
 }
 

@@ -12,7 +12,7 @@ MAX_FUNCTION_LINES = 50
 VENDOR = re.compile(
     r"mineru|telegram|crossref|ieee|arxiv|openalex|openaire|unpaywall|pubmed|europe_?pmc"
     r"|semantic.?scholar|openreview|zotero|zenodo|core\.ac\.uk"
-    r"|anthropic|claude|openai|gpt|gemini|google|deepseek|qwen|feishu|lark|babeldoc",
+    r"|anthropic|claude|openai|gpt|gemini|google|deepseek|qwen|feishu|lark|babeldoc|magpie",
     re.IGNORECASE,
 )
 PY_FILES = sorted(p for p in SRC.rglob("*.py") if "migrations" not in p.parts)
@@ -50,7 +50,7 @@ def test_flow_code_never_names_a_vendor(path: Path):
 DOMAIN_VENDOR = re.compile(
     r"mineru|telegram|zotero|zenodo|crossref|openalex|openaire|unpaywall|pubmed|europe_?pmc"
     r"|semantic.?scholar|openreview|core\.ac\.uk"
-    r"|anthropic|claude|openai|gpt|gemini|google|deepseek|qwen|feishu|飞书|lark|babeldoc",
+    r"|anthropic|claude|openai|gpt|gemini|google|deepseek|qwen|feishu|飞书|lark|babeldoc|magpie",
     re.IGNORECASE,
 )
 DOMAIN_FILES = sorted((SRC / "domain").rglob("*.py"))

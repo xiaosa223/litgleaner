@@ -1,6 +1,6 @@
 // 原文和译文按句渲染：悬停任一句，两边对应的句子同时高亮（设计研究第二轮反馈）。
 import type { ReactNode } from "react";
-import { rich } from "./text";
+import { rich, type RichInteractive } from "./text";
 import type { Translations } from "./translations";
 import type { BlockTranslation } from "./types";
 import { Wait } from "./Wait";
@@ -20,15 +20,15 @@ function Sentence({ k, pairing, children }: { k: string; pairing: Pairing; child
 }
 
 /** 原文：有对齐的译文时按句切开，便于配对高亮；否则整段显示。 */
-export function EnText({ index, text, tr, marks, pairing }: {
-  index: number; text: string; tr: BlockTranslation | undefined; marks: { quote: string; cls: string }[]; pairing: Pairing;
+export function EnText({ index, text, tr, marks, pairing, interactive }: {
+  index: number; text: string; tr: BlockTranslation | undefined; marks: { quote: string; cls: string }[]; pairing: Pairing; interactive?: RichInteractive;
 }) {
-  if (!tr || tr.sources.length !== tr.sentences.length) return <>{rich(text, marks)}</>;
+  if (!tr || tr.sources.length !== tr.sentences.length) return <>{rich(text, marks, interactive)}</>;
   return (
     <>
       {tr.sources.map((s, k) => (
         <span key={k}>
-          <Sentence k={`${index}:${k}`} pairing={pairing}>{rich(s, marks)}</Sentence>{" "}
+          <Sentence k={`${index}:${k}`} pairing={pairing}>{rich(s, marks, interactive)}</Sentence>{" "}
         </span>
       ))}
     </>

@@ -30,14 +30,14 @@ export const PANEL_TABS = ["guide", "qa", "notes", "card"] as const;
 export type Tab = typeof PANEL_TABS[number];
 
 export function Panel(props: {
-  open: boolean; tab: Tab; onTab: (tab: Tab) => void; paper: PaperView; canAsk: boolean;
+  open: boolean; tab: Tab; onTab: (tab: Tab) => void; paper: PaperView; guide: ReturnType<typeof useGuide>; canAsk: boolean;
   askQuote: QaSelection | null; onAskQuote: (quote: QaSelection | null) => void;
   onJumpCitation: (citation: QaCitation) => void;
   onJumpSection?: (section: string) => void;
   onAnswered: () => void;
   onChange: () => void; onJumpNote: (note: Annotation) => void; onStatus: (status: ReadingStatus) => void;
 }) {
-  const { open, tab, onTab, paper, canAsk, askQuote, onAskQuote, onChange, onJumpNote, onStatus, onJumpCitation, onJumpSection, onAnswered } = props;
+  const { open, tab, onTab, paper, guide, canAsk, askQuote, onAskQuote, onChange, onJumpNote, onStatus, onJumpCitation, onJumpSection, onAnswered } = props;
   const tabs: [Tab, string][] = [
     ["guide", "导读"],
     ["qa", "问答"],
@@ -45,7 +45,6 @@ export function Panel(props: {
     ["card", "读后"],
   ];
   const current = tabs.some(([key]) => key === tab) ? tab : "guide";
-  const guide = useGuide(paper.paper_id);
   const scope = useMemo<QaScope>(() => ({ scope: "paper", paperId: paper.paper_id }), [paper.paper_id]);
   const threads = useThreads(scope);
   const [chosenScope, setAskScope] = useQueryField<AskScope>("ask", "paper", ASK_SCOPES);

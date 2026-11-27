@@ -14,6 +14,7 @@ from litgleaner.application import (
     inbox,
     institutional_pdf,
     reader,
+    reparse,
     search,
     translation,
     translation_plan,
@@ -123,7 +124,18 @@ def _institutional_pdf_routes(app: FastAPI) -> None:
         return institutional_pdf.queue(ctx, paper_id)
 
 
-def _paper_routes(app: FastAPI) -> None:
+def _reparse_route(app: FastAPI, wake_batch: Callable[[], None] | None) -> None:
+    @app.post("/api/papers/{paper_id}/reparse", status_code=202)
+    def reparse_paper(ctx: Context, paper_id: str) -> reparse.ReparseResult:
+        result = reparse.queue_paper(ctx, paper_id)
+        if wake_batch is not None:
+            wake_batch()
+        return result
+
+
+def _paper_routes(app: FastAPI, wake_batch: Callable[[], None] | None = None) -> None:
+    _reparse_route(app, wake_batch)
+
     @app.get("/api/costs")
     def costs(ctx: Context, paper_id: str | None = None) -> dict[str, float | None]:
         paper_usd = ctx.store.runs.llm_cost_for_paper(paper_id) if paper_id else None
@@ -307,10 +319,11 @@ def _install_routes(
     security: LocalSecurity,
     agent_directory: Path | None,
     wake_interactive: Callable[[], None] | None,
+    wake_batch: Callable[[], None] | None = None,
 ) -> None:
     _session_routes(app, security)
     _recommendation_routes(app)
-    _paper_routes(app)
+    _paper_routes(app, wake_batch)
     _institutional_pdf_routes(app)
     _user_routes(app)
     _inbox_routes(app)
@@ -365,7 +378,7 @@ def create_app(
     def invalid(_request: Request, error: InvalidRequest) -> JSONResponse:
         return JSONResponse({"code": "invalid_request", "detail": str(error)}, status_code=422)
 
-    _install_routes(app, security, agent_directory, wake_interactive)
+    _install_routes(app, security, agent_directory, wake_interactive, wake_batch)
     app.include_router(academic_browser_routes)
     bridge = browser_bridge or ctx.browser_bridge
     if bridge is not None:

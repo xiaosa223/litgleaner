@@ -51,14 +51,47 @@ function PaperGroup({ paper, onChanged }: { paper: PendingPaper; onChanged: () =
   );
 }
 
-export function KnowledgePending({ version, onChanged }: { version: number; onChanged: () => void }) {
+export function KnowledgePending({ version, firstUse = false, onChanged }: { version: number; firstUse?: boolean; onChanged: () => void }) {
   const [loaded] = useAsync((signal?: AbortSignal) => api.pendingConcepts(0, PAPERS_PER_PAGE, signal), [version]);
   const [extra, setExtra] = useState<PendingPaper[]>([]);
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [autoOpened, setAutoOpened] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   const toast = useToast();
-  useEffect(() => setExtra([]), [loaded]);
+  useEffect(() => { setExtra([]); setSelected(new Set()); }, [loaded]);
+  useEffect(() => {
+    if (firstUse && !autoOpened && loaded.state === "ready" && loaded.data.concepts > 0) {
+      setChecklistOpen(true);
+      setAutoOpened(true);
+    }
+  }, [firstUse, autoOpened, loaded]);
   if (loaded.state !== "ready" || loaded.data.papers === 0) return null;
   const page: PendingPage = loaded.data;
   const papers = [...page.items, ...extra];
+  const allLoaded = papers.flatMap((paper) => paper.concepts);
+  const toggleConcept = (id: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+  const markSelectedKnown = async () => {
+    const ids = [...selected];
+    if (ids.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      await Promise.all(ids.map((id) => api.setMastery(id, 2)));
+      toast(`已将 ${ids.length} 个概念标为已懂`);
+      setSelected(new Set());
+      setChecklistOpen(false);
+      onChanged();
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "批量标记失败");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
   const more = async () => {
     try {
       const next = await api.pendingConcepts(papers.length, PAPERS_PER_PAGE);
@@ -69,8 +102,37 @@ export function KnowledgePending({ version, onChanged }: { version: number; onCh
   };
   return (
     <div className="kb-block">
-      <h2 className="block-title">待整理 <span className="block-sub">{page.papers} 篇论文带来 {page.concepts} 个概念</span></h2>
+      <div className="row" style={{ marginTop: 0, justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+        <h2 className="block-title" style={{ margin: 0 }}>待整理 <span className="block-sub">{page.papers} 篇论文带来 {page.concepts} 个概念</span></h2>
+        <button type="button" className="ghost sm" onClick={() => setChecklistOpen((v) => !v)}>
+          {checklistOpen ? "收起批量勾选" : "批量勾选已懂概念"}
+        </button>
+      </div>
       <p className="tag kb-hint">读过的论文里的核心和前置概念。挑要学的，其余可以不管，不用清空。</p>
+      {checklistOpen && (
+        <div className="pending-bulk" role="region" aria-label="首次使用熟悉概念清单">
+          <div className="tag">先勾出你本来就熟悉的概念，导读里会少讲：</div>
+          <div className="pending-bulk-list">
+            {allLoaded.map((concept) => {
+              const zh = translation(concept);
+              return (
+                <label key={concept.concept_id} className="pending-check">
+                  <input type="checkbox" checked={selected.has(concept.concept_id)} disabled={bulkBusy}
+                    onChange={() => toggleConcept(concept.concept_id)} />
+                  <span>{concept.name}{zh ? `（${zh}）` : ""}</span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="row" style={{ marginTop: 4 }}>
+            <button type="button" className="primary sm" disabled={selected.size === 0 || bulkBusy} onClick={() => void markSelectedKnown()}>
+              {bulkBusy ? "保存中…" : `选中的标为已懂 (${selected.size})`}
+            </button>
+            <button type="button" className="ghost sm" disabled={bulkBusy} onClick={() => setSelected(new Set(allLoaded.map((c) => c.concept_id)))}>全选本页</button>
+            <button type="button" className="ghost sm" disabled={bulkBusy} onClick={() => setChecklistOpen(false)}>取消</button>
+          </div>
+        </div>
+      )}
       {papers.map((paper) => <PaperGroup key={paper.paper_id} paper={paper} onChanged={onChanged} />)}
       {hasMore({ total: page.papers, limit: page.limit, offset: 0 }, papers.length) && (
         <button className="ghost" onClick={() => void more()}>再看 {Math.min(PAPERS_PER_PAGE, page.papers - papers.length)} 篇</button>

@@ -26,6 +26,7 @@ import type { Annotation, BBox, Block, ReadingStatus } from "./types";
 import { Modal, useToast } from "./ui";
 import { useColumn } from "./useColumn";
 import { useAsync } from "./useAsync";
+import { useGuide } from "./useGuide";
 import { currentPage, useReadingPosition } from "./useReadingPosition";
 import { Wait } from "./Wait";
 
@@ -112,6 +113,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [popup, setPopup] = useState<TextSelection | null>(null);
 
   const blocks = doc?.blocks ?? [];
+  const guide = useGuide(paperId);
   const translations = useTranslations(paperId, !!doc, reloadCosts);
   const canPdf = !!paper?.has_pdf && !pdfError, canFlow = !!doc;
   const view: View = preferred === "flow" && canFlow ? "flow" : canPdf ? "pdf" : canFlow ? "flow" : "pdf";
@@ -303,6 +305,16 @@ export function Reader({ paperId }: { paperId: string }) {
     () => { toast(`已标为${STATUS_TEXT[next]}`); reload(); },
     (e: Error) => toast(e.message),
   );
+  const reparse = async () => {
+    try {
+      const res = await api.reparsePaper(paperId);
+      setParseTimedOut(false);
+      toast(res.already_queued ? "已在重新解析队列中" : "已加入重新解析队列");
+      reload();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "重新解析失败");
+    }
+  };
 
   return (
     <div className="app">
@@ -313,6 +325,7 @@ export function Reader({ paperId }: { paperId: string }) {
         facets={{ available: facetItems.length > 0, on: facets, toggle: () => setFacets(!facets) }}
         onView={setPreferred} onStatus={changeStatus} onPure={pure} onHelp={() => setHelp(true)}
         onTranslateAll={() => { setWholeOpen(true); void whole.refresh(); }}
+        onReparse={data.has_pdf ? () => void reparse() : null}
         progress={whole.running && whole.plan ? `全文翻译中 · 剩 ${whole.plan.pending} 段` : null}
         zoom={view === "pdf" ? zoom : null} />
       <div className={`layout${hasToc && toc.open ? " has-toc" : ""}${panel.open ? " has-panel" : ""}`}>
@@ -326,16 +339,25 @@ export function Reader({ paperId }: { paperId: string }) {
             ? <div className="degraded"><AttachPdf paper={{ id: paperId, title: data.title }} onAdded={reload} /></div>
             : <article className="flow"><h1>{data.title}</h1><div className="degraded">还没有全文，下面是摘要。 <AttachPdf paper={{ id: paperId, title: data.title }} onAdded={reload} /></div><p>{data.abstract ?? "（无摘要）"}</p></article>
           )}
-          {parsing && <div className="degraded parse-note" role="status">{parsing.text}</div>}
+          {parsing && (
+            <div className="degraded parse-note" role="status">
+              {parsing.text}
+              {!parsing.waiting && data.has_pdf && (
+                <> <button type="button" className="linkbtn" onClick={() => void reparse()}>重新解析</button></>
+              )}
+            </div>
+          )}
           {view === "pdf" && pdfError && <div className="view-msg">{pdfError}</div>}
           {view === "pdf" && canPdf && !pdf && <div className="view-msg"><Wait>正在打开 PDF…</Wait></div>}
           {view === "pdf" && pdf && <PdfView pdf={pdf} blocks={blocks} annotations={data.annotations} facets={facets ? facetItems : []}
             focus={focus} onAction={onBlockAction} translation={translation} onPage={onPdfPage} onSelect={onSelected} canAsk={canAsk} onZoom={setZoom} />}
           {view === "flow" && doc && <FlowView paper={data} document={doc} pdf={pdf} annotations={data.annotations} facets={facets ? facetItems : []}
+            guide={guide.page?.view.guide ?? null}
             focus={focus} scroller={scroller} onAction={onBlockAction} onToPdf={(b) => { setPreferred("pdf"); window.setTimeout(() => jumpTo(b, b.page), 60); }}
+            onJumpPage={(page, quote) => jumpTo(null, page, quote)} onOpenCard={() => { setTab("card"); panel.show(); }}
             translation={translation} canAsk={canAsk} />}
         </main>
-        <Panel open={panel.open} tab={tab} onTab={setTab} paper={data} canAsk={canAsk} askQuote={askQuote} onAskQuote={setAskQuote}
+        <Panel open={panel.open} tab={tab} onTab={setTab} paper={data} guide={guide} canAsk={canAsk} askQuote={askQuote} onAskQuote={setAskQuote}
           onChange={reload} onStatus={changeStatus} onAnswered={reloadCosts} onJumpSection={jumpToSection}
           onJumpCitation={(citation) => citation.paper_id === paperId ? jumpTo(null, citation.page, citation.quote) : navigate(paperPageLink(citation.paper_id, citation.page))}
           onJumpNote={(note) => note.page !== null && jumpTo(locate(blocks, note), note.page, note.quote)} />

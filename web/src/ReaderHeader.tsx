@@ -20,9 +20,9 @@ function DisplayMenuContent(props: {
   view: View; canPdf: boolean; canFlow: boolean; costs: Costs | null; note: string | null;
   status: ReadingStatus | null; zoom: PdfZoom | null; facets: { available: boolean; on: boolean; toggle: () => void };
   onStatus: (status: ReadingStatus) => void; onView: (view: View) => void;
-  onPure: () => void; onTranslateAll: (() => void) | null; onClose: () => void;
+  onPure: () => void; onTranslateAll: (() => void) | null; onReparse?: (() => void) | null; onClose: () => void;
 }) {
-  const { view, canPdf, canFlow, costs, note, status, zoom, facets, onStatus, onView, onPure, onTranslateAll, onClose } = props;
+  const { view, canPdf, canFlow, costs, note, status, zoom, facets, onStatus, onView, onPure, onTranslateAll, onReparse, onClose } = props;
   const viewRef = useIndicator<HTMLDivElement>();
   return (
     <div className="menu" role="group" aria-label="显示设置">
@@ -57,6 +57,7 @@ function DisplayMenuContent(props: {
       )}
       {note && <div className="menu-note">{note}</div>}
       {onTranslateAll && <button className="menu-item" onClick={() => { onTranslateAll(); onClose(); }}>翻译全文…</button>}
+      {onReparse && <button className="menu-item" onClick={() => { onReparse(); onClose(); }}>重新解析段落结构</button>}
       <button className="menu-item" onClick={() => { onPure(); onClose(); }}>回到纯原文<kbd>Esc</kbd></button>
       {costs && (
         <div className="menu-foot" title="模型花费（美元）">
@@ -97,9 +98,9 @@ export function ReaderHeader(props: {
   toc: { available: boolean; open: boolean; toggle: () => void }; panel: { open: boolean; toggle: () => void };
   facets: { available: boolean; on: boolean; toggle: () => void };
   onView: (view: View) => void; onStatus: (status: ReadingStatus) => void; onPure: () => void; onHelp: () => void;
-  onTranslateAll: () => void; progress: string | null; zoom: PdfZoom | null;
+  onTranslateAll: () => void; onReparse?: (() => void) | null; progress: string | null; zoom: PdfZoom | null;
 }) {
-  const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, facets, onView, onStatus, onPure, onHelp, onTranslateAll, progress, zoom } = props;
+  const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, facets, onView, onStatus, onPure, onHelp, onTranslateAll, onReparse, progress, zoom } = props;
   const layout = view === "pdf" && canParallel;
   const modeRef = useIndicator<HTMLDivElement>();
   const small = [publicationByline(paper), ...publicationBadges(paper.publication), fulltextLabel(paper)].filter(Boolean).join(" · ");
@@ -129,7 +130,8 @@ export function ReaderHeader(props: {
       <DisplayMenu view={view} canPdf={canPdf} canFlow={canFlow} costs={costs} status={paper.reading?.status ?? null} zoom={zoom} facets={facets}
         onStatus={onStatus} onView={onView} onPure={onPure}
         note={layout && narrow ? "窗口宽度不足 1100 像素，并排暂不可用，译文用覆盖显示" : null}
-        onTranslateAll={canTranslate ? onTranslateAll : null} />
+        onTranslateAll={canTranslate ? onTranslateAll : null}
+        onReparse={onReparse ?? null} />
       <button className="ghost iconbtn" aria-expanded={panel.open} aria-controls="reader-panel" onClick={panel.toggle} title="阅读助手（]）" aria-label="阅读助手"><PanelRight size={16} aria-hidden /></button>
       <button className="ghost iconbtn opt" onClick={onHelp} title="快捷键（?）" aria-label="快捷键"><Keyboard size={16} aria-hidden /></button>
     </header>

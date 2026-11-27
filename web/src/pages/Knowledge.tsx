@@ -15,10 +15,11 @@ export const LEVELS: Record<Mastery, string> = { 0: "没见过", 1: "见过", 2:
 type Tab = "concepts" | "notes";
 const TAB_ORDER: Tab[] = ["concepts", "notes"];
 
-function ReviewBar({ version }: { version: number }) {
-  const [loaded] = useAsync((signal?: AbortSignal) => api.knowledgeSummary(signal), [version]);
-  if (loaded.state !== "ready") return null;
-  const bar = reviewBar(loaded.data);
+import type { ReviewSummary } from "../knowledgeBase";
+
+function ReviewBar({ summary }: { summary: ReviewSummary | null }) {
+  if (!summary) return null;
+  const bar = reviewBar(summary);
   return (
     <div className={`review-bar rb-${bar.kind}`} role="status">
       <span className="rb-text">{bar.text}</span>
@@ -62,6 +63,9 @@ export function Knowledge() {
   const [tab, setTab] = useQueryField<Tab>("tab", "concepts", TAB_ORDER, "push");
   const [version, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);
+  const [summaryState] = useAsync((signal?: AbortSignal) => api.knowledgeSummary(signal), [version]);
+  const summary = summaryState.state === "ready" ? summaryState.data : null;
+  const firstUse = summary !== null && summary.learning + summary.mastered === 0 && summary.pending > 0;
   const tabsRef = useIndicator<HTMLDivElement>();
   const panesRef = usePaneSlide<HTMLDivElement>(TAB_ORDER, tab);
   const tabs: [Tab, string][] = [["concepts", "概念"], ["notes", "笔记"]];
@@ -71,14 +75,14 @@ export function Knowledge() {
         <h1>知识库</h1><span className="sub">你在学的概念、写过的话和笔记</span>
         <SpaLink className="ghost head-action" href={`${paths.settings}#export`}>导出 Markdown</SpaLink>
       </div>
-      <ReviewBar version={version} />
+      <ReviewBar summary={summary} />
       <div className="subtabs" role="tablist" ref={tabsRef}>
         {tabs.map(([key, text]) => <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{text}</button>)}
       </div>
       <div ref={panesRef}>
         {tab === "concepts" && (
           <>
-            <KnowledgePending version={version} onChanged={bump} />
+            <KnowledgePending version={version} firstUse={firstUse} onChanged={bump} />
             <MyConcepts version={version} onChanged={bump} />
           </>
         )}

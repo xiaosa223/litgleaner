@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { api } from "../api";
 import { doiUrl } from "../identify";
 import { paths } from "../router";
-import { relationPhrase, type ReadingMemory, type ReadingRelation } from "../topicExport";
+import { RELATION_KIND_LABELS, relationPhrase, type ReadingMemory, type ReadingRelation, type RelationKind } from "../topicExport";
 import type { AssessmentEntry, PaperView } from "../types";
-import { AuthorQuote, ModelText, SpaLink, UserText } from "../ui";
+import { AuthorQuote, ModelText, SpaLink, useToast, UserText } from "../ui";
 import { useAsync } from "../useAsync";
 import type { useGuide } from "../useGuide";
 import { MetadataPrompt } from "./Metadata";
@@ -31,14 +32,37 @@ function ScoreLine({ entry }: { entry: AssessmentEntry }) {
   );
 }
 
-function RelationCard({ paperId, item, onJump }: { paperId: string; item: ReadingRelation; onJump: JumpQuote }) {
+function RelationCard({ paperId, item, onJump, onChanged }: {
+  paperId: string; item: ReadingRelation; onJump: JumpQuote; onChanged: () => void;
+}) {
+  const toast = useToast();
+  const [changing, setChanging] = useState(false);
+  const [nextKind, setNextKind] = useState<RelationKind>(item.relation.kind);
+  const [busy, setBusy] = useState(false);
   const ownEvidence = item.relation.paper_a === paperId ? item.relation.evidence_a : item.relation.evidence_b;
   const otherEvidence = item.relation.paper_a === paperId ? item.relation.evidence_b : item.relation.evidence_a;
   const statusText = READING_BADGE[item.paper.reading_status] ?? "";
+
+  const submit = async (action: "confirm" | "reject" | "change", kind?: RelationKind) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.relationFeedback(item.relation.id, { request_id: crypto.randomUUID(), action, kind });
+      setChanging(false);
+      toast(action === "confirm" ? "已确认关系" : action === "reject" ? "已标记不准" : "已更新关系类型");
+      onChanged();
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "操作失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="step done" style={{ marginTop: 8 }}>
       <div className="row" style={{ marginTop: 0, gap: 6, flexWrap: "wrap" }}>
         <span className="badge b-state">{relationPhrase(item.relation.kind, item.direction)}</span>
+        {item.relation.source === "user" && <span className="badge b-user">已确认</span>}
         {statusText && <span className="tag">{statusText}</span>}
         <SpaLink className="link" href={paths.paper(item.paper.paper_id)}>{item.paper.title}</SpaLink>
       </div>
@@ -52,12 +76,32 @@ function RelationCard({ paperId, item, onJump }: { paperId: string; item: Readin
           <UserText text={item.note.text + (item.note.truncated ? "…" : "")} />
         </>
       )}
+      <div className="rel-actions">
+        <button type="button" className="ghost sm" disabled={busy || item.relation.source === "user"} onClick={() => void submit("confirm")}>
+          {item.relation.source === "user" ? "已确认" : "准确"}
+        </button>
+        <button type="button" className="ghost sm" disabled={busy} onClick={() => void submit("reject")}>不准</button>
+        <button type="button" className="ghost sm" disabled={busy} onClick={() => { setNextKind(item.relation.kind); setChanging((v) => !v); }}>
+          换关系
+        </button>
+      </div>
+      {changing && (
+        <div className="rel-actions" style={{ marginTop: 6 }}>
+          <select className="pick" aria-label="选择关系类型" value={nextKind} onChange={(e) => setNextKind(e.target.value as RelationKind)} disabled={busy}>
+            {(Object.entries(RELATION_KIND_LABELS) as [RelationKind, string][]).map(([key, label]) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
+          </select>
+          <button type="button" className="primary sm" disabled={busy} onClick={() => void submit("change", nextKind)}>确定</button>
+          <button type="button" className="ghost sm" disabled={busy} onClick={() => setChanging(false)}>取消</button>
+        </div>
+      )}
     </div>
   );
 }
 
 function ReadingMemoryBox({ paperId, onJump }: { paperId: string; onJump: JumpQuote }) {
-  const [state] = useAsync((signal?: AbortSignal) => api.readingMemory(paperId, signal), [paperId]);
+  const [state, reloadMemory] = useAsync((signal?: AbortSignal) => api.readingMemory(paperId, signal), [paperId]);
   if (state.state !== "ready") return null;
   const memory: ReadingMemory = state.data;
   const cites = memory.citations.filter((item) => item.cites.length > 0);
@@ -67,7 +111,7 @@ function ReadingMemoryBox({ paperId, onJump }: { paperId: string; onJump: JumpQu
   return (
     <div className="sec">
       <h4>和你读过的论文</h4>
-      {memory.relations.map((item) => <RelationCard key={item.relation.id} paperId={paperId} item={item} onJump={onJump} />)}
+      {memory.relations.map((item) => <RelationCard key={item.relation.id} paperId={paperId} item={item} onJump={onJump} onChanged={reloadMemory} />)}
       {cites.length > 0 && (
         <div style={{ marginTop: 8 }}>
           <div className="tag">本文引用了你文库里的 {cites.length} 篇：</div>

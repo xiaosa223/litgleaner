@@ -51,8 +51,10 @@ export function PaperCard({ item, onChange, showTopic = true }: { item: InboxIte
   };
   const links = item.goal_links ?? [];
   const verifiedQuotes = links.filter((link) => link.verified && link.quote);
-  const progress = status === "reading" && typeof item.reading_page === "number" && item.reading_page > 0
+  const pageText = status === "reading" && typeof item.reading_page === "number" && item.reading_page > 0
     ? `读到第 ${item.reading_page + 1} 页` : null;
+  const sectionText = status === "reading" && item.current_section ? `「${item.current_section}」` : null;
+  const progress = [pageText, sectionText].filter(Boolean).join(" · ") || null;
   return (
     <article className="pcard" data-workspace-anchor={item.paper_id} draggable onDragStart={onDragStart}>
       <div className="pcard-top">

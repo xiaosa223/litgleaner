@@ -25,6 +25,72 @@ export interface PaperRelation {
   evidence_a: RelationEvidence;
   evidence_b: RelationEvidence;
   explanation: string;
+  status?: string;
+  source?: "model" | "user";
+  feedback_id?: string | null;
+}
+
+export const RELATION_KIND_LABELS: Record<RelationKind, string> = {
+  extends: "扩展了前作",
+  uses_method_of: "沿用对方方法",
+  compares_with: "实验对比",
+  contradicts: "结论相悖",
+  similar_approach: "思路相近",
+  same_problem: "研究同一问题",
+};
+
+export interface ReferenceAlias {
+  scheme: string;
+  value: string;
+}
+
+export interface ReferenceTarget {
+  paper_id: string | null;
+  aliases: ReferenceAlias[];
+  title: string | null;
+}
+
+export interface CitationRecord {
+  citing_paper_id: string;
+  position: string;
+  raw_text: string;
+  source: string;
+  source_position: number;
+  cited_paper_id: string | null;
+  cited_title: string | null;
+  cited_aliases: ReferenceAlias[];
+}
+
+export interface ImportantWorkSupport {
+  paper: MemoryPaper;
+  citations: CitationRecord[];
+}
+
+export interface ImportantWork {
+  target: ReferenceTarget;
+  citing_count: number;
+  citing_papers: ImportantWorkSupport[];
+}
+
+export interface ImportantWorksView {
+  library_size: number;
+  threshold: number;
+  works: ImportantWork[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface PaperCitationItem {
+  citation: CitationRecord;
+  citing_title: string;
+  cited_paper_id: string | null;
+  cited_title: string | null;
+}
+
+export interface PaperCitationList {
+  outgoing: PaperCitationItem[];
+  incoming: PaperCitationItem[];
 }
 
 export interface MemoryPaper {

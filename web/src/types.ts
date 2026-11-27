@@ -42,6 +42,7 @@ export interface InboxItem {
   reading_status: ReadingStatus | null;
   has_pdf: boolean;
   reading_page?: number | null;
+  current_section?: string | null;
   goal_links?: GoalLink[];
   quotes?: string[];
   publication?: PublicationView | null;

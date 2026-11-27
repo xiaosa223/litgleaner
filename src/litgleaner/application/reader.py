@@ -12,6 +12,7 @@ from litgleaner.application.context import AppContext
 from litgleaner.application.documents import document_source_format, load_document, pdf_key
 from litgleaner.application.memory_admission import register
 from litgleaner.application.publications import open_merger, paper_publication, user_publication
+from litgleaner.application.reader_position import current_section, reading_page
 from litgleaner.application.stages.archive import assessment_entries
 from litgleaner.application.stages.extract import extraction_is_stale
 from litgleaner.application.topics import active_topics
@@ -56,6 +57,7 @@ class InboxItem:
     quotes: tuple[str, ...] = ()
     publication: Publication | None = None
     issn: str | None = None
+    current_section: str | None = None
 
 
 @dataclass(frozen=True)
@@ -129,11 +131,6 @@ def _paper(ctx: AppContext, paper_id: str) -> Paper:
     return paper
 
 
-def _reading_page(state: ReadingState | None) -> int | None:
-    page = state.position.get("page") if state and isinstance(state.position, Mapping) else None
-    return page if isinstance(page, int) and not isinstance(page, bool) and page >= 0 else None
-
-
 def _unpushed_item(
     ctx: AppContext,
     paper_id: str,
@@ -161,7 +158,7 @@ def _unpushed_item(
         topic_name=None,
         pushed_at=None,
         reading_status=status,
-        reading_page=_reading_page(current_state),
+        reading_page=reading_page(current_state),
         has_pdf=bool(fulltext and fulltext.pdf_sha256),
         publication=user_publication(ctx, paper),
         issn=paper.issn,
@@ -281,8 +278,12 @@ def inbox(ctx: AppContext, fresh_only: bool = False, limit: int = _RECENT_LIMIT)
         )
 
     topics = tuple(TopicProfile(t.id, t.name, t.goals) for t in active_topics(ctx).values())
+    reading = tuple(
+        replace(item, current_section=current_section(ctx, item.paper_id, item.reading_page))
+        for item in listed("reading")
+    )
     recommended, queued, reading = with_open_metrics(
-        ctx, (tuple(cached.values()), listed("queued"), listed("reading"))
+        ctx, (tuple(cached.values()), listed("queued"), reading)
     )
     return Inbox(
         recommended,

@@ -1,12 +1,17 @@
 // 段落视图：由统一文档重排。配图按 bbox 从 PDF 裁出，表格只保留表格结构，公式用 KaTeX。
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { api } from "./api";
+import { ConceptTip, type ActiveTip } from "./ConceptTip";
+import { KIND_LABEL, type Guide, type GuideQuestion } from "./guidance";
 import type { PdfState } from "./pdf";
 import type { BlockAction, Focus } from "./PdfView";
-import { headingLevel, isReferencesHeading, rich, safeTable, tex } from "./text";
-import { facetMarkClass, type FacetHighlight } from "./topicExport";
+import { headingLevel, isReferencesHeading, rich, safeTable, tex, type RichInteractive } from "./text";
+import type { InteractiveTerm } from "./textSpans";
+import { facetMarkClass, type FacetHighlight, type PaperCitationItem } from "./topicExport";
 import type { Translations } from "./translations";
 import { EnText, ZhText, type Pairing } from "./TranslationView";
 import type { Annotation, Block, DocumentView, PaperView } from "./types";
+import { useAsync } from "./useAsync";
 import { Wait } from "./Wait";
 
 export interface FlowTranslation {
@@ -58,15 +63,31 @@ function FigureCrop({ pdf, block }: { pdf: PdfState; block: Block }) {
 }
 
 function BlockView(props: {
-  block: Block; pdf: PdfState | null; marks: { quote: string; cls: string }[]; focused: boolean;
+  block: Block; pdf: PdfState | null; marks: { quote: string; cls: string }[]; interactive?: RichInteractive;
+  focused: boolean; sectionQuestions: GuideQuestion[]; onOpenCard?: () => void;
   onAction: (action: BlockAction, block: Block) => void; onToPdf: (block: Block) => void; tr: FlowTranslation; canAsk: boolean;
 }) {
-  const { block: b, pdf, marks, focused, onAction, onToPdf, tr, canAsk } = props;
+  const { block: b, pdf, marks, interactive, focused, sectionQuestions, onOpenCard, onAction, onToPdf, tr, canAsk } = props;
   const id = `b-${b.index}`;
   if (b.kind === "heading") {
     const level = headingLevel(b.text);
     const Tag = `h${level}` as "h2";
-    return <Tag id={id} className="hd" data-page={b.page}>{b.text}</Tag>;
+    return (
+      <>
+        <Tag id={id} className="hd" data-page={b.page}>{b.text}</Tag>
+        {sectionQuestions.length > 0 && (
+          <div className="sec-questions" aria-label="本节思考题">
+            {sectionQuestions.map((q) => (
+              <div key={q.index} className="sec-question">
+                <span className="badge b-state">{KIND_LABEL[q.kind]}</span>
+                <span>{q.text}</span>
+                {onOpenCard && <button type="button" className="linkbtn" onClick={onOpenCard}>去读后卡作答</button>}
+              </div>
+            ))}
+          </div>
+        )}
+      </>
+    );
   }
   if (b.kind === "figure") {
     return (
@@ -94,7 +115,7 @@ function BlockView(props: {
     );
   }
   const done = tr.translations.done.get(b.index);
-  const en = <EnText index={b.index} text={b.text} tr={done} marks={marks} pairing={tr.pairing} />;
+  const en = <EnText index={b.index} text={b.text} tr={done} marks={marks} pairing={tr.pairing} interactive={interactive} />;
   const zh = (idle: ReactNode) => (
     <ZhText index={b.index} translations={tr.translations} pairing={tr.pairing} idle={idle} quiet={tr.bilingual} />
   );
@@ -126,13 +147,41 @@ function BlockView(props: {
   );
 }
 
+function headingQuestions(blocks: readonly Block[], questions: readonly GuideQuestion[]): Map<number, GuideQuestion[]> {
+  const byBlock = new Map<number, GuideQuestion[]>();
+  const used = new Set<number>();
+  for (const b of blocks) {
+    if (b.kind !== "heading") continue;
+    const h = b.text.trim().toLowerCase();
+    if (!h) continue;
+    for (const q of questions) {
+      if (used.has(q.index) || !q.section) continue;
+      const s = q.section.trim().toLowerCase();
+      if (s && (h === s || h.includes(s) || s.includes(h))) {
+        used.add(q.index);
+        const list = byBlock.get(b.index) ?? [];
+        list.push(q);
+        byBlock.set(b.index, list);
+      }
+    }
+  }
+  return byBlock;
+}
+
 export function FlowView(props: {
   paper: PaperView; document: DocumentView; pdf: PdfState | null; annotations: Annotation[]; facets?: FacetHighlight[];
-  focus: (Focus & { quote: string | null }) | null; scroller: HTMLElement | null;
-  onAction: (action: BlockAction, block: Block) => void; onToPdf: (block: Block) => void; translation: FlowTranslation; canAsk: boolean;
+  guide?: Guide | null; focus: (Focus & { quote: string | null }) | null; scroller: HTMLElement | null;
+  onAction: (action: BlockAction, block: Block) => void; onToPdf: (block: Block) => void;
+  onJumpPage?: (page: number, quote: string | null) => void; onOpenCard?: () => void;
+  translation: FlowTranslation; canAsk: boolean;
 }) {
-  const { paper, document: doc, pdf, annotations, facets = [], focus, scroller, onAction, onToPdf, translation, canAsk } = props;
+  const { paper, document: doc, pdf, annotations, facets = [], guide = null, focus, scroller, onAction, onToPdf, onJumpPage, onOpenCard, translation, canAsk } = props;
   const [flash, setFlash] = useState<{ block: number; quote: string | null } | null>(null);
+  const [activeTip, setActiveTip] = useState<ActiveTip | null>(null);
+  const [conceptsState, reloadConcepts] = useAsync((signal?: AbortSignal) => api.paperConceptStates(paper.paper_id, signal), [paper.paper_id]);
+  const [citationsState, reloadCitations] = useAsync((signal?: AbortSignal) => api.paperCitations(paper.paper_id, signal), [paper.paper_id]);
+
+  useEffect(() => { setActiveTip(null); }, [paper.paper_id]);
 
   useEffect(() => {
     if (!focus || !scroller || focus.block === null) return;
@@ -145,11 +194,41 @@ export function FlowView(props: {
     return () => window.clearTimeout(timer);
   }, [focus, scroller]);
 
+  const conceptList = conceptsState.state === "ready" ? conceptsState.data : [];
+  const conceptMap = useMemo(() => new Map(conceptList.map((c) => [c.concept_id, c])), [conceptList]);
+  const guideConceptMap = useMemo(() => new Map((guide?.concepts ?? []).map((c) => [c.concept_id, c])), [guide]);
+  const citationMap = useMemo(() => {
+    const map = new Map<string, PaperCitationItem>();
+    if (citationsState.state === "ready") {
+      for (const item of citationsState.data.outgoing) {
+        if (item.citation.source_position > 0) map.set(String(item.citation.source_position), item);
+      }
+    }
+    return map;
+  }, [citationsState]);
+  const interactive = useMemo<RichInteractive>(() => {
+    const terms: InteractiveTerm[] = [];
+    for (const c of conceptList) {
+      terms.push({ term: c.name, conceptId: c.concept_id });
+      for (const alias of c.aliases) {
+        if (alias.name && alias.name !== c.name) terms.push({ term: alias.name, conceptId: c.concept_id });
+      }
+    }
+    return {
+      terms,
+      citations: new Set(citationMap.keys()),
+      onHit: (hit, rect) => setActiveTip(hit.kind === "concept"
+        ? { kind: "concept", conceptId: hit.id, rect: { left: rect.left, top: rect.top, bottom: rect.bottom } }
+        : { kind: "citation", refPos: hit.ref, rect: { left: rect.left, top: rect.top, bottom: rect.bottom } }),
+    };
+  }, [conceptList, citationMap]);
+
   const highlights = annotations.filter((a) => a.kind === "highlight" && a.quote);
   // 从正文开始处（服务端按第一个摘要标记算出）显示到参考文献为止；之前的标题、作者已在顶部显示
   const first = doc.body_start;
   const end = doc.blocks.findIndex((b) => b.kind === "heading" && isReferencesHeading(b.text));
   const blocks = doc.blocks.slice(first, end >= 0 ? end + 1 : undefined).filter((b) => b.kind !== "reference");
+  const sectionMap = useMemo(() => headingQuestions(blocks, guide?.questions ?? []), [blocks, guide]);
   const gaps = blocks.filter((b) => b.kind === "text" && !b.text.trim()).length;
   const meta = [paper.authors.slice(0, 6).join(", "), paper.venue, paper.published_at].filter(Boolean).join(" · ");
 
@@ -168,9 +247,16 @@ export function FlowView(props: {
           ...highlights.filter((a) => a.page === b.page).map((a) => ({ quote: a.quote!, cls: "hl hl-user" })),
         ];
         if (flash?.block === b.index && flash.quote) marks.unshift({ quote: flash.quote, cls: "flash" });
-        return <BlockView key={b.index} block={b} pdf={pdf} marks={marks} focused={flash?.block === b.index}
+        return <BlockView key={b.index} block={b} pdf={pdf} marks={marks} interactive={interactive}
+          focused={flash?.block === b.index} sectionQuestions={sectionMap.get(b.index) ?? []} onOpenCard={onOpenCard}
           onAction={onAction} onToPdf={onToPdf} tr={translation} canAsk={canAsk} />;
       })}
+      {activeTip && (
+        <ConceptTip tip={activeTip} concepts={conceptMap} guideConcepts={guideConceptMap} citations={citationMap}
+          onJumpPage={(page, quote) => onJumpPage?.(page, quote)}
+          onChanged={() => { reloadConcepts(); reloadCitations(); }}
+          onClose={() => setActiveTip(null)} />
+      )}
     </article>
   );
 }
