@@ -6,6 +6,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { ChatView } from "../chat/ChatView";
 import { LIBRARY, useLibraryChat } from "../chat/LibraryAssistant";
 import { useThreads } from "../chat/useThreads";
+import { useI18n } from "../i18n";
 import { paperPageLink } from "../pageLink";
 import { useMedia } from "../prefs";
 import type { QaScope } from "../qa";
@@ -46,6 +47,7 @@ function ChangeMind({ store, view, nodeId, onClose }: { store: CanvasStore; view
 }
 
 function CanvasAssistant({ canvasId }: { canvasId: string }) {
+  const { msg } = useI18n();
   const [chatScope, setChatScope] = useState<"canvas" | "library">("canvas");
   const canvasScope: QaScope = useMemo(() => ({ scope: "canvas", canvasId }), [canvasId]);
   const canvasThreads = useThreads(canvasScope);
@@ -53,13 +55,13 @@ function CanvasAssistant({ canvasId }: { canvasId: string }) {
   const scope = chatScope === "canvas" ? canvasScope : LIBRARY;
   const threads = chatScope === "canvas" ? canvasThreads : libraryChat.threads;
   const scopeSwitch = (
-    <div className="seg" role="group" aria-label="问答范围">
-      <button type="button" aria-pressed={chatScope === "canvas"} onClick={() => setChatScope("canvas")}>本画布</button>
-      <button type="button" aria-pressed={chatScope === "library"} onClick={() => setChatScope("library")}>全库</button>
+    <div className="seg" role="group" aria-label={msg.nav.assistant}>
+      <button type="button" aria-pressed={chatScope === "canvas"} onClick={() => setChatScope("canvas")}>{msg.canvas.scopeCanvas}</button>
+      <button type="button" aria-pressed={chatScope === "library"} onClick={() => setChatScope("library")}>{msg.canvas.scopeLibrary}</button>
     </div>
   );
   return (
-    <aside className="cv-assistant" aria-label="研究助手">
+    <aside className="cv-assistant" aria-label={msg.nav.assistant}>
       <ChatView
         scope={scope}
         threads={threads}
@@ -144,23 +146,24 @@ function Workspace({ store, view }: { store: CanvasStore; view: CanvasView }) {
     setSelection((prev) => (prev.edge === edge && prev.nodes.join() === nodes.join() ? prev : { nodes, edge }));
   }, []);
   const onCanvas = useMemo(() => new Set(view.nodes.filter((n) => n.kind === "paper" && n.paper_id).map((n) => n.paper_id as string)), [view.nodes]);
+  const { msg, ui: uiLang } = useI18n();
 
   return (
     <CanvasContext.Provider value={ui}>
       <div className="cv-app">
         <header className="cv-top">
-          <button className="cv-iconbtn" onClick={() => goBack(paths.topic(view.canvas.topic_id) + "#desk")} aria-label="返回课题"><ArrowLeft size={16} /></button>
-          <button className="cv-iconbtn" aria-pressed={shelf} onClick={() => setShelf((v) => !v)} aria-label="论文架"><Library size={16} /></button>
-          <input className="cv-question" defaultValue={view.canvas.question} maxLength={300} aria-label="要想清楚的问题"
+          <button className="cv-iconbtn" onClick={() => goBack(paths.topic(view.canvas.topic_id) + "#desk")} aria-label={msg.reader.backToList}><ArrowLeft size={16} /></button>
+          <button className="cv-iconbtn" aria-pressed={shelf} onClick={() => setShelf((v) => !v)} aria-label={uiLang === "en" ? "Shelf" : "论文架"}><Library size={16} /></button>
+          <input className="cv-question" defaultValue={view.canvas.question} maxLength={300} aria-label={uiLang === "en" ? "Canvas Question" : "要想清楚的问题"}
             onBlur={(e) => { const q = e.target.value.trim(); if (q && q !== view.canvas.question) void store.rename(q); }}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
-          <div className="seg cv-seg" role="group" aria-label="视图">
-            <button aria-pressed={mode === "canvas"} onClick={() => setMode("canvas")} aria-label="画布"><Workflow size={14} aria-hidden /><span className="cv-seg-l">画布</span></button>
-            <button aria-pressed={mode === "outline"} onClick={() => setMode("outline")} aria-label="大纲"><ListTree size={14} aria-hidden /><span className="cv-seg-l">大纲</span></button>
+          <div className="seg cv-seg" role="group" aria-label={uiLang === "en" ? "View" : "视图"}>
+            <button aria-pressed={mode === "canvas"} onClick={() => setMode("canvas")} aria-label={uiLang === "en" ? "Canvas" : "画布"}><Workflow size={14} aria-hidden /><span className="cv-seg-l">{uiLang === "en" ? "Canvas" : "画布"}</span></button>
+            <button aria-pressed={mode === "outline"} onClick={() => setMode("outline")} aria-label={uiLang === "en" ? "Outline" : "大纲"}><ListTree size={14} aria-hidden /><span className="cv-seg-l">{uiLang === "en" ? "Outline" : "大纲"}</span></button>
           </div>
           <button className="cv-iconbtn" onClick={store.undo} disabled={!store.canUndo} aria-label="撤销" title="撤销（⌘Z）"><Undo2 size={16} /></button>
           <button className="cv-iconbtn" onClick={store.redo} disabled={!store.canRedo} aria-label="重做" title="重做（⇧⌘Z）"><Redo2 size={16} /></button>
-          <button className="cv-iconbtn" aria-pressed={assistant.open} onClick={assistant.toggle} aria-label="助手" title="研究助手"><MessagesSquare size={16} /></button>
+          <button className="cv-iconbtn" aria-pressed={assistant.open} onClick={assistant.toggle} aria-label={msg.canvas.assistant} title={msg.nav.assistant}><MessagesSquare size={16} /></button>
           <button className="cv-iconbtn" onClick={() => setHelp(true)} aria-label="快捷键与图例"><Keyboard size={16} /></button>
         </header>
         <div className={`cv-stage${shelf ? "" : " shelf-off"}${assistant.open ? " has-assistant" : ""}`}>
@@ -187,6 +190,7 @@ function Workspace({ store, view }: { store: CanvasStore; view: CanvasView }) {
 }
 
 export function CanvasPage({ canvasId }: { canvasId: string }) {
+  const { msg } = useI18n();
   const toast = useToast();
   const store = useCanvas(canvasId, toast);
   if (store.load.state === "loading") return <div className="cv-app"><div className="view-msg"><Wait block>正在打开画布…</Wait></div></div>;
@@ -195,8 +199,8 @@ export function CanvasPage({ canvasId }: { canvasId: string }) {
       <div className="cv-app"><div className="view-msg cv-fail" role="alert">
         <p>{store.load.message}</p>
         <div className="dialog-actions">
-          <button className="ghost" onClick={() => goBack(paths.topics)}><ArrowLeft size={14} aria-hidden />返回</button>
-          <button className="primary" onClick={() => void store.reload()}><RotateCw size={14} aria-hidden />重试</button>
+          <button className="ghost" onClick={() => goBack(paths.topics)}><ArrowLeft size={14} aria-hidden />{msg.common.back}</button>
+          <button className="primary" onClick={() => void store.reload()}><RotateCw size={14} aria-hidden />{msg.common.retry}</button>
         </div>
       </div></div>
     );

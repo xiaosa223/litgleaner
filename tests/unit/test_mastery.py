@@ -20,8 +20,8 @@ def _event(
 ) -> MasteryEvent:
     if kind == "evaluation":
         q, v, o = _PROOF[level or 1]
-        return MasteryEvent(f"e-{at}", "c1", "evaluation", None, None, None, at, q, v, o)  # type: ignore[arg-type]
-    return MasteryEvent(f"e-{at}", "c1", kind, level, rating, None, at)  # type: ignore[arg-type]
+        return MasteryEvent(f"e-{at}", "c1", "evaluation", None, None, None, at, q, v, o)
+    return MasteryEvent(f"e-{at}", "c1", kind, level, rating, None, at)
 
 
 def test_defaults_to_unseen_and_seen_from_reading() -> None:

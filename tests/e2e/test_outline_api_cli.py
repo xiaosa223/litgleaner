@@ -91,8 +91,10 @@ def test_preview_is_read_only_with_fixed_inputs_and_no_external_calls(outline_ui
     assert not harness.ctx.store.jobs.list_by_status("pending")
 
 
-def test_explicit_http_confirmation_queues_then_exposes_completed_job(outline_ui):
+@pytest.mark.parametrize("tag,label", [("zh-CN", "简体中文"), ("fr", "French")])
+def test_explicit_http_confirmation_queues_then_exposes_completed_job(outline_ui, tag, label):
     harness, client, csrf, ids = outline_ui
+    harness.ctx = replace(harness.ctx, settings=replace(harness.ctx.settings, reading_language=tag))
     plan = _preview(client, csrf)
     response = client.post(BASE, json={"plan_hash": plan["plan_hash"]}, headers=csrf)
     assert response.status_code == 202, response.text
@@ -104,6 +106,8 @@ def test_explicit_http_confirmation_queues_then_exposes_completed_job(outline_ui
     assert done.status_code == 200
     assert done.json()["status"] == "done"
     assert set(done.json()["result"]["input_paper_ids"]) == set(ids)
+    assert done.json()["result"]["reading_language"] == tag
+    assert label in next(call.system for call in harness.llm.calls if call.task == "outline")
     assert done.json()["cost_usd"] == pytest.approx(0.001)
 
 

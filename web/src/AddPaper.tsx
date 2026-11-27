@@ -4,6 +4,7 @@ import { api, isNotConnected, NOT_CONNECTED } from "./api";
 import { BrowserBatch, type BatchResult } from "./BrowserBatch";
 import type { BatchPaper } from "./browserBatchQueue";
 import { attentionText, INSTALL_HINT, isLocalApp, onExtensionMessage, PAIRING_HINT, postToExtension, watchBrowserAccess, type BrowserAccess } from "./browserBridge";
+import { useI18n } from "./i18n";
 import { doiUrl, identify } from "./identify";
 import { InstitutionalFulltext } from "./InstitutionalFulltext";
 import { navigate, paths } from "./router";
@@ -23,10 +24,11 @@ function checkFile(file: File): string | null {
 type PdfTarget = { id: string; title: string };
 
 export function AttachPdf({ paper, onAdded }: { paper: PdfTarget; onAdded?: () => void }) {
+  const { msg } = useI18n();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="ghost sm" onClick={() => setOpen(true)}>为这篇补 PDF</button>
+      <button type="button" className="ghost sm" onClick={() => setOpen(true)}>{msg.addPaper.attachBtn}</button>
       {open && <AddPaper onClose={() => setOpen(false)} attachment={{ paper, onAdded }} />}
     </>
   );
@@ -134,6 +136,7 @@ export function AddPaper({ onClose, attachment }: {
   onClose: () => void;
   attachment?: { paper: PdfTarget; onAdded?: () => void };
 }) {
+  const { msg, errorText } = useI18n();
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [over, setOver] = useState(false);
@@ -161,17 +164,17 @@ export function AddPaper({ onClose, attachment }: {
   };
   const attached = useCallback(() => {
     dialog.current = "closing";
-    toast("PDF 已补入这篇论文");
+    toast(msg.addPaper.pdfAttached);
     onClose();
     attachment?.onAdded?.();
-  }, [attachment, onClose, toast]);
+  }, [attachment, msg.addPaper.pdfAttached, onClose, toast]);
 
   const take = useCallback((picked: File | undefined) => {
     if (!picked || dialog.current !== "open") return;
     const problem = checkFile(picked);
-    setError(problem);
+    setError(problem === "只能添加 PDF 文件。" ? msg.addPaper.onlyPdf : problem === "文件超过 100 MB。" ? msg.addPaper.tooLarge : problem);
     setFile(problem ? null : picked);
-  }, []);
+  }, [msg.addPaper.onlyPdf, msg.addPaper.tooLarge]);
 
   // 弹窗开着时，拖到窗口任何位置都算数；同时阻止浏览器直接打开这个文件
   useEffect(() => {
@@ -220,32 +223,32 @@ export function AddPaper({ onClose, attachment }: {
   const drag = { onDragEnter: (e: DragEvent) => { e.preventDefault(); setOver(true); }, onDragLeave: () => setOver(false) };
 
   return (
-    <Modal onClose={dismiss} dismissible={!committing} title={attachment ? "为这篇补 PDF" : "添加论文"} width={520}>
+    <Modal onClose={dismiss} dismissible={!committing} title={attachment ? msg.addPaper.attachTitle : msg.addPaper.addTitle} width={520}>
       {attachment && <p>{attachment.paper.title}</p>}
       {attachment && !file && <BrowserFulltext paper={attachment.paper} onAdded={attached} beginCommit={beginCommit} endCommit={endCommit} />}
       {attachment && !file && !committing && <InstitutionalFulltext paperId={attachment.paper.id} onAdded={attached} />}
       {!committing && <div className={`drop${over ? " over" : ""}`} {...drag}>
         {file
-          ? <><b>{file.name}</b> · {(file.size / 1024 / 1024).toFixed(1)} MB <button className="linkbtn" onClick={() => setFile(null)}>换一个</button></>
-          : <>把 PDF 拖到这里，或者 <button className="linkbtn" onClick={() => picker.current?.click()}>选择文件</button></>}
+          ? <><b>{file.name}</b> · {(file.size / 1024 / 1024).toFixed(1)} MB <button className="linkbtn" onClick={() => setFile(null)}>{msg.addPaper.changeFile}</button></>
+          : <>{msg.addPaper.dropHint} <button className="linkbtn" onClick={() => picker.current?.click()}>{msg.addPaper.pickFile}</button></>}
         <input ref={picker} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => take(e.target.files?.[0])} />
       </div>}
       {!file && !attachment && (
         <>
-          <div className="or">或者</div>
+          <div className="or">{msg.addPaper.or}</div>
           <div className="form-row">
-            <label htmlFor="paper-id">DOI、arXiv 编号或论文链接</label>
+            <label htmlFor="paper-id">{msg.addPaper.idLabel}</label>
             <input id="paper-id" className="field" autoFocus value={text} placeholder="10.1038/nature14539 · 1706.03762 · https://…"
               onChange={(e) => { setText(e.target.value); setError(null); }}
               onKeyDown={(e) => { if (e.key === "Enter" && found && !busy) void submit(); }} />
           </div>
         </>
       )}
-      <div className={`hint-line ${error ? "bad" : hint?.cls ?? ""}`} role="status">{error ?? hint?.text}</div>
+      <div className={`hint-line ${error ? "bad" : hint?.cls ?? ""}`} role="status">{error ? errorText(error) : hint?.text}</div>
       {attachment && file && <p className="tag">请确认有权处理这份 PDF；若使用云解析，文件会发送给已配置的解析服务。</p>}
       {!committing && <div className="dialog-actions">
-        <button className="ghost" onClick={dismiss}>取消</button>
-        <button className="primary" disabled={busy || (!file && !found)} onClick={() => void submit()}>{busy ? <Wait inButton>正在添加…</Wait> : attachment ? "添加到这篇论文" : "添加并打开"}</button>
+        <button className="ghost" onClick={dismiss}>{msg.common.cancel}</button>
+        <button className="primary" disabled={busy || (!file && !found)} onClick={() => void submit()}>{busy ? <Wait inButton>{msg.addPaper.adding}</Wait> : attachment ? msg.addPaper.attachSubmit : msg.addPaper.addOpen}</button>
       </div>}
     </Modal>
   );

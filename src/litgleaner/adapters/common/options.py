@@ -16,14 +16,15 @@ def utc_today() -> date:
     return datetime.now(UTC).date()
 
 
-class SourceOptions(FrozenModel):
-    """信号源通用选项。各适配器继承后再加自己的字段。"""
-
-    lookback_days: int = Field(default=7, ge=0, le=3650)
+class SourceFetchOptions(FrozenModel):
     overlap_days: int = Field(default=3, ge=0, le=365)
     max_records: int = Field(default=500, gt=0, le=10_000)
     min_interval_seconds: float = Field(default=1.0, ge=0)
     timeout_seconds: float = Field(default=30, gt=0)
+
+
+class SourceOptions(SourceFetchOptions):
+    lookback_days: int = Field(default=7, ge=0, le=3650)
 
 
 class FullTextOptions(FrozenModel):

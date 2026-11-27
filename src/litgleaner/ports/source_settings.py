@@ -2,6 +2,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
+from litgleaner.domain.language import UILanguageCode
+
+
+@dataclass(frozen=True)
+class LanguageSettingsView:
+    ui: UILanguageCode
+    reading: str
+
 
 @dataclass(frozen=True)
 class SourceItemView:
@@ -40,6 +48,10 @@ class ReembedSummary:
 
 
 class SystemSettings(Protocol):
+    def language_view(self) -> LanguageSettingsView: ...
+
+    def save_language(self, ui: str, reading: str) -> LanguageSettingsView: ...
+
     def sources_view(self) -> SourceSettingsView: ...
 
     def save_sources(self, enabled: Mapping[str, bool]) -> SourceSettingsView: ...

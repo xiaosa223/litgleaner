@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import Select, func, select, text
 from sqlalchemy.dialects.sqlite import insert
 
-from litgleaner.domain.language import LanguageCode
+from litgleaner.domain.language import LanguageCode, is_valid_language_tag
 from litgleaner.domain.topic_map import TopicMap, TopicMapSettings
 from litgleaner.infra.db.database import Database
 from litgleaner.infra.db.papers_repo import _to_paper
@@ -116,7 +116,7 @@ class SqlTopicMapRepo:
     ) -> tuple[TopicMap, ...]:
         """不按列表页限额截断；较旧的结果仍可能匹配当前已发送事实。"""
         TopicMapSettings(token_budget=token_budget)
-        if reading_language not in ("zh-CN", "en"):
+        if not is_valid_language_tag(reading_language):
             raise ValueError("topic_map_language_invalid")
         rows = self._db.fetch(
             select(topic_map.c.data)

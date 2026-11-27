@@ -25,6 +25,16 @@ ModelTask = Literal[
     "profile",
     "review",
 ]
+USER_INITIATED_TASKS = (
+    "ask",
+    "translate",
+    "guide",
+    "evaluate",
+    "draft",
+    "profile",
+    "map",
+    "outline",
+)
 
 
 @dataclass(frozen=True)
@@ -78,15 +88,43 @@ class ModelTaskView:
 
 
 @dataclass(frozen=True)
+class LocalGatewayView:
+    name: str
+    base_url: str
+    port: int
+    suggested_api_key: str
+
+
+@dataclass(frozen=True)
+class SubscriptionAuthView:
+    provider_id: str
+    logged_in: bool
+    login_in_progress: bool
+    error: str | None
+    allowed_tasks: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SubscriptionLoginView:
+    auth_url: str
+    state: str
+
+
+@dataclass(frozen=True)
 class ModelSettingsView:
     providers: tuple[ModelProviderView, ...]
     tasks: tuple[ModelTaskView, ...]
     protocols: tuple[str, ...]
     daily_budget_usd: float
+    local_gateway: LocalGatewayView | None = None
+    subscription_auth: SubscriptionAuthView | None = None
 
 
 class ModelSettings(Protocol):
     def view(self) -> ModelSettingsView: ...
+    def subscription_login(self) -> SubscriptionLoginView: ...
+    def subscription_status(self) -> SubscriptionAuthView: ...
+    def subscription_logout(self) -> SubscriptionAuthView: ...
     def client(self, draft: ModelDraft) -> LLM:
         """临时客户端不写配置或密钥；测试请求限制输出长度。"""
         ...

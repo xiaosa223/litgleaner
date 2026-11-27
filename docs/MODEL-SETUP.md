@@ -1,15 +1,18 @@
 # 模型原地配置
 
-本地服务提供模型配置接口，领读器在两处调用：设置页的“模型”一节，以及第一次用到模型时的原地弹窗（翻译、整篇翻译、边读边问收到 `model_configuration_required` 时弹出，保存后自动继续刚才的操作；问答的问题已排队，配好后自动回答）。表单提供 DeepSeek、智谱、OpenAI、Anthropic、Gemini 和“其他 / 本地网关”六个预设：预设只填协议、地址、结构化方式和输出上限字段名。填好地址和密钥后自动列出可用模型供选择（也可以手动输入）；列表带价格时自动填入，否则价格留空记为“未知”，按每日 token 上限控制（[ADR 0013](adr/0013-model-discovery-and-unpriced-models.md)）。价格不内置、不猜测，免费模型可以填 0。默认所有任务用同一个模型，高级选项里可以只选部分任务。“测试并保存”先实际调用一次，测试失败时可以选择“仍然保存”。现有命令行 YAML 配置继续可用；缺少 `llm.yaml` 时按未配置启动，阅读 PDF、批注和本地检索照常可用。
+本地服务提供模型配置接口，领读器在两处调用：设置页的“模型”一节，以及第一次用到模型时的原地弹窗（翻译、整篇翻译、边读边问收到 `model_configuration_required` 时弹出，保存后自动继续刚才的操作；问答的问题已排队，配好后自动回答）。表单提供 DeepSeek、智谱、OpenAI、ChatGPT 订阅（`openai_chatgpt_plan`）、Anthropic、Gemini、已检测到的本机 Magpie 网关和“其他 / 本地网关”预设：预设只填协议、地址、结构化方式和输出上限字段名。填好地址和密钥后自动列出可用模型供选择（也可以手动输入）；列表带价格时自动填入，否则价格留空记为“未知”，按每日 token 上限控制（[ADR 0013](adr/0013-model-discovery-and-unpriced-models.md)）。价格不内置、不猜测，免费模型可以填 0。默认所有任务用同一个模型（ChatGPT 订阅仅限用户主动发起的任务），高级选项里可以只选部分任务。“测试并保存”先实际调用一次，测试失败时可以选择“仍然保存”。现有命令行 YAML 配置继续可用；缺少 `llm.yaml` 时按未配置启动，阅读 PDF、批注和本地检索照常可用。
 
 所有接口沿用启动会话、Host/Origin 和 CSRF 检查。响应不返回密钥全文，校验错误不回显请求体。
 
 | 接口 | 行为 |
 |---|---|
-| `GET /api/settings/models` | 返回提供方、任务（含已配置的单价与单任务限额）、预算和可用协议；任务配置状态与演示适配器分开；密钥只显示已设置与末四位 |
+| `GET /api/settings/models` | 返回提供方、任务（含已配置的单价与单任务限额）、预算、可用协议、本机 Magpie 网关探测结果 `local_gateway` 及 ChatGPT 订阅登录态 `subscription_auth`；密钥只显示已设置与末四位 |
 | `POST /api/settings/models/test` | 草稿参数发送固定短内容；后台任务验证结构化输出，翻译验证流式输出，按所选任务测试对应能力；返回结果和费用，不写配置或钥匙串 |
 | `POST /api/settings/models/list` | 按草稿的协议、地址、密钥（或已保存提供方的密钥引用）列出可用模型，返回 `[{id, input_price, output_price}]`，价格读不到时为 `null`；不调用生成接口、不计费、不写配置 |
 | `PUT /api/settings/models` | 校验后保存配置和密钥，后续请求及下一轮调度使用新配置；不调用模型 |
+| `POST /api/settings/models/chatgpt/login` | 启动环回 OAuth + PKCE（`client_id=dynamic_agent_client`）并返回 `auth_url` 引导浏览器授权；成功后将刷新令牌存入 `SecretStore` |
+| `GET /api/settings/models/chatgpt/status` | 返回 ChatGPT 订阅登录状态、进行中标记、错误码与允许的任务列表 |
+| `POST /api/settings/models/chatgpt/logout` | 清除 `SecretStore` 中保存的 ChatGPT 订阅刷新令牌并退出登录 |
 
 测试与保存接收相同参数：
 
@@ -61,3 +64,8 @@ budget:
 缺少模型时，HTTP 返回 `409` 和 `code=model_configuration_required`、`task`；预算用完返回 `402` 和 `code=budget_exceeded`，任务限额错误另带 `task`。SSE 错误同样包含稳定 `code`、原有 `message` 和适用时的 `task`；问答状态接口会把任务限额不足显示为 `budget_exceeded`。后台任务保持 pending，缺模型不计重试次数；配置完成后可继续执行。
 
 `relate` 新设置默认每日额外限额 0.2 美元，可修改或显式清除；首次入库、回填及双方原文规则见 [论文关系核实](PAPER-RELATIONS.md)。
+
+## ChatGPT 订阅（`openai_chatgpt_plan`）与本机 Magpie 网关（ADR 0031）
+
+- **ChatGPT 订阅**：协议为 `openai_chatgpt_plan`，通过“Continue with ChatGPT”（环回 OAuth 2.0 + PKCE）完成登录，令牌只写入系统 `SecretStore`，从不读取其他应用保存的凭据或数据库。底层走 OpenAI Responses API（`stream: true`、`store: false`、`instructions`），费用未知（受 `budget.daily_tokens_unpriced` 与可选 `max_calls_per_day` 控制），且仅允许路由到用户主动发起的任务（`ask`、`translate`、`guide`、`evaluate`、`draft`、`profile`、`map`、`outline`）；将其分配给 `triage`、`extract`、`assess`、`relate`、`review` 等后台任务会被配置校验和接口直接拒绝（`subscription_background_task_unsupported`）。
+- **本机 Magpie 网关**：服务端只读读取 Magpie `settings.json` 中的监听端口（默认 `3425`）并探测 `GET http://127.0.0.1:<port>/api/hello`，绝不读取外部密钥。探测成功后，设置页与原地模型弹窗展示一键接入选项（协议 `openai_chat`、地址 `http://127.0.0.1:<port>/v1`、密钥 `magpie-litgleaner`），并明确提示将后台任务路由到本地网关会消耗上游订阅额度；未检测到可用服务时该入口不显示。

@@ -7,7 +7,13 @@ from pydantic import ValidationError
 
 from litgleaner.application.context import RuntimeSettings
 from litgleaner.domain.chunker import ChunkerConfig
-from litgleaner.domain.language import language_name, needs_translation, source_language
+from litgleaner.domain.language import (
+    is_valid_language_tag,
+    language_name,
+    needs_translation,
+    normalize_language_tag,
+    source_language,
+)
 from litgleaner.infra.config import AppSettings, LanguageSettings
 
 
@@ -71,7 +77,7 @@ def test_explicit_ui_does_not_consult_the_system_locale(monkeypatch):
     "fields",
     [
         {"ui": "fr"},
-        {"reading": "fr"},
+        {"reading": "bad_lang"},
         {"ui": "zh"},
         {"ui": "en-US"},
         {"reading": ""},
@@ -93,6 +99,67 @@ def test_runtime_manual_construction_remains_chinese_by_default():
 def test_language_names_are_prompt_parameters():
     assert language_name("zh-CN") == "简体中文"
     assert language_name("en") == "English"
+
+
+@pytest.mark.parametrize(
+    "tag,normalized",
+    [("JA", "ja"), ("fr", "fr"), ("pt-br", "pt-BR"), ("sr-latn-rs", "sr-Latn-RS")],
+)
+def test_reading_language_accepts_and_normalizes_bcp47(tag, normalized):
+    assert LanguageSettings(reading=tag).reading == normalized
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "en",
+        "zh-CN",
+        "ja",
+        "ko",
+        "fr",
+        "de",
+        "es",
+        "pt-BR",
+        "ar",
+        "sl-rozaj-biske",
+        "de-DE-u-co-phonebk",
+        "x-example",
+        "i-klingon",
+        "es-419",
+    ],
+)
+def test_bcp47_recognizes_full_tag_grammar(tag):
+    assert is_valid_language_tag(tag)
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "",
+        "bad_lang",
+        " en",
+        "en-",
+        "en-GB\n",
+        "x",
+        "a-XX",
+        "en-u",
+        "en-β",
+        "de-1996-1996",
+        "de-u-co-u-ca",
+        "en-Latn-US-GB",
+        "en-x",
+    ],
+)
+def test_bcp47_rejects_invalid_tags(tag):
+    assert not is_valid_language_tag(tag)
+    with pytest.raises(ValueError, match="language_reading_invalid"):
+        normalize_language_tag(tag)
+
+
+def test_language_name_uses_common_labels_and_normalized_fallback():
+    assert language_name("JA") == "Japanese"
+    assert language_name("fr") == "French"
+    assert language_name("SR-latn-rs") == "sr-Latn-RS"
 
 
 @pytest.mark.parametrize(

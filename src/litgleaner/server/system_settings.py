@@ -7,10 +7,12 @@ from pydantic import Field
 from litgleaner.domain.errors import InvalidRequest
 from litgleaner.ports.source_settings import (
     EmbeddingSettingsView,
+    LanguageSettingsView,
     ReembedSummary,
     SourceSettingsView,
     SystemSettings,
 )
+from litgleaner.server.runtime import Context
 from litgleaner.server.schemas import RequestBody
 
 
@@ -22,17 +24,41 @@ class EmptyBody(RequestBody):
     pass
 
 
+class LanguageBody(RequestBody):
+    ui: object = None
+    reading: object = None
+
+
 _EMPTY = EmptyBody()
 
 
+def _optional_settings(request: Request) -> SystemSettings | None:
+    return cast(SystemSettings | None, getattr(request.app.state, "system_settings", None))
+
+
 def _system_settings(request: Request) -> SystemSettings:
-    settings = cast(SystemSettings | None, getattr(request.app.state, "system_settings", None))
+    settings = _optional_settings(request)
     if settings is None:
         raise InvalidRequest("当前运行方式暂不支持在界面里修改系统设置")
     return settings
 
 
 def install_system_settings_routes(app: FastAPI) -> None:
+    @app.get("/api/settings/language")
+    def get_language(request: Request, ctx: Context) -> LanguageSettingsView:
+        settings = _optional_settings(request)
+        if settings is None:
+            return LanguageSettingsView(ctx.settings.ui_language, ctx.settings.reading_language)
+        return settings.language_view()
+
+    @app.put("/api/settings/language")
+    def put_language(request: Request, body: LanguageBody) -> LanguageSettingsView:
+        if not isinstance(body.ui, str):
+            raise InvalidRequest("language_ui_invalid")
+        if not isinstance(body.reading, str):
+            raise InvalidRequest("language_reading_invalid")
+        return _system_settings(request).save_language(body.ui, body.reading)
+
     @app.get("/api/settings/sources")
     def get_sources(request: Request) -> SourceSettingsView:
         return _system_settings(request).sources_view()

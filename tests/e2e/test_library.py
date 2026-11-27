@@ -31,7 +31,7 @@ def test_click_then_run_saves_once_with_note_tags_and_pdf(pushed: Harness):
 
     report = pushed.run(only="library")
     assert report.ok, report.summary()
-    (saved,) = pushed.ctx.library.saved  # type: ignore[union-attr]
+    (saved,) = pushed.ctx.library.saved
     assert saved.title == "Top Paper"
     assert saved.doi == "10.1000/top-paper"
     assert saved.pdf and saved.pdf.startswith(b"%PDF")
@@ -47,7 +47,7 @@ def test_paper_without_pdf_is_saved_without_attachment(pushed: Harness):
     pid = paper_id(pushed, "NoPDF Paper")
     record_action(pushed.ctx, CardAction("save_to_library", pid), channel="cli")
     pushed.run(only="library")
-    (saved,) = pushed.ctx.library.saved  # type: ignore[union-attr]
+    (saved,) = pushed.ctx.library.saved
     assert saved.pdf is None
 
 
@@ -56,13 +56,13 @@ def test_dismiss_after_save_cancels_pending_save(pushed: Harness):
     record_action(pushed.ctx, CardAction("save_to_library", pid), channel="cli")
     record_action(pushed.ctx, CardAction("dismiss", pid), channel="cli")
     pushed.run(only="library")
-    assert pushed.ctx.library.saved == []  # type: ignore[union-attr]
+    assert pushed.ctx.library.saved == []
 
 
 def test_library_not_running_is_postponed_then_saved(pushed: Harness):
     pid = paper_id(pushed, "Top Paper")
     record_action(pushed.ctx, CardAction("save_to_library", pid), channel="cli")
-    pushed.ctx.library.fail_next.append(Deferred("连不上 Zotero", 900))  # type: ignore[union-attr]
+    pushed.ctx.library.fail_next.append(Deferred("连不上 Zotero", 900))
     report = pushed.run(only="library")
     assert report.stages[0].retried == 1
     assert pushed.ctx.store.feedback.get_entry(pid, "fake_library") is None

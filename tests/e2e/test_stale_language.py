@@ -199,6 +199,24 @@ def test_translation_exact_cache_wins_then_latest_compatible_fallback(harness: H
     assert "生产者版本" in " ".join(chosen.unchecked)
 
 
+@pytest.mark.parametrize("language", ["ja", "fr"])
+def test_stale_check_indexes_current_and_historical_open_languages(harness, language):
+    harness.ctx = replace(
+        harness.ctx, settings=replace(harness.ctx.settings, reading_language=language)
+    )
+    _cache(harness, _paper(harness))
+    (fresh,) = check_translations(_basis(harness))
+    assert fresh.status == "current" and fresh.selected
+    harness.ctx = replace(
+        harness.ctx, settings=replace(harness.ctx.settings, reading_language="en")
+    )
+    (stale,) = check_translations(_basis(harness))
+    assert stale.status == "stale" and not stale.selected
+    assert "阅读语言已变化" in stale.reasons
+    assert "原文段落或段落划分已变化" not in stale.reasons
+    assert harness.llm_calls("translate") == 0
+
+
 def test_global_translation_keeps_no_owner_and_is_unknown_only_when_unlocatable(
     harness: Harness, saved
 ):

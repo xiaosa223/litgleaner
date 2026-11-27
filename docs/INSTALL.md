@@ -1,5 +1,7 @@
 # 安装桌面应用
 
+> 语言版本：简体中文 | [English](INSTALL.en.md)
+
 拾穗的桌面应用把本机服务、Python 运行时和领读器打包在一起，双击就能用，不需要另外安装 Python 或 Node（[ADR 0030](adr/0030-electron-desktop-app.md)）。现在是测试版，没有做 Apple 签名和公证。
 
 ## macOS

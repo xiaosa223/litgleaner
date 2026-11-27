@@ -61,7 +61,7 @@ from litgleaner.bootstrap_args import BuildArgs, _llm_key
 from litgleaner.bootstrap_args import build_adapter as _build
 from litgleaner.bootstrap_args import pick as _pick
 from litgleaner.domain.errors import ConfigError
-from litgleaner.infra.config import EmbeddingConfig, LoadedConfig
+from litgleaner.infra.config import CHATGPT_PLAN_PROTOCOL, EmbeddingConfig, LoadedConfig
 from litgleaner.infra.db.store import SqlStore
 from litgleaner.infra.topic_files import DraftFiles
 from litgleaner.ports.blobstore import BlobStore
@@ -154,6 +154,7 @@ LLMS: Mapping[str, Callable[[BuildArgs], LLM]] = {
     "anthropic_messages": lambda a: AnthropicMessagesLLM(a.name, a.options, _llm_key(a)),
     "openai_chat": lambda a: OpenAIChatLLM(a.name, a.options, _llm_key(a)),
     "openai_responses": lambda a: OpenAIResponsesLLM(a.name, a.options, _llm_key(a)),
+    CHATGPT_PLAN_PROTOCOL: bootstrap_args.chatgpt_plan,
     "gemini": lambda a: GeminiLLM(a.name, a.options, _llm_key(a)),
 }
 PUBLISHERS: Mapping[str, Callable[[BuildArgs], Publisher]] = {
@@ -183,7 +184,7 @@ EMBEDDERS: Mapping[str, Callable[[EmbeddingConfig, Path], Embedder]] = {
 
 
 def build_model_client(config: LoadedConfig, name: str, secrets: SecretStore | None = None) -> LLM:
-    return _build(LLMS, "大模型", name, config.llm.providers[name], config.root, secrets=secrets)
+    return bootstrap_args.build_model_adapter(LLMS, config, name, secrets)
 
 
 def _build_providers(
@@ -192,8 +193,7 @@ def _build_providers(
     return {
         name: build_model_client(config, name, secrets)
         for name, provider in config.llm.providers.items()
-        if provider.enabled
-        and (not allow_missing_keys or bootstrap_args.has_declared_llm_key(name, provider, secrets))
+        if bootstrap_args.mount_llm(name, provider, secrets, allow_missing_keys)
     }
 
 

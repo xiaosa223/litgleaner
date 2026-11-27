@@ -218,8 +218,10 @@ def test_compatible_rejects_invalid_and_non_integer_budget(store, budget):
 
 
 def test_compatible_rejects_unknown_language(store):
+    french = store.topic_outlines.add(result(reading_language="fr"))
+    assert store.topic_outlines.compatible("topic", "hash", "producer", "fr", 12000) == (french,)
     with pytest.raises(ValueError, match="language_invalid"):
-        store.topic_outlines.compatible("topic", "hash", "producer", "fr", 12000)
+        store.topic_outlines.compatible("topic", "hash", "producer", "bad_lang", 12000)
 
 
 def test_missing_considered_paper_is_rejected_even_when_not_sent(store):

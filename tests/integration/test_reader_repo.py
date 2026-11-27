@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from litgleaner.domain.paper import Paper
 from litgleaner.domain.reading import NewAnnotation
@@ -32,7 +33,7 @@ def test_reading_state_upserts_and_keeps_position(store: SqlStore):
 
 
 def test_reading_state_rejects_unknown_paper(store: SqlStore):
-    with pytest.raises(Exception):  # noqa: B017 外键约束由数据库给出
+    with pytest.raises(IntegrityError, match="FOREIGN KEY"):
         store.reader.set_state("missing", "queued", None, "t1")
 
 

@@ -93,6 +93,7 @@ class HttpClient:
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         keep_raw: bool = True,
+        follow_redirects: bool = True,
     ) -> None:
         self.service = service
         # 全文来源不需要原始留档，关掉以免长时间运行时内存一直增长。
@@ -110,7 +111,7 @@ class HttpClient:
             base_url=base_url,
             headers={"User-Agent": user_agent(contact_email), **(headers or {})},
             timeout=timeout,
-            follow_redirects=True,
+            follow_redirects=follow_redirects,
             transport=transport,
             event_hooks={
                 "request": [self._drop_secrets_off_origin],

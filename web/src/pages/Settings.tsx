@@ -1,11 +1,12 @@
 // 设置：模型、外观、阅读偏好、花费。偏好存在浏览器里；模型配置存在本机服务；渠道等要等后端提供接口后再加。
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { useI18n, isValidBcp47, READING_LANGUAGE_PRESETS, type UILanguage } from "../i18n";
 import { ModelSetupForm } from "../ModelSetup";
 import { LocalAgents } from "../AgentSettings";
 import { BrowserBridgeSettings } from "../BrowserBridgeSettings";
 import { VenueSettings } from "../VenueSettings";
-import { taskSummary } from "../modelForm";
+import { taskSummary, type LocalGatewayView } from "../modelForm";
 import { usePref, useTranslateMode } from "../prefs";
 import type { View } from "../ReaderHeader";
 import type { Theme } from "../theme";
@@ -164,52 +165,133 @@ function ExportData() {
 }
 
 export function Settings() {
+  const { ui, reading, msg, t, errorText, setLanguage } = useI18n();
+  const toast = useToast();
   const [theme, setTheme] = usePref<Theme>("theme", "system");
   const [view, setView] = usePref<View>("view", "pdf");
   const [mode, setMode] = useTranslateMode();
   const [costs] = useAsync(() => api.costs(), []);
   const [models, reloadModels] = useAsync(() => api.models(), []);
   const [editing, setEditing] = useState(false);
+  const [gatewayDraft, setGatewayDraft] = useState<LocalGatewayView | null>(null);
+  const [chatgptBusy, setChatgptBusy] = useState(false);
+  const [chatgptAuthUrl, setChatgptAuthUrl] = useState<string | null>(null);
+  const [readingDraft, setReadingDraft] = useState(reading);
+  const [langBusy, setLangBusy] = useState(false);
+  const [langError, setLangError] = useState<string | null>(null);
+  useEffect(() => { setReadingDraft(reading); }, [reading]);
   const rows = models.state === "ready" ? taskSummary(models.data).map((row) => {
     const provider = models.data.tasks.find((task) => task.task === row.task)?.provider;
     const agent = provider === "local_qoder" ? "Qoder" : provider === "local_codex" ? "Codex" : provider === "local_claude" ? "Claude" : null;
-    return agent ? { ...row, model: `${agent} · ${!row.model || row.model === "default" ? "默认模型" : row.model}` } : row;
+    const defaultLabel = ui === "en" ? "default" : "默认模型";
+    return agent ? { ...row, model: `${agent} · ${!row.model || row.model === "default" ? defaultLabel : row.model}` } : row;
   }) : [];
   const configured = rows.some((row) => row.status === "ready");
+  const localGateway = models.state === "ready" ? (models.data.local_gateway ?? null) : null;
+  const subAuth = models.state === "ready" ? (models.data.subscription_auth ?? null) : null;
   useEffect(() => {
     if (window.location.hash === "#export") document.getElementById("export")?.scrollIntoView({ block: "center" });
     if (window.location.hash === "#venues") document.getElementById("venues")?.scrollIntoView({ block: "center" });
   }, []);
+  useEffect(() => {
+    if (!subAuth?.login_in_progress) return;
+    const timer = window.setInterval(() => { void api.chatgptStatus().then((s) => { if (!s.login_in_progress) reloadModels(); }, () => undefined); }, 1500);
+    return () => window.clearInterval(timer);
+  }, [subAuth?.login_in_progress, reloadModels]);
+  const applyUiLanguage = async (nextUi: UILanguage) => {
+    if (nextUi === ui || langBusy) return;
+    setLangBusy(true); setLangError(null);
+    try {
+      const saved = await setLanguage(nextUi, readingDraft.trim() || reading);
+      toast(t(msg.settings.readingLanguageSaved, saved));
+    } catch (err) {
+      setLangError(errorText(err instanceof Error ? err.message : "language_settings_save_failed"));
+    } finally { setLangBusy(false); }
+  };
+  const applyReadingLanguage = async (nextReading: string) => {
+    const candidate = nextReading.trim();
+    if (!isValidBcp47(candidate)) { setLangError(msg.errors.language_reading_invalid); return; }
+    setLangBusy(true); setLangError(null);
+    try {
+      const saved = await setLanguage(ui, candidate);
+      toast(t(msg.settings.readingLanguageSaved, saved));
+    } catch (err) {
+      setLangError(errorText(err instanceof Error ? err.message : "language_settings_save_failed"));
+    } finally { setLangBusy(false); }
+  };
+  const startChatgptLogin = async () => {
+    setChatgptBusy(true);
+    try {
+      const res = await api.chatgptLogin();
+      setChatgptAuthUrl(res.auth_url);
+      window.open(res.auth_url, "_blank", "noopener,noreferrer");
+      reloadModels();
+    } catch (err) {
+      toast(errorText(err instanceof Error ? err.message : "chatgpt_oauth_failed"));
+    } finally { setChatgptBusy(false); }
+  };
+  const signOutChatgpt = async () => {
+    setChatgptBusy(true);
+    try { await api.chatgptLogout(); setChatgptAuthUrl(null); reloadModels(); }
+    catch (err) { toast(errorText(err instanceof Error ? err.message : "unknownError")); }
+    finally { setChatgptBusy(false); }
+  };
   return (
     <div className="screen-in">
-      <div className="screen-head"><h1>设置</h1></div>
+      <div className="screen-head"><h1>{msg.settings.title}</h1></div>
 
-      <h2 className="block-title">模型</h2>
+      <h2 className="block-title">{msg.settings.modelSection}</h2>
       <div className="group">
       <div className="setting">
         <div>
-          <b>大模型</b>
-          <span className="d">翻译、提问、每日推荐要用到。不配置也能打开 PDF、高亮、记笔记和检索；第一次用到时也会提示你配置。</span>
+          <b>{msg.settings.llmTitle}</b>
+          <span className="d">{msg.settings.llmDesc}</span>
         </div>
-        <button className={configured ? "ghost" : "primary"} onClick={() => setEditing(true)}>{configured ? "修改" : "配置模型"}</button>
+        <button className={configured ? "ghost" : "primary"} onClick={() => { setGatewayDraft(null); setEditing(true); }}>{configured ? msg.settings.editModel : msg.settings.configureModel}</button>
       </div>
-      {models.state === "error" && <p className="hint-line bad">{models.message}</p>}
+      {localGateway && (
+        <div className="setting">
+          <div>
+            <b>{msg.settings.magpieBannerTitle}</b>
+            <span className="d">{t(msg.settings.magpieBannerDesc, { port: localGateway.port })}</span>
+          </div>
+          <button className="ghost sm" onClick={() => { setGatewayDraft(localGateway); setEditing(true); }}>{msg.settings.magpieUseBtn}</button>
+        </div>
+      )}
+      {subAuth && (
+        <div className="setting">
+          <div>
+            <b>{msg.settings.chatgptBannerTitle}</b>
+            <span className="d">
+              {subAuth.logged_in ? msg.settings.chatgptSignedIn : subAuth.login_in_progress ? msg.settings.chatgptSigningIn : msg.settings.chatgptSignedOut}
+              {subAuth.error ? ` (${errorText(subAuth.error)})` : ""}
+              {chatgptAuthUrl && !subAuth.logged_in && <> · <a className="link" href={chatgptAuthUrl} target="_blank" rel="noopener noreferrer">{msg.settings.chatgptOpenAuth}</a></>}
+            </span>
+          </div>
+          {subAuth.logged_in ? (
+            <button className="ghost sm" disabled={chatgptBusy} onClick={() => void signOutChatgpt()}>{msg.settings.chatgptLogout}</button>
+          ) : (
+            <button className="ghost sm" disabled={chatgptBusy} onClick={() => void startChatgptLogin()}>{msg.settings.chatgptContinue}</button>
+          )}
+        </div>
+      )}
+      {models.state === "error" && <p className="hint-line bad">{errorText(models.message)}</p>}
       {configured && (
-        <div className="model-status" aria-label="各功能使用的模型">
+        <div className="model-status" aria-label={msg.settings.modelStatusLabel}>
           {rows.map((row) => (
             <div key={row.task} style={{ display: "contents" }}>
               <span>{row.label}</span>
               <span className={row.status === "ready" ? "ok" : row.status}>
-                {row.status === "ready" ? `${row.model ?? ""}${row.budget !== null ? ` · 每天最多 $${row.budget}` : ""}`
-                  : row.status === "demo" ? "演示模式（不调用真实模型）" : "未配置"}
+                {row.status === "ready" ? `${row.model ?? ""}${row.budget !== null ? t(msg.settings.dailyCapSuffix, { budget: row.budget }) : ""}`
+                  : row.status === "demo" ? msg.settings.demoStatus : msg.settings.missingStatus}
               </span>
             </div>
           ))}
         </div>
       )}
       {editing && (
-        <Modal title="配置模型" onClose={() => setEditing(false)} width={560}>
-          <ModelSetupForm onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); reloadModels(); }} />
+        <Modal title={msg.settings.modelModalTitle} onClose={() => { setEditing(false); setGatewayDraft(null); }} width={560}>
+          <ModelSetupForm initialGateway={gatewayDraft} onCancel={() => { setEditing(false); setGatewayDraft(null); }} onSaved={() => { setEditing(false); setGatewayDraft(null); reloadModels(); }} />
         </Modal>
       )}
       </div>
@@ -224,37 +306,63 @@ export function Settings() {
 
       <EmbeddingSettings />
 
-      <h2 className="block-title">外观</h2>
+      <h2 className="block-title">{msg.settings.languageSection}</h2>
       <div className="group">
       <div className="setting">
-        <div><b>主题</b><span className="d">跟随系统时，随系统的浅色、深色切换</span></div>
-        <Seg label="主题" value={theme} onChange={setTheme} options={[["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]]} />
+        <div><b>{msg.settings.uiLanguageTitle}</b><span className="d">{msg.settings.uiLanguageDesc}</span></div>
+        <Seg label={msg.settings.uiLanguageTitle} value={ui} onChange={(val) => void applyUiLanguage(val)} options={[["zh-CN", "简体中文"], ["en", "English"]]} />
+      </div>
+      <div className="setting">
+        <div>
+          <b>{msg.settings.readingLanguageTitle}</b>
+          <span className="d">{msg.settings.readingLanguageDesc}</span>
+          <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+            <select aria-label={msg.settings.readingLanguageTitle} className="pick"
+              value={READING_LANGUAGE_PRESETS.some((p) => p.code === readingDraft) ? readingDraft : ""}
+              onChange={(e) => { if (e.target.value) setReadingDraft(e.target.value); }}>
+              <option value="">{ui === "en" ? "Custom BCP 47" : "自定义标签"}</option>
+              {READING_LANGUAGE_PRESETS.map((p) => <option key={p.code} value={p.code}>{p.label}</option>)}
+            </select>
+            <input className="field" style={{ width: 170 }} value={readingDraft} placeholder={msg.settings.readingLanguagePlaceholder}
+              onChange={(e) => { setReadingDraft(e.target.value); setLangError(null); }} />
+            <button className="ghost sm" disabled={langBusy} onClick={() => void applyReadingLanguage(readingDraft)}>{msg.settings.readingLanguageSave}</button>
+          </div>
+          {langError && <p className="hint-line bad" role="alert">{langError}</p>}
+        </div>
       </div>
       </div>
 
-      <h2 className="block-title">阅读</h2>
+      <h2 className="block-title">{msg.settings.appearanceSection}</h2>
       <div className="group">
       <div className="setting">
-        <div><b>打开论文时的视图</b><span className="d">原版保留 PDF 版式；段落视图重排文字，适合小屏</span></div>
-        <Seg label="视图" value={view} onChange={setView} options={[["pdf", "原版"], ["flow", "段落"]]} />
-      </div>
-      <div className="setting">
-        <div><b>打开论文时显示</b><span className="d">原版视图下支持并排和覆盖，窄屏或段落视图自动退回覆盖或双栏对照；未翻译的段落需点击翻译</span></div>
-        <Seg label="翻译" value={mode} onChange={setMode} options={[["off", "原文"], ["parallel", "并排"], ["overlay", "覆盖"], ["column", "对照"]]} />
+        <div><b>{msg.settings.themeTitle}</b><span className="d">{msg.settings.themeDesc}</span></div>
+        <Seg label={msg.settings.themeTitle} value={theme} onChange={setTheme} options={[["system", msg.settings.themeSystem], ["light", msg.settings.themeLight], ["dark", msg.settings.themeDark]]} />
       </div>
       </div>
 
-      <h2 className="block-title">数据</h2>
+      <h2 className="block-title">{msg.settings.readingSection}</h2>
+      <div className="group">
+      <div className="setting">
+        <div><b>{msg.settings.defaultViewTitle}</b><span className="d">{msg.settings.defaultViewDesc}</span></div>
+        <Seg label={msg.settings.defaultViewTitle} value={view} onChange={setView} options={[["pdf", msg.reader.pdfView], ["flow", msg.reader.flowView]]} />
+      </div>
+      <div className="setting">
+        <div><b>{msg.settings.translateDefaultTitle}</b><span className="d">{msg.settings.translateDefaultDesc}</span></div>
+        <Seg label={msg.settings.translateDefaultTitle} value={mode} onChange={setMode} options={[["off", msg.settings.translateOff], ["parallel", msg.settings.translateParallel], ["overlay", msg.settings.translateOverlay], ["column", msg.settings.translateColumn]]} />
+      </div>
+      </div>
+
+      <h2 className="block-title">{msg.settings.dataSection}</h2>
       <div className="group">
       <ExportData />
       </div>
 
-      <h2 className="block-title">模型花费</h2>
+      <h2 className="block-title">{msg.settings.costsSection}</h2>
       <div className="group">
       <div className="setting">
-        <div><b>本月累计</b><span className="d">翻译、讲解、提问等用到模型的操作</span></div>
+        <div><b>{msg.settings.costsMonthTitle}</b><span className="d">{msg.settings.costsMonthDesc}</span></div>
         <span style={{ fontVariantNumeric: "tabular-nums" }}>
-          {costs.state === "ready" ? `$${costs.data.month_usd.toFixed(2)}` : costs.state === "error" ? "读取失败" : <Wait timer={false}>读取中</Wait>}
+          {costs.state === "ready" ? `$${costs.data.month_usd.toFixed(2)}` : costs.state === "error" ? msg.settings.costsLoadFailed : <Wait timer={false}>{msg.settings.costsLoading}</Wait>}
         </span>
       </div>
       </div>

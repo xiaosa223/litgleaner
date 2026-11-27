@@ -4,6 +4,7 @@ import { HomeSurvey } from "../HomeSurvey";
 import { Recommendations } from "../Recommendations";
 import { PaperCard } from "../PaperCard";
 import { api } from "../api";
+import { useI18n, type UILanguage } from "../i18n";
 import { navigate, paths } from "../router";
 import type { Inbox } from "../types";
 import { useAsync, type Async } from "../useAsync";
@@ -12,19 +13,30 @@ import { Wait } from "../Wait";
 const QUEUE_LIMIT = 3;
 
 function Welcome({ onAdd }: { onAdd: () => void }) {
+  const { msg, ui, reading, setLanguage } = useI18n();
+  const pickUi = (nextUi: UILanguage) => {
+    const nextReading = reading === ui ? nextUi : reading;
+    void setLanguage(nextUi, nextReading);
+  };
   return (
     <>
-      <p className="sub" style={{ color: "var(--muted)", marginTop: -8 }}>从一篇论文开始，或者从一个课题开始。</p>
+      <div className="row" style={{ gap: 8, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", marginTop: -8, marginBottom: 8 }}>
+        <p className="sub" style={{ color: "var(--muted)", margin: 0 }}>{msg.today.onboardingHint}</p>
+        <div className="seg" role="group" aria-label={msg.settings.uiLanguageTitle}>
+          <button type="button" aria-pressed={ui === "zh-CN"} onClick={() => pickUi("zh-CN")}>{msg.today.languageToggleZh}</button>
+          <button type="button" aria-pressed={ui === "en"} onClick={() => pickUi("en")}>{msg.today.languageToggleEn}</button>
+        </div>
+      </div>
       <div className="welcome">
         <button className="choice" onClick={onAdd}>
           <span className="ico"><FileText size={19} aria-hidden /></span>
-          <b>读一篇论文</b>
-          <span>贴 DOI、arXiv 编号或链接，或者把 PDF 拖进来。不用先做任何设置。</span>
+          <b>{msg.today.addPaper}</b>
+          <span>{msg.today.emptyBody}</span>
         </button>
         <button className="choice" onClick={() => navigate(`${paths.topics}#new`)}>
           <span className="ico"><Compass size={19} aria-hidden /></span>
-          <b>调研一个课题</b>
-          <span>写下研究背景和目标，系统帮你找这个方向的论文，告诉你先读哪几篇。</span>
+          <b>{msg.today.newTopic}</b>
+          <span>{msg.topics.emptyBody}</span>
         </button>
       </div>
     </>
@@ -32,38 +44,51 @@ function Welcome({ onAdd }: { onAdd: () => void }) {
 }
 
 export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: () => void; onAdd: () => void }) {
+  const { ui, reading, msg, t, setLanguage } = useI18n();
   const [review] = useAsync((signal?: AbortSignal) => api.knowledgeSummary(signal), []);
   const now = new Date();
-  const date = `${now.toLocaleDateString("zh-CN", { month: "long", day: "numeric" })} · ${now.toLocaleDateString("zh-CN", { weekday: "long" })}`;
-  const head = <div className="screen-head"><h1>今天</h1><span className="sub">{date}</span></div>;
-  if (inbox.state === "loading") return <div className="screen-in">{head}<div className="view-msg"><Wait>正在加载…</Wait></div></div>;
+  const locale = ui === "en" ? "en-US" : "zh-CN";
+  const date = `${now.toLocaleDateString(locale, { month: "long", day: "numeric" })} · ${now.toLocaleDateString(locale, { weekday: "long" })}`;
+  const switchUi = (nextUi: UILanguage) => {
+    const nextReading = reading === ui ? nextUi : reading;
+    void setLanguage(nextUi, nextReading);
+  };
+  const head = (
+    <div className="screen-head">
+      <h1>{msg.today.title}</h1><span className="sub">{date}</span>
+      <div className="seg end" role="group" aria-label={msg.settings.uiLanguageTitle}>
+        <button type="button" aria-pressed={ui === "zh-CN"} onClick={() => switchUi("zh-CN")}>{msg.today.languageToggleZh}</button>
+        <button type="button" aria-pressed={ui === "en"} onClick={() => switchUi("en")}>{msg.today.languageToggleEn}</button>
+      </div>
+    </div>
+  );
+  if (inbox.state === "loading") return <div className="screen-in">{head}<div className="view-msg"><Wait>{msg.common.loading}</Wait></div></div>;
   if (inbox.state === "error") {
     return (
       <div className="screen-in">{head}
         <div className="empty" role="alert">
           <span className="ico"><CloudOff size={20} aria-hidden /></span>
-          <h2>没有加载出来</h2>
+          <h2>{msg.common.unknownError}</h2>
           <p>{inbox.message}</p>
-          <button className="ghost" onClick={reload}><RotateCw size={14} aria-hidden />重试</button>
+          <button className="ghost" onClick={reload}><RotateCw size={14} aria-hidden />{msg.common.retry}</button>
         </div>
       </div>
     );
   }
-  const { reading, queued, recommended } = inbox.data;
+  const { reading: readingList, queued, recommended } = inbox.data;
   const freshTotal = inbox.data.recommendation_total;
   const due = review.state === "ready" ? review.data.due : 0;
-  const nothing = reading.length + queued.length + recommended.length === 0;
+  const nothing = readingList.length + queued.length + recommended.length === 0;
 
   const reviewCard = due > 0 && (
     <section>
-      <h2 className="block-title">今日复习</h2>
+      <h2 className="block-title">{msg.knowledge.title}</h2>
       <div className="pcard">
         <div className="pcard-top">
-          <div className="pcard-title" style={{ font: "600 15px var(--sans)" }}>{due} 个概念到了复习时间</div>
+          <div className="pcard-title" style={{ font: "600 15px var(--sans)" }}>{t(msg.today.dueReviewTitle, { n: due })}</div>
         </div>
         <div className="pcard-actions">
-          <button className="primary sm" onClick={() => navigate(paths.review)}>开始复习</button>
-          <span className="tag">一次一个，先回忆再看参照，自评不花模型费用</span>
+          <button className="primary sm" onClick={() => navigate(paths.review)}>{msg.today.dueReviewAction}</button>
         </div>
       </div>
     </section>
@@ -79,24 +104,24 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
       </aside>
       <div className="today-main">
       {nothing && <Welcome onAdd={onAdd} />}
-      {reading.length > 0 && (
+      {readingList.length > 0 && (
         <section>
-          <h2 className="block-title">继续读</h2>
-          {reading.map((item) => <PaperCard key={item.paper_id} item={item} onChange={reload} />)}
+          <h2 className="block-title">{msg.library.statusReading}</h2>
+          {readingList.map((item) => <PaperCard key={item.paper_id} item={item} onChange={reload} />)}
         </section>
       )}
       {freshTotal > 0 && (
         <section>
-          <h2 className="block-title">新推荐 {freshTotal}</h2>
+          <h2 className="block-title">{ui === "en" ? `New Recommendations (${freshTotal})` : `新推荐 ${freshTotal}`}</h2>
           <Recommendations firstPage={recommended} total={freshTotal} reload={reload} />
         </section>
       )}
       {queued.length > 0 && (
         <section>
           <h2 className="block-title">
-            待读 {queued.length}
-            {queued.length >= 10 && <span className="tag" style={{ marginLeft: 8, fontWeight: 400 }}>积压较多，可先读必读篇</span>}
-            {queued.length > QUEUE_LIMIT && <a className="more" onClick={() => navigate(`${paths.library}?status=queued`)}>全部</a>}
+            {msg.library.statusQueued} {queued.length}
+            {queued.length >= 10 && <span className="tag" style={{ marginLeft: 8, fontWeight: 400 }}>{t(msg.today.backlogReminder, { n: queued.length })}</span>}
+            {queued.length > QUEUE_LIMIT && <a className="more" onClick={() => navigate(`${paths.library}?status=queued`)}>{msg.today.backlogViewAction}</a>}
           </h2>
           {queued.slice(0, QUEUE_LIMIT).map((item) => <PaperCard key={item.paper_id} item={item} onChange={reload} />)}
         </section>

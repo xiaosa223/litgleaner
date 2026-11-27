@@ -7,6 +7,7 @@ import { publicationBadges } from "./publication";
 import type { PdfZoom } from "./PdfView";
 import type { TranslateMode } from "./prefs";
 import { goBack, paths } from "./router";
+import { useI18n } from "./i18n";
 import type { PaperView, ReadingStatus } from "./types";
 import { useIndicator } from "./useMotion";
 import { Wait } from "./Wait";
@@ -23,14 +24,15 @@ function DisplayMenuContent(props: {
   onPure: () => void; onTranslateAll: (() => void) | null; onReparse?: (() => void) | null; onClose: () => void;
 }) {
   const { view, canPdf, canFlow, costs, note, status, zoom, facets, onStatus, onView, onPure, onTranslateAll, onReparse, onClose } = props;
+  const { ui, msg } = useI18n();
   const viewRef = useIndicator<HTMLDivElement>();
   return (
-    <div className="menu" role="group" aria-label="显示设置">
+    <div className="menu" role="group" aria-label={ui === "en" ? "Display settings" : "显示设置"}>
       <div className="menu-row">
-        <span>视图</span>
+        <span>{ui === "en" ? "View" : "视图"}</span>
         <div className="seg" ref={viewRef}>
-          <button aria-pressed={view === "pdf"} disabled={!canPdf} title="保留 PDF 版式（1）" onClick={() => onView("pdf")}>原版</button>
-          <button aria-pressed={view === "flow"} disabled={!canFlow} title="重排文字，适合小屏（2）" onClick={() => onView("flow")}>段落</button>
+          <button aria-pressed={view === "pdf"} disabled={!canPdf} title="保留 PDF 版式（1）" onClick={() => onView("pdf")}>{msg.reader.pdfView}</button>
+          <button aria-pressed={view === "flow"} disabled={!canFlow} title="重排文字，适合小屏（2）" onClick={() => onView("flow")}>{msg.reader.flowView}</button>
         </div>
       </div>
       <div className="menu-row">
@@ -56,9 +58,9 @@ function DisplayMenuContent(props: {
         </div>
       )}
       {note && <div className="menu-note">{note}</div>}
-      {onTranslateAll && <button className="menu-item" onClick={() => { onTranslateAll(); onClose(); }}>翻译全文…</button>}
-      {onReparse && <button className="menu-item" onClick={() => { onReparse(); onClose(); }}>重新解析段落结构</button>}
-      <button className="menu-item" onClick={() => { onPure(); onClose(); }}>回到纯原文<kbd>Esc</kbd></button>
+      {onTranslateAll && <button className="menu-item" onClick={() => { onTranslateAll(); onClose(); }}>{ui === "en" ? "Translate Full Text…" : "翻译全文…"}</button>}
+      {onReparse && <button className="menu-item" onClick={() => { onReparse(); onClose(); }}>{msg.reader.reparse}</button>}
+      <button className="menu-item" onClick={() => { onPure(); onClose(); }}>{ui === "en" ? "Source Only" : "回到纯原文"}<kbd>Esc</kbd></button>
       {costs && (
         <div className="menu-foot" title="模型花费（美元）">
           模型花费：{costs.paper_usd !== null && `本篇 $${costs.paper_usd.toFixed(3)} · `}本月 ${costs.month_usd.toFixed(2)}
@@ -101,28 +103,29 @@ export function ReaderHeader(props: {
   onTranslateAll: () => void; onReparse?: (() => void) | null; progress: string | null; zoom: PdfZoom | null;
 }) {
   const { paper, view, canPdf, canFlow, costs, mode, canTranslate, canParallel, narrow, onMode, toc, panel, facets, onView, onStatus, onPure, onHelp, onTranslateAll, onReparse, progress, zoom } = props;
+  const { msg } = useI18n();
   const layout = view === "pdf" && canParallel;
   const modeRef = useIndicator<HTMLDivElement>();
   const small = [publicationByline(paper), ...publicationBadges(paper.publication), fulltextLabel(paper)].filter(Boolean).join(" · ");
   return (
     <header className="bar">
-      <button className="ghost iconbtn" onClick={() => goBack(paths.today)} title="返回" aria-label="返回"><ArrowLeft size={16} aria-hidden /></button>
+      <button className="ghost iconbtn" onClick={() => goBack(paths.today)} title={msg.reader.backToList} aria-label={msg.reader.backToList}><ArrowLeft size={16} aria-hidden /></button>
       {toc.available && (
         <button className="ghost iconbtn" aria-pressed={toc.open} onClick={toc.toggle} title="目录（[）" aria-label="目录"><PanelLeft size={16} aria-hidden /></button>
       )}
       <div className="title" title={paper.title}>{paper.title}{small && <small>{small}</small>}</div>
       <PublicationDetails paper={paper} inHeader />
       {canTranslate && (
-        <div className="seg" role="group" aria-label="翻译" ref={modeRef}>
-          <button aria-pressed={mode === "off"} onClick={() => onMode("off")}>原文</button>
+        <div className="seg" role="group" aria-label={msg.settings.translateDefaultTitle} ref={modeRef}>
+          <button aria-pressed={mode === "off"} onClick={() => onMode("off")}>{msg.settings.translateOff}</button>
           {layout && !narrow && (
-            <button aria-pressed={mode === "parallel"} title="左边原文、右边同版式的译文页（T）；点一段可重译、提问、复制" onClick={() => onMode("parallel")}>并排</button>
+            <button aria-pressed={mode === "parallel"} title="左边原文、右边同版式的译文页（T）；点一段可重译、提问、复制" onClick={() => onMode("parallel")}>{msg.settings.translateParallel}</button>
           )}
           {layout && (
-            <button aria-pressed={mode === "overlay"} title="译文盖在原文位置上，保留版式；鼠标移到段落上看原文" onClick={() => onMode("overlay")}>覆盖</button>
+            <button aria-pressed={mode === "overlay"} title="译文盖在原文位置上，保留版式；鼠标移到段落上看原文" onClick={() => onMode("overlay")}>{msg.settings.translateOverlay}</button>
           )}
           {!layout && (
-            <button aria-pressed={mode === "column"} title="原文和译文逐段对照（T）；选中句子也可以单独翻译" onClick={() => onMode("column")}>对照</button>
+            <button aria-pressed={mode === "column"} title="原文和译文逐段对照（T）；选中句子也可以单独翻译" onClick={() => onMode("column")}>{msg.settings.translateColumn}</button>
           )}
         </div>
       )}
@@ -132,7 +135,7 @@ export function ReaderHeader(props: {
         note={layout && narrow ? "窗口宽度不足 1100 像素，并排暂不可用，译文用覆盖显示" : null}
         onTranslateAll={canTranslate ? onTranslateAll : null}
         onReparse={onReparse ?? null} />
-      <button className="ghost iconbtn" aria-expanded={panel.open} aria-controls="reader-panel" onClick={panel.toggle} title="阅读助手（]）" aria-label="阅读助手"><PanelRight size={16} aria-hidden /></button>
+      <button className="ghost iconbtn" aria-expanded={panel.open} aria-controls="reader-panel" onClick={panel.toggle} title={`${msg.nav.assistant} (])`} aria-label={msg.nav.assistant}><PanelRight size={16} aria-hidden /></button>
       <button className="ghost iconbtn opt" onClick={onHelp} title="快捷键（?）" aria-label="快捷键"><Keyboard size={16} aria-hidden /></button>
     </header>
   );

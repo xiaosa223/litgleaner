@@ -2,7 +2,7 @@
 
 <h1 align="center">拾穗 LitGleaner</h1>
 
-<p align="center">每天在文献的麦田里，拾起值得读的那几穗。</p>
+<p align="center">每天在文献的麦田里，拾起值得读的那几穗。 · <a href="README.en.md">English</a></p>
 
 每天从多个信号源发现文献，按研究主题筛选和评分，把值得读的归档并推送。设计依据见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 

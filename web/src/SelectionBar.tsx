@@ -1,5 +1,6 @@
 // 选中文字后的深色工具条（翻译 / 高亮 / 记笔记 / 问 / 连续高亮），和记笔记的对话框。
 import { useState } from "react";
+import { useI18n } from "./i18n";
 import type { TextSelection } from "./selection";
 import type { Block, Rect } from "./types";
 import { MOD } from "./platform";
@@ -17,20 +18,21 @@ const BAR_WIDTH = 390;
 export function SelectionBar({ selection, autoHl, canAsk, onAction }: {
   selection: TextSelection; autoHl: boolean; canAsk: boolean; onAction: (action: "translate" | "highlight" | "note" | "canvas" | "ask" | "auto") => void;
 }) {
+  const { ui, msg } = useI18n();
   const width = selection.truncatedPages ? 450 : BAR_WIDTH;
   const left = Math.max(8, Math.min(selection.anchor.x - width / 2, window.innerWidth - width - 8));
   const top = Math.max(8, selection.anchor.top - 44);
   return (
-    <div className="selbar" style={{ left, top }} role="toolbar" aria-label="选中文字" onMouseDown={(e) => e.preventDefault()}>
+    <div className="selbar" style={{ left, top }} role="toolbar" aria-label={ui === "en" ? "Selected text" : "选中文字"} onMouseDown={(e) => e.preventDefault()}>
       {selection.truncatedPages && (
-        <span style={{ fontSize: 11, opacity: 0.72, padding: "0 6px" }} title="跨页选区只保留起始页文字，以保证页码与高亮坐标准确">仅本页</span>
+        <span style={{ fontSize: 11, opacity: 0.72, padding: "0 6px" }} title="跨页选区只保留起始页文字，以保证页码与高亮坐标准确">{ui === "en" ? "Page only" : "仅本页"}</span>
       )}
-      <button onClick={() => onAction("translate")}>翻译</button>
-      <button onClick={() => onAction("highlight")}>高亮</button>
-      <button onClick={() => onAction("note")}>记笔记</button>
-      <button onClick={() => onAction("canvas")}>摘到台面…</button>
-      {canAsk && <button onClick={() => onAction("ask")}>问</button>}
-      <button className={autoHl ? "on" : ""} title="之后每次选中都直接高亮，不再弹出菜单" onClick={() => onAction("auto")}>连续高亮</button>
+      <button onClick={() => onAction("translate")}>{ui === "en" ? "Translate" : "翻译"}</button>
+      <button onClick={() => onAction("highlight")}>{ui === "en" ? "Highlight" : "高亮"}</button>
+      <button onClick={() => onAction("note")}>{ui === "en" ? "Note" : "记笔记"}</button>
+      <button onClick={() => onAction("canvas")}>{msg.reader.clipToCanvas}</button>
+      {canAsk && <button onClick={() => onAction("ask")}>{ui === "en" ? "Ask" : "问"}</button>}
+      <button className={autoHl ? "on" : ""} title={ui === "en" ? "Highlight on every selection" : "之后每次选中都直接高亮，不再弹出菜单"} onClick={() => onAction("auto")}>{ui === "en" ? "Auto Highlight" : "连续高亮"}</button>
     </div>
   );
 }

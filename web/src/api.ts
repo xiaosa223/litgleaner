@@ -333,6 +333,12 @@ export const api = {
   saveModel: (body: ModelBody) => send<ModelSettingsView>("PUT", "/api/settings/models", body),
   /** 按连接信息列出可用模型：只读列表接口，不计费、不保存（ADR 0013）。 */
   listModels: (body: CatalogBody) => send<CatalogResult>("POST", "/api/settings/models/list", body),
+  language: () => get<{ ui: "zh-CN" | "en"; reading: string }>("/api/settings/language"),
+  saveLanguage: (body: { ui: "zh-CN" | "en"; reading: string }) =>
+    send<{ ui: "zh-CN" | "en"; reading: string }>("PUT", "/api/settings/language", body),
+  chatgptLogin: () => send<{ auth_url: string; state: string }>("POST", "/api/settings/models/chatgpt/login", {}),
+  chatgptStatus: () => get<{ provider_id: string; logged_in: boolean; login_in_progress: boolean; error: string | null; allowed_tasks: string[] }>("/api/settings/models/chatgpt/status"),
+  chatgptLogout: () => send<{ provider_id: string; logged_in: boolean; login_in_progress: boolean; error: string | null; allowed_tasks: string[] }>("POST", "/api/settings/models/chatgpt/logout", {}),
   sources: () => get<{
     sources: { name: string; adapter: string; enabled: boolean; active: boolean; missing_credentials: string[]; can_enable: boolean; reason: string | null }[];
     contact_email_set: boolean;

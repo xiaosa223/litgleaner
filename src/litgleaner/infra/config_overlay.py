@@ -58,15 +58,13 @@ def load_layers(base: Path, local: Path, read_error: str) -> Layer:
 def load_layered_model[ModelT: BaseModel](
     directory: Path, stem: str, model: type[ModelT], *, base_dir: Path | None = None
 ) -> ModelT:
-    layers = load_layers(
-        (base_dir or directory) / f"{stem}.yaml",
-        directory / f"{stem}.local.yaml",
-        f"无法读取配置 {stem}",
-    )
+    base = (base_dir or directory) / f"{stem}.yaml"
+    local = directory / f"{stem}.local.yaml"
+    layers = load_layers(base, local, f"无法读取配置 {stem}")
     try:
         return model.model_validate(layers)
     except ValidationError as error:
-        raise ConfigError(f"配置 {stem} 合并 .local 覆盖后校验失败：\n{error}") from error
+        raise ConfigError(f"配置 {base} 合并 {local} 后校验失败：\n{error}") from error
 
 
 class LocalOverlay:

@@ -5,7 +5,7 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from litgleaner.adapters.common.options import FullTextOptions, SourceOptions
+from litgleaner.adapters.common.options import FullTextOptions, SourceFetchOptions
 from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.errors import ConfigError
 
@@ -35,9 +35,9 @@ class LibraryOptions(FrozenModel):
         return f"users/{self.user_id}"
 
 
-class ZoteroSourceOptions(SourceOptions, LibraryOptions):
+class ZoteroSourceOptions(SourceFetchOptions, LibraryOptions):
     # None 表示首次运行导入全部历史；默认只取最近 30 天，避免第一次把整个库灌进流程。
-    lookback_days: int | None = Field(default=30, ge=0, le=36500)  # type: ignore[assignment]
+    lookback_days: int | None = Field(default=30, ge=0, le=36500)
     collection: str | None = Field(default=None, min_length=1)
     page_size: int = Field(default=100, gt=0, le=100)
     min_interval_seconds: float = Field(default=0.5, ge=0)

@@ -5,6 +5,7 @@ import { identifiedFromAliases } from "../ConceptTip";
 import { doiUrl } from "../identify";
 import { paths, useQueryField, updateQuery } from "../router";
 import { api } from "../api";
+import { useI18n } from "../i18n";
 import type { StatusFilter } from "../library";
 import { PaperRow, STATUS_LABEL } from "../PaperCard";
 import type { ImportantWork } from "../topicExport";
@@ -17,7 +18,6 @@ import { Wait } from "../Wait";
 type LibraryView = "papers" | "foundations";
 const VIEWS: LibraryView[] = ["papers", "foundations"];
 const FILTERS: StatusFilter[] = ["all", "reading", "queued", "new", "read", "abandoned"];
-const label = (status: StatusFilter) => (status === "all" ? "全部" : STATUS_LABEL[status]);
 const PAGE_SIZE = 50;
 
 function WorkCard({ work, onAdded }: { work: ImportantWork; onAdded: () => void }) {
@@ -137,6 +137,15 @@ function ImportantWorksTab({ version, onAdded }: { version: number; onAdded: () 
 }
 
 export function Library({ onAdd }: { onAdd: () => void }) {
+  const { ui, msg } = useI18n();
+  const statusLabel = (s: StatusFilter) => (
+    s === "all" ? (ui === "en" ? "All" : "全部")
+    : s === "queued" ? msg.library.statusQueued
+    : s === "reading" ? msg.library.statusReading
+    : s === "read" ? msg.library.statusRead
+    : s === "abandoned" ? msg.library.statusDropped
+    : STATUS_LABEL[s]
+  );
   const [view, setView] = useQueryField<LibraryView>("view", "papers", VIEWS, "push");
   const [status] = useQueryField<StatusFilter>("status", "all", FILTERS);
   const [topic_id] = useQueryField<string>("topic", "");
@@ -191,45 +200,45 @@ export function Library({ onAdd }: { onAdd: () => void }) {
 
   return (
     <div className="screen-in">
-      <div className="screen-head"><h1>文库</h1><span className="sub">读过、在读和待读的论文</span></div>
+      <div className="screen-head"><h1>{msg.library.title}</h1><span className="sub">{msg.library.subtitle}</span></div>
       <div className="subtabs" role="tablist" ref={tabsRef}>
-        <button role="tab" aria-selected={view === "papers"} onClick={() => setView("papers")}>全部藏书</button>
-        <button role="tab" aria-selected={view === "foundations"} onClick={() => setView("foundations")}>重要前作</button>
+        <button role="tab" aria-selected={view === "papers"} onClick={() => setView("papers")}>{msg.library.tabAll}</button>
+        <button role="tab" aria-selected={view === "foundations"} onClick={() => setView("foundations")}>{msg.library.tabImportant}</button>
       </div>
       {view === "foundations" ? (
         <ImportantWorksTab version={version} onAdded={reload} />
       ) : (
         <>
-          <div className="filters" role="group" aria-label="按状态筛选">
-            {FILTERS.map((status) => (
-              <button key={status} className="filter" aria-pressed={filters.status === status} onClick={() => change({ status })}>
-                {label(status)}{page && <span className="n">{page.counts[status]}</span>}
+          <div className="filters" role="group" aria-label={msg.library.statusAll}>
+            {FILTERS.map((s) => (
+              <button key={s} className="filter" aria-pressed={filters.status === s} onClick={() => change({ status: s })}>
+                {statusLabel(s)}{page && <span className="n">{page.counts[s]}</span>}
               </button>
             ))}
             {topics.length > 0 && (
-              <select className="pick" aria-label="按课题筛选" value={filters.topic_id} onChange={(e) => change({ topic: e.target.value })}>
-                <option value="">全部课题</option>
+              <select className="pick" aria-label={msg.topics.title} value={filters.topic_id} onChange={(e) => change({ topic: e.target.value })}>
+                <option value="">{ui === "en" ? "All topics" : "全部课题"}</option>
                 {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
               </select>
             )}
-            <input className="field" type="search" placeholder="筛选标题、作者、出处、DOI" aria-label="筛选文库" maxLength={300}
+            <input className="field" type="search" placeholder={msg.library.searchPlaceholder} aria-label={msg.library.searchPlaceholder} maxLength={300}
               value={filters.q} onChange={(e) => change({ q: e.target.value })} />
           </div>
-          {error && <div className="view-msg" role="alert">{error} <button onClick={() => setVersion((v) => v + 1)}>重试</button></div>}
-          {loading && items.length === 0 && <div className="view-msg"><Wait>正在加载…</Wait></div>}
+          {error && <div className="view-msg" role="alert">{error} <button onClick={() => setVersion((v) => v + 1)}>{msg.common.retry}</button></div>}
+          {loading && items.length === 0 && <div className="view-msg"><Wait>{msg.common.loading}</Wait></div>}
           {!loading && !error && items.length === 0 && (
             <div className="empty">
               <span className="ico"><LibraryIcon size={20} aria-hidden /></span>
-              <h2>{filters.status === "all" && !filters.topic_id && !filters.q ? "文库还是空的" : "没有符合条件的论文"}</h2>
-              <p>添加的论文、阅读记录、笔记和高亮都会留在文库里。</p>
-              <button className="primary" onClick={onAdd}>添加论文</button>
+              <h2>{filters.status === "all" && !filters.topic_id && !filters.q ? (ui === "en" ? "Library is empty" : "文库还是空的") : (ui === "en" ? "No matching papers" : "没有符合条件的论文")}</h2>
+              <p>{msg.library.subtitle}</p>
+              <button className="primary" onClick={onAdd}>{msg.library.addPaper}</button>
             </div>
           )}
           {items.map((item) => <PaperRow key={item.paper_id} item={item} onChange={reload} />)}
-          {page && items.length > 0 && <p className="quiet">已显示 {items.length} / {page.total} 篇</p>}
+          {page && items.length > 0 && <p className="quiet">{ui === "en" ? `Showing ${items.length} of ${page.total}` : `已显示 ${items.length} / ${page.total} 篇`}</p>}
           {page && items.length < page.total && !error && (
             <button className="ghost" disabled={loading} onClick={() => setDepth(String(pages + 1))}>
-              {loading ? <Wait inButton>正在加载…</Wait> : "加载更多"}
+              {loading ? <Wait inButton>{msg.common.loading}</Wait> : (ui === "en" ? "Load more" : "加载更多")}
             </button>
           )}
         </>

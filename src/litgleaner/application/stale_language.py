@@ -11,7 +11,7 @@ from litgleaner.application.translation import translator_version as current_tra
 from litgleaner.domain.document import Block
 from litgleaner.domain.errors import InvalidRequest, PermanentError
 from litgleaner.domain.hashing import stable_hash
-from litgleaner.domain.language import LanguageCode, language_name
+from litgleaner.domain.language import LanguageCode, is_valid_language_tag, language_name
 from litgleaner.domain.paragraphs import Paragraph, paragraphs
 from litgleaner.domain.qa import Answer, Question
 from litgleaner.domain.stale import StaleItem, item
@@ -39,9 +39,12 @@ def _paragraph_index(basis: StaleInputs) -> _Translations:
     version = current_translator(ctx) if "translate" in ctx.llm.routes else None
     result = _Translations(defaultdict(list), set(), set(), {}, version)
     caches: dict[str, list[CachedTranslation]] = defaultdict(list)
+    languages = {ctx.settings.reading_language}
     for row in sorted(
         basis.snapshot.translations, key=lambda row: row.cache.created_at, reverse=True
     ):
+        if is_valid_language_tag(row.cache.key.target_lang):
+            languages.add(row.cache.key.target_lang)
         if (
             row.cache.key.unit == UNIT
             and row.cache.key.target_lang == ctx.settings.reading_language
@@ -55,8 +58,7 @@ def _paragraph_index(basis: StaleInputs) -> _Translations:
             continue
         result.readable.add(paper_id)
         glossary = basis.glossary(paper_id).glossary_hash
-        languages: tuple[LanguageCode, ...] = ("zh-CN", "en")
-        for language in languages:
+        for language in sorted(languages):
             _index_paragraphs(
                 result, blocks, language, glossary, caches, target=ctx.settings.reading_language
             )

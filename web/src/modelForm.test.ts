@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyPreset, catalogSource, chooseModel, probeCeiling, emptyForm, formFromSettings, probeText, taskSummary, toBody, type ModelSettingsView } from "./modelForm.ts";
+import { applyGateway, applyPreset, catalogSource, chooseModel, probeCeiling, emptyForm, formFromSettings, probeText, taskSummary, toBody, USER_INITIATED_TASKS, type ModelSettingsView } from "./modelForm.ts";
 
 const filled = () => ({
   ...applyPreset(emptyForm(), "deepseek"),
@@ -179,4 +179,18 @@ test("价格未知时测试费用显示为未知，不显示 $0", () => {
   const text = probeText({ ok: true, capabilities: ["structured"], cost_usd: null, estimated_usd: null });
   assert.match(text, /未知/);
   assert.doesNotMatch(text, /\$0/);
+});
+
+test("ChatGPT 订阅预设只选主动任务并拦截后台任务；Magpie 预设填好兼容网关", () => {
+  const cg = applyPreset(emptyForm(), "chatgpt_plan");
+  assert.equal(cg.protocol, "openai_chatgpt_plan");
+  assert.deepEqual(cg.tasks, [...USER_INITIATED_TASKS]);
+  assert.ok(toBody({ ...cg, model: "gpt-5.4" }).ok);
+  const bad = toBody({ ...cg, model: "gpt-5.4", tasks: ["ask", "triage"] });
+  assert.equal(bad.ok, false);
+  const gw = applyGateway(emptyForm(), { name: "magpie", base_url: "http://127.0.0.1:3425/v1", port: 3425, suggested_api_key: "magpie-litgleaner" });
+  assert.equal(gw.provider, "magpie");
+  assert.equal(gw.baseUrl, "http://127.0.0.1:3425/v1");
+  assert.equal(gw.apiKey, "magpie-litgleaner");
+  assert.equal(gw.maxTokensField, "max_tokens");
 });

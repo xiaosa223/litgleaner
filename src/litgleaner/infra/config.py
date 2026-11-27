@@ -13,7 +13,7 @@ from litgleaner.domain.base import FrozenModel
 from litgleaner.domain.embedding import EmbeddingSettings
 from litgleaner.domain.errors import ConfigError
 from litgleaner.domain.glossary import Glossary
-from litgleaner.domain.language import LanguageCode
+from litgleaner.domain.language import UILanguageCode, normalize_language_tag
 from litgleaner.domain.memory_policy import MemoryPolicy
 from litgleaner.domain.outline import TopicOutlineSettings
 from litgleaner.domain.relate_settings import RelateSettings
@@ -26,8 +26,10 @@ from litgleaner.domain.venues import VenueCatalog
 from litgleaner.infra.config_files import load_config_file
 from litgleaner.infra.config_overlay import load_layered_model
 from litgleaner.infra.journal_sets import build_venue_catalog, load_journal_sets
+from litgleaner.ports.model_settings import USER_INITIATED_TASKS, ModelTask
 
 BASE_CONFIG_FILES = ("llm.yaml", "sources.yaml")
+CHATGPT_PLAN_PROTOCOL = "openai_chatgpt_plan"
 
 
 class AdapterConfig(FrozenModel):
@@ -93,7 +95,7 @@ class BackupSettings(FrozenModel):
     keep: int = Field(default=14, ge=1)
 
 
-def _system_language() -> LanguageCode:
+def _system_language() -> UILanguageCode:
     try:
         name = locale.getlocale()[0]
     except (ValueError, TypeError, locale.Error):
@@ -102,8 +104,13 @@ def _system_language() -> LanguageCode:
 
 
 class LanguageSettings(FrozenModel):
-    ui: LanguageCode = Field(default_factory=_system_language)
-    reading: LanguageCode = "zh-CN"
+    ui: UILanguageCode = Field(default_factory=_system_language)
+    reading: str = "zh-CN"
+
+    @field_validator("reading")
+    @classmethod
+    def _reading_tag(cls, value: str) -> str:
+        return normalize_language_tag(value)
 
     @model_validator(mode="before")
     @classmethod
@@ -186,27 +193,22 @@ class FavoriteModel(FrozenModel):
 
 class LLMFile(FrozenModel):
     providers: Mapping[str, AdapterConfig] = Field(default_factory=dict)
-    tasks: Mapping[
-        Literal[
-            "triage",
-            "extract",
-            "assess",
-            "translate",
-            "ask",
-            "map",
-            "outline",
-            "relate",
-            "draft",
-            "guide",
-            "evaluate",
-            "profile",
-            "review",
-        ],
-        LLMTask,
-    ] = Field(default_factory=dict)
+    tasks: Mapping[ModelTask, LLMTask] = Field(default_factory=dict)
     budget: LLMBudget = LLMBudget(daily_usd=2)
     local_agents: LocalAgentPreferences = Field(default_factory=LocalAgentPreferences)
     favorite_models: tuple[FavoriteModel, ...] = Field(default=(), max_length=50)
+
+    @model_validator(mode="after")
+    def _subscription_tasks(self) -> "LLMFile":
+        for name, task in self.tasks.items():
+            provider = self.providers.get(task.provider)
+            if (
+                provider
+                and provider.adapter == CHATGPT_PLAN_PROTOCOL
+                and name not in USER_INITIATED_TASKS
+            ):
+                raise ValueError("subscription_background_task_unsupported")
+        return self
 
     @field_validator("favorite_models")
     @classmethod
@@ -356,7 +358,7 @@ def load_config(config_dir: Path, *, bundle_dir: Path | None = None) -> LoadedCo
             f"配置目录 {directory} 中存在旧基底副本：{', '.join(stale)}，请删除这些文件；"
             "界面设置保存在 *.local.yaml 中，不受影响"
         )
-    app = load_config_file(directory / "app.yaml", AppSettings)
+    app = load_layered_model(directory, "app", AppSettings, base_dir=directory)
     channels = load_config_file(directory / "channels.yaml", ChannelsFile)
     topics = _load_topics(directory / "topics")
     rubrics = _load_rubrics(directory / "rubrics")

@@ -164,7 +164,7 @@ def test_api_error_codes_are_classified(tmp_path, code, error):
 )
 def test_http_status_is_classified(tmp_path, status, error):
     server = FakeMinerU()
-    server.handler = lambda request: httpx.Response(status)  # type: ignore[method-assign]
+    server.handler = lambda request: httpx.Response(status)
     with pytest.raises(error):
         make_parser(server, tmp_path).parse(PDF, SHA)
 
@@ -256,7 +256,7 @@ def test_non_https_result_url_is_refused(tmp_path):
             return httpx.Response(200, json=body)
         return response
 
-    server.handler = handler  # type: ignore[method-assign]
+    server.handler = handler
     with pytest.raises(SchemaChanged, match="https"):
         make_parser(server, tmp_path).parse(PDF, SHA)
 

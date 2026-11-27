@@ -150,8 +150,10 @@ def test_compatible_history_rejects_invalid_or_non_integer_budget(store, budget)
 
 
 def test_compatible_history_rejects_unknown_language(store):
+    french = store.topic_maps.add(result(reading_language="fr"))
+    assert store.topic_maps.compatible("topic", "hash", "producer", "fr", 12000) == (french,)
     with pytest.raises(ValueError, match="language_invalid"):
-        store.topic_maps.compatible("topic", "hash", "producer", "fr", 12000)
+        store.topic_maps.compatible("topic", "hash", "producer", "bad_lang", 12000)
 
 
 def test_all_considered_papers_must_exist_even_when_not_sent(store):

@@ -5,7 +5,7 @@
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from ulid import ULID
 
@@ -165,7 +165,7 @@ def decide(ctx: AppContext, target: str, decision: str) -> None:
     if target not in known:
         raise NotFound("概念关系或合并提议不存在")
     ctx.store.concept_links.add_decision(
-        ConceptDecision(str(ULID()), target, decision, ctx.now_iso())  # type: ignore[arg-type]
+        ConceptDecision(str(ULID()), target, cast(Decision, decision), ctx.now_iso())
     )
 
 

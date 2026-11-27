@@ -32,8 +32,8 @@ def cli() -> None:
         sys.exit(1)
     log("input", message=json.loads(line))
     if os.environ.get("FAKE_FAIL") == "1":
-        print("private-paper")
-        print("sk-secret", file=sys.stderr)
+        sys.stdout.write("private-paper\n")
+        sys.stderr.write("sk-secret\n")
         sys.exit(1)
     fixture = Path(os.environ["FAKE_AGENT_FIXTURE"])
     for raw in fixture.read_text().splitlines():

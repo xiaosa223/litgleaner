@@ -99,6 +99,16 @@ def test_stale_plan_hash_is_rejected(guided):
     assert response.status_code == 422
 
 
+def test_guide_uses_japanese_reading_language(guided):
+    harness, _, paper_id = guided
+    harness.edit_yaml("app.yaml", lambda data: data["language"].update(reading="ja"))
+    harness.rebuild()
+    with _client(harness) as client:
+        result = _generate(harness, client, paper_id)
+    assert result["view"]["guide"]["reading_language"] == "ja"
+    assert "Japanese" in next(call.system for call in harness.llm.calls if call.task == "guide")
+
+
 def test_answer_evaluation_raises_mastery_and_schedules_review(guided):
     harness, client, paper_id = guided
     guide = _generate(harness, client, paper_id)["view"]["guide"]

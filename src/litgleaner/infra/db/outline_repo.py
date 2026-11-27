@@ -5,7 +5,7 @@ import json
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.sqlite import insert
 
-from litgleaner.domain.language import LanguageCode
+from litgleaner.domain.language import LanguageCode, is_valid_language_tag
 from litgleaner.domain.outline import TopicOutline, TopicOutlineSettings
 from litgleaner.infra.db.database import Database
 from litgleaner.infra.db.schema import topic_outline
@@ -75,7 +75,7 @@ class SqlOutlineRepo:
         token_budget: int,
     ) -> tuple[TopicOutline, ...]:
         TopicOutlineSettings(token_budget=token_budget)
-        if reading_language not in ("zh-CN", "en"):
+        if not is_valid_language_tag(reading_language):
             raise ValueError("topic_outline_language_invalid")
         rows = self._db.fetch(
             select(topic_outline.c.data)

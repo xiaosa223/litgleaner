@@ -3,44 +3,47 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from jsonschema import Draft202012Validator
-
 from litgleaner.adapters.llm.local_agent import LocalAgentLLM, discover_agents
 from litgleaner.application import embeddings
 from litgleaner.application.context import AppContext
-from litgleaner.application.llm_gateway import LLMGateway, Prompt, TaskRoute
+from litgleaner.application.llm_gateway import LLMGateway
+from litgleaner.application.model_setup import probe_agent
 from litgleaner.application.topic_setup import define_topic, revise_topic, with_confirmed_query
 from litgleaner.application.topics import ACTIVE, activate_topic, pause_topic
 from litgleaner.bootstrap import LLMS, build_llm, build_model_client, build_sources_bundle
 from litgleaner.bootstrap_args import has_declared_llm_key
 from litgleaner.domain.errors import (
-    BudgetExceeded,
     ConfigError,
     InvalidRequest,
-    LitGleanerError,
     NotFound,
 )
 from litgleaner.domain.glossary import Glossary, GlossaryTerm
 from litgleaner.domain.topic import Topic, TopicQuery
 from litgleaner.infra.answerer_settings import AnswererSettings, agent_preferences
-from litgleaner.infra.config import LoadedConfig
+from litgleaner.infra.chatgpt_oauth import ChatGPTLogin, ChatGPTTokens
+from litgleaner.infra.config import CHATGPT_PLAN_PROTOCOL, LoadedConfig
+from litgleaner.infra.language_settings import LanguageConfigFile, language_view
+from litgleaner.infra.local_gateway import detect_local_gateway
 from litgleaner.infra.model_settings import ModelConfigFile, SecretOverlay, prepare, settings_view
 from litgleaner.infra.rubric_runtime import RubricRuntime
 from litgleaner.infra.run_lock import try_run_lock
 from litgleaner.infra.source_settings import SourceConfigFile, sources_view
 from litgleaner.infra.topic_files import TopicFiles
 from litgleaner.ports.answerers import AnswerersView, FavoriteRef
-from litgleaner.ports.llm import LLM, LLMCall, LLMRequest
+from litgleaner.ports.llm import LLM
 from litgleaner.ports.local_agents import AgentProbe, AgentSettingsView, AgentView
 from litgleaner.ports.model_settings import (
     CatalogDraft,
     ModelDraft,
     ModelSettingsView,
+    SubscriptionAuthView,
+    SubscriptionLoginView,
     probe_output_tokens,
 )
 from litgleaner.ports.secrets import SecretStore
 from litgleaner.ports.source_settings import (
     EmbeddingSettingsView,
+    LanguageSettingsView,
     ReembedSummary,
     SourceSettingsView,
 )
@@ -57,6 +60,7 @@ class ModelRuntime:
         self._lock = threading.RLock()
         self._file = ModelConfigFile(config, secrets)
         self._sources = SourceConfigFile(config)
+        self._language = LanguageConfigFile(config)
         self._topics = TopicFiles(config.settings_dir / "topics")
         self._ctx = ctx
         self.rubric_settings = RubricRuntime(
@@ -65,6 +69,18 @@ class ModelRuntime:
         self._protocols = tuple(name for name in LLMS if not name.startswith("fake_"))
         self._discovered_agents: tuple[Any, ...] | None = None
         self._agents_lock = threading.Lock()
+        auth_options = next(
+            (
+                item.options
+                for item in config.llm.providers.values()
+                if item.adapter == CHATGPT_PLAN_PROTOCOL
+            ),
+            {},
+        )
+        directory = config.database_path.parent
+        self._subscription = ChatGPTLogin(
+            ChatGPTTokens(secrets, auth_options, directory=directory), directory
+        )
         self._answerers = AnswererSettings(
             self._file,
             self._lock,
@@ -88,15 +104,56 @@ class ModelRuntime:
             return self._ctx
 
     def view(self) -> ModelSettingsView:
+        local_gateway = detect_local_gateway()
         with self._lock:
-            return settings_view(
-                self._file.config, self._file.secrets, self._protocols, set(self._ctx.llm.routes)
+            view = self._model_view(self._file.config, self._file.secrets, self._ctx.llm)
+        return replace(view, local_gateway=local_gateway)
+
+    def _model_view(
+        self, config: LoadedConfig, secrets: SecretStore, gateway: LLMGateway
+    ) -> ModelSettingsView:
+        auth = self.subscription_status()
+        view = settings_view(
+            config, secrets, self._protocols, set(gateway.routes), subscription_ready=auth.logged_in
+        )
+        return replace(view, subscription_auth=auth)
+
+    def subscription_login(self) -> SubscriptionLoginView:
+        return self._subscription.start()
+
+    def subscription_status(self) -> SubscriptionAuthView:
+        return self._subscription.status()
+
+    def subscription_logout(self) -> SubscriptionAuthView:
+        return self._subscription.logout()
+
+    def cancel_subscription_login(self) -> None:
+        self._subscription.cancel()
+
+    def _require_subscription(self, protocol: str) -> None:
+        if protocol == CHATGPT_PLAN_PROTOCOL and not self.subscription_status().logged_in:
+            raise InvalidRequest("subscription_login_required")
+
+    def language_view(self) -> LanguageSettingsView:
+        with self._lock:
+            return language_view(self._file.config)
+
+    def save_language(self, ui: str, reading: str) -> LanguageSettingsView:
+        with self._lock:
+            candidate = self._language.save(self._file.config, ui, reading)
+            language = language_view(candidate)
+            settings = replace(
+                self._ctx.settings, ui_language=language.ui, reading_language=language.reading
             )
+            self._file.config = self._sources.config = candidate
+            self._ctx = replace(self._ctx, settings=settings)
+            return language
 
     def client(self, draft: ModelDraft) -> LLM:
         with self._lock:
             probe = replace(draft, max_output_tokens=probe_output_tokens(draft))
             candidate, name = prepare(self._file.config, probe, self._protocols)
+            self._require_subscription(draft.protocol)
             return build_model_client(
                 candidate, draft.provider, SecretOverlay(self._file.secrets, name, draft.api_key)
             )
@@ -104,17 +161,19 @@ class ModelRuntime:
     def catalog_client(self, source: CatalogDraft) -> LLM:
         with self._lock:
             candidate, name = self._file.catalog(source, self._protocols)
+            self._require_subscription(source.protocol)
             secrets = SecretOverlay(self._file.secrets, name, source.api_key)
             return build_model_client(candidate, source.provider, secrets)
 
     def save(self, draft: ModelDraft) -> ModelSettingsView:
         with self._lock:
             candidate, name = prepare(self._file.config, draft, self._protocols)
+            self._require_subscription(draft.protocol)
             secrets = SecretOverlay(self._file.secrets, name, draft.api_key)
             try:
                 build_model_client(candidate, draft.provider, secrets).close()
                 gateway = self._build_gateway(candidate, secrets)
-                view = settings_view(candidate, secrets, self._protocols, set(gateway.routes))
+                view = self._model_view(candidate, secrets, gateway)
             except ConfigError:
                 raise ConfigError("model_settings_invalid") from None
             self._commit_models(candidate, gateway, name, draft.api_key)
@@ -214,7 +273,12 @@ class ModelRuntime:
             if agent in self._file.config.llm.local_agents.disabled:
                 return AgentProbe(False, "agent_disabled")
             ctx = self._ctx
-        return _test_agent(ctx, agent)
+        return probe_agent(
+            ctx,
+            LocalAgentLLM(
+                f"local_{agent}", {"agent": agent, "timeout_seconds": 60, "reasoning_effort": "low"}
+            ),
+        )
 
     def create(self, fields: TopicFields) -> Topic:
         with self._lock:
@@ -326,72 +390,3 @@ class ModelRuntime:
         state = self._ctx.store.judgments.get_topic_state(topic_id)
         if (state is None and activate_new) or (state is not None and state.status == ACTIVE):
             activate_topic(self._ctx, topic_id)
-
-
-def _test_agent(ctx: AppContext, agent: str) -> AgentProbe:
-    schema = {
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["ok"],
-        "properties": {"ok": {"type": "boolean", "const": True}},
-    }
-    client = LocalAgentLLM(
-        f"local_{agent}",
-        {"agent": agent, "timeout_seconds": 60, "reasoning_effort": "low"},
-    )
-    try:
-        return _probe_response(ctx, client, schema)
-    except BudgetExceeded:
-        return AgentProbe(False, "budget_exceeded")
-    except Exception as error:
-        if isinstance(error, LitGleanerError) and (usage := error.model_usage) is not None:
-            ctx.store.runs.record_llm_call(
-                LLMCall(
-                    "configuration_test",
-                    usage.model,
-                    "local-agent-probe-1",
-                    usage.input_tokens,
-                    usage.output_tokens,
-                    usage.cost_usd,
-                    False,
-                ),
-                ctx.now_iso(),
-            )
-        return AgentProbe(False, "agent_test_failed")
-    finally:
-        client.close()
-
-
-def _probe_response(
-    ctx: AppContext, client: LocalAgentLLM, schema: dict[str, object]
-) -> AgentProbe:
-    gateway = replace(
-        ctx.llm,
-        routes={"ask": TaskRoute(client, "default", Prompt("ask", "connection test"))},
-    )
-    gateway.check_budget("ask")
-    response = client.complete(
-        LLMRequest(
-            "ask",
-            "default",
-            "Return only the JSON object requested. Do not use tools.",
-            'Connection test. Return {"ok":true}.',
-            schema,
-        )
-    )
-    valid = Draft202012Validator(schema).is_valid(response.data)
-    ctx.store.runs.record_llm_call(
-        LLMCall(
-            "configuration_test",
-            response.model,
-            "local-agent-probe-1",
-            response.input_tokens,
-            response.output_tokens,
-            response.cost_usd,
-            valid,
-        ),
-        ctx.now_iso(),
-    )
-    if not valid:
-        return AgentProbe(False, "agent_test_failed")
-    return AgentProbe(True)

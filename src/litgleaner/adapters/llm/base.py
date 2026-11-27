@@ -93,6 +93,7 @@ class StreamState:
     detail: str = ""
     thinking: bool = False  # 适配器看到思考内容时置为 True
     text: list[str] = field(default_factory=list)
+    finished: bool = False
 
 
 def relax_schema(node: Any) -> Any:
@@ -180,6 +181,8 @@ class HttpLLM:
     protocol: ClassVar[str]
     default_base_url: ClassVar[str]
     default_max_tokens_field: ClassVar[str]
+    http_client: ClassVar[type[HttpClient]] = HttpClient
+    follow_redirects: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -191,7 +194,7 @@ class HttpLLM:
     ) -> None:
         self.service = f"{name}（{self.protocol}）"
         self._options = parse_options(LLMOptions, options, self.service)
-        self._http = HttpClient(
+        self._http = self.http_client(
             self.service,
             base_url=self._options.base_url or self.default_base_url,
             secrets=(api_key,),
@@ -200,6 +203,7 @@ class HttpLLM:
             timeout=self._options.timeout_seconds,
             transport=transport,
             keep_raw=False,  # 请求里是论文内容，不在内存里留档
+            follow_redirects=self.follow_redirects,
         )
 
     def price(self, model: str) -> tuple[float, float] | None:

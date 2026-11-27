@@ -123,6 +123,7 @@ def connected(harness, secrets=None):
         None,
         context_provider=runtime.snapshot,
         model_settings=runtime,
+        system_settings=runtime,
     )
     client = TestClient(app, base_url=BASE)
     client.get("/launch", params={"token": "test-launch"})
@@ -133,6 +134,7 @@ def connected(harness, secrets=None):
 @pytest.fixture
 def model_ui(harness: Harness, monkeypatch):
     peer, clients = ChatPeer(), []
+    monkeypatch.setattr("litgleaner.service_models.detect_local_gateway", lambda: None)
 
     def factory(args):
         key = args.secret(next(iter(args.credentials))) if args.credentials else None

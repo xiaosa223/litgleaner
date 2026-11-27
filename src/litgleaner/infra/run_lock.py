@@ -47,6 +47,12 @@ def try_run_lock(config: LoadedConfig) -> Iterator[bool]:
 
 
 @contextmanager
+def try_subscription_lock(directory: Path) -> Iterator[bool]:
+    with _try_lock_path(directory / "subscription-session.lock") as acquired:
+        yield acquired
+
+
+@contextmanager
 def try_interactive_lock(config: LoadedConfig) -> Iterator[bool]:
     path = config.path(config.app.database).with_suffix(".interactive.lock")
     with _try_lock_path(path) as acquired:

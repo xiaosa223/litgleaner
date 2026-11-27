@@ -72,6 +72,17 @@ def test_english_output_prompt_and_cache_are_separate_from_chinese(harness: Harn
     assert harness.ctx.store.translations.get(key) is not None
 
 
+@pytest.mark.parametrize("tag,label", [("ja", "Japanese"), ("fr", "French")])
+def test_translation_stream_is_parameterized_for_open_reading_language(
+    harness, paper_id, tag, label
+):
+    _reading(harness, tag)
+    assert list(translation.translate_block(harness.ctx, paper_id, 1))[-1].verified
+    assert f"译成 {label}" in harness.llm.text_calls[-1].system
+    cached = harness.ctx.store.stale_snapshot().translations
+    assert cached and {row.cache.key.target_lang for row in cached} == {tag}
+
+
 def test_chinese_glossary_is_not_applied_to_english_output(harness: Harness, paper_id: str):
     path = harness.root / "config/topics/alpha-topic.glossary.yaml"
     path.write_text(

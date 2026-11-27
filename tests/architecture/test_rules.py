@@ -2,6 +2,7 @@
 
 import ast
 import re
+import tokenize
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ MAX_FUNCTION_LINES = 50
 VENDOR = re.compile(
     r"mineru|telegram|crossref|ieee|arxiv|openalex|openaire|unpaywall|pubmed|europe_?pmc"
     r"|semantic.?scholar|openreview|zotero|zenodo|core\.ac\.uk"
-    r"|anthropic|claude|openai|gpt|gemini|google|deepseek|qwen|feishu|lark|babeldoc|magpie",
+    r"|anthropic|claude|openai|chatgpt|gpt|gemini|google|deepseek|qwen|feishu|lark|babeldoc|magpie",
     re.IGNORECASE,
 )
 PY_FILES = sorted(p for p in SRC.rglob("*.py") if "migrations" not in p.parts)
@@ -50,7 +51,7 @@ def test_flow_code_never_names_a_vendor(path: Path):
 DOMAIN_VENDOR = re.compile(
     r"mineru|telegram|zotero|zenodo|crossref|openalex|openaire|unpaywall|pubmed|europe_?pmc"
     r"|semantic.?scholar|openreview|core\.ac\.uk"
-    r"|anthropic|claude|openai|gpt|gemini|google|deepseek|qwen|feishu|飞书|lark|babeldoc|magpie",
+    r"|anthropic|claude|openai|chatgpt|gpt|gemini|google|deepseek|qwen|feishu|飞书|lark|babeldoc|magpie",
     re.IGNORECASE,
 )
 DOMAIN_FILES = sorted((SRC / "domain").rglob("*.py"))
@@ -71,3 +72,15 @@ def test_no_print_in_library_code():
             and node.func.id == "print"
         ]
         assert calls == [], path
+
+
+def test_no_lint_or_type_suppressions():
+    forbidden = re.compile(r"#\s*(?:noqa\b|type:\s*ignore\b)")
+    for path in (*SRC.rglob("*.py"), *SRC.parents[1].joinpath("tests").rglob("*.py")):
+        with path.open("rb") as source:
+            violations = [
+                token.start[0]
+                for token in tokenize.tokenize(source.readline)
+                if token.type == tokenize.COMMENT and forbidden.match(token.string)
+            ]
+        assert not violations, (path, violations)

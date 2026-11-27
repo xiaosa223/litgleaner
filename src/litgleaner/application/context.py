@@ -13,7 +13,7 @@ from litgleaner.domain.chunker import ChunkerConfig
 from litgleaner.domain.embedding import EmbeddingSettings
 from litgleaner.domain.glossary import Glossary
 from litgleaner.domain.identity import Alias
-from litgleaner.domain.language import LanguageCode
+from litgleaner.domain.language import LanguageCode, UILanguageCode
 from litgleaner.domain.memory_policy import MemoryPolicy
 from litgleaner.domain.outline import TopicOutlineSettings
 from litgleaner.domain.relate_settings import RelateSettings
@@ -55,7 +55,7 @@ class RuntimeSettings:
     assess_token_budget: int
     chunker: ChunkerConfig
     timezone: ZoneInfo
-    ui_language: LanguageCode = "zh-CN"
+    ui_language: UILanguageCode = "zh-CN"
     reading_language: LanguageCode = "zh-CN"
     survey: SurveySettings = field(default_factory=SurveySettings)
     survey_sources_version: str = ""

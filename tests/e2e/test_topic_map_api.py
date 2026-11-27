@@ -69,8 +69,12 @@ def test_preview_only_reads_current_facts_and_never_calls_or_enqueues_models(map
     assert initial["result"] is None and set(initial["ungrouped"]) == set(ids)
 
 
-def test_confirm_is_idempotent_and_generates_cleaned_groups_with_one_billed_call(map_ui):
+@pytest.mark.parametrize("tag,label", [("zh-CN", "简体中文"), ("fr", "French")])
+def test_confirm_is_idempotent_and_generates_cleaned_groups_with_one_billed_call(
+    map_ui, tag, label
+):
     harness, client, csrf, ids = map_ui
+    harness.ctx = replace(harness.ctx, settings=replace(harness.ctx.settings, reading_language=tag))
     plan = _preview(client, csrf)
     first = _queue(client, csrf, plan["plan_hash"])
     assert first.status_code == 200
@@ -81,6 +85,8 @@ def test_confirm_is_idempotent_and_generates_cleaned_groups_with_one_billed_call
     done = client.get(f"{BASE}/jobs/{first.json()['job_key']}").json()
     assert done["status"] == "done" and done["cost_usd"] == pytest.approx(0.001)
     saved = done["result"]
+    assert saved["reading_language"] == tag
+    assert label in next(call.system for call in harness.llm.calls if call.task == "map")
     # FakeLLM 返回五组；只有三篇论文，两个空组经领域规则清理。
     assert len(saved["groups"]) == 3 and all(group["paper_ids"] for group in saved["groups"])
     assert {id_ for group in saved["groups"] for id_ in group["paper_ids"]} == set(ids)

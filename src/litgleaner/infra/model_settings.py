@@ -4,14 +4,16 @@ import uuid
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import replace
+from typing import get_args
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import ValidationError
 
 from litgleaner.domain.errors import ConfigError, InvalidRequest
-from litgleaner.infra.config import AdapterConfig, LLMTask, LoadedConfig
+from litgleaner.infra.config import CHATGPT_PLAN_PROTOCOL, AdapterConfig, LLMTask, LoadedConfig
 from litgleaner.infra.config_overlay import LocalOverlay
 from litgleaner.ports.model_settings import (
+    USER_INITIATED_TASKS,
     CatalogDraft,
     ModelDraft,
     ModelProviderView,
@@ -21,21 +23,7 @@ from litgleaner.ports.model_settings import (
 )
 from litgleaner.ports.secrets import SecretStore
 
-TASKS: tuple[ModelTask, ...] = (
-    "triage",
-    "extract",
-    "assess",
-    "translate",
-    "ask",
-    "map",
-    "outline",
-    "relate",
-    "draft",
-    "guide",
-    "evaluate",
-    "profile",
-    "review",
-)
+TASKS: tuple[ModelTask, ...] = get_args(ModelTask)
 
 
 class SecretOverlay:
@@ -61,14 +49,21 @@ def _safe_url(value: object) -> str | None:
     return urlunsplit((url.scheme, url.netloc.rsplit("@", 1)[-1], url.path, "", ""))
 
 
-def _provider(name: str, provider: AdapterConfig, secrets: SecretStore) -> ModelProviderView:
-    key = next((secrets.get(item) for item in provider.credentials_env), None)
+def _provider(
+    name: str, provider: AdapterConfig, secrets: SecretStore, subscription_ready: bool
+) -> ModelProviderView:
+    subscription = provider.adapter == CHATGPT_PLAN_PROTOCOL
+    key = (
+        None
+        if subscription
+        else next((secrets.get(item) for item in provider.credentials_env), None)
+    )
     return ModelProviderView(
         name,
         provider.adapter,
         provider.enabled,
         _safe_url(provider.options.get("base_url")),
-        bool(key),
+        subscription_ready if subscription else bool(key),
         key[-4:] if key and len(key) > 4 else None,
         provider.adapter.startswith("fake_"),
     )
@@ -80,6 +75,8 @@ def _task_prices(
     if not provider_name or not model:
         return None, None
     provider = config.llm.providers.get(provider_name)
+    if provider and provider.adapter == CHATGPT_PLAN_PROTOCOL:
+        return None, None
     prices = provider.options.get("prices") if provider else None
     entry = prices.get(model) if isinstance(prices, Mapping) else None
     if (
@@ -92,14 +89,26 @@ def _task_prices(
 
 
 def settings_view(
-    config: LoadedConfig, secrets: SecretStore, protocols: tuple[str, ...], ready: set[str]
+    config: LoadedConfig,
+    secrets: SecretStore,
+    protocols: tuple[str, ...],
+    ready: set[str],
+    *,
+    subscription_ready: bool = False,
 ) -> ModelSettingsView:
-    providers = tuple(_provider(name, item, secrets) for name, item in config.llm.providers.items())
+    providers = tuple(
+        _provider(name, item, secrets, subscription_ready)
+        for name, item in config.llm.providers.items()
+    )
     by_name = {provider.name: provider for provider in providers}
     tasks = []
     for name in TASKS:
         task = config.llm.tasks.get(name)
         selected = config.llm.local_agents.selected if name == "ask" else None
+        provider = by_name.get(task.provider) if task else None
+        logged_out = bool(
+            provider and provider.protocol == CHATGPT_PLAN_PROTOCOL and not subscription_ready
+        )
         demonstration = bool(
             task and task.provider in by_name and by_name[task.provider].demonstration
         )
@@ -115,7 +124,7 @@ def settings_view(
                 (config.llm.local_agents.model or "default")
                 if selected
                 else (task.model if task else None),
-                name in ready and (bool(selected) or not demonstration),
+                name in ready and (bool(selected) or not (demonstration or logged_out)),
                 demonstration and not selected,
                 task.daily_budget_usd if task else None,
                 in_price,
@@ -189,6 +198,11 @@ def prepare(
 ) -> tuple[LoadedConfig, str | None]:
     if draft.protocol not in protocols or not draft.tasks:
         raise InvalidRequest("model_settings_invalid")
+    subscription = draft.protocol == CHATGPT_PLAN_PROTOCOL
+    if subscription and set(draft.tasks) - set(USER_INITIATED_TASKS):
+        raise InvalidRequest("subscription_background_task_unsupported")
+    if subscription and draft.api_key is not None:
+        raise InvalidRequest("subscription_api_key_unsupported")
     tasks = _task_settings(config, draft)
     used_by_others = [
         name
@@ -196,10 +210,16 @@ def prepare(
         if task.provider == draft.provider and name not in draft.tasks
     ]
     if used_by_others:
+        if subscription and set(used_by_others) - set(USER_INITIATED_TASKS):
+            raise InvalidRequest("subscription_background_task_unsupported")
         raise InvalidRequest("model_provider_used_by_other_tasks")
     old = config.llm.providers.get(draft.provider)
     credential = f"LITGLEANER_MODEL_{uuid.uuid4().hex.upper()}" if draft.api_key else None
-    credentials = (credential,) if credential else (old.credentials_env if old else ())
+    credentials = (
+        ()
+        if subscription
+        else ((credential,) if credential else (old.credentials_env if old else ()))
+    )
     provider = AdapterConfig(
         adapter=draft.protocol,
         credentials_env=credentials,
@@ -223,10 +243,18 @@ def catalog_candidate(
     if source.protocol not in protocols:
         raise InvalidRequest("model_settings_invalid")
     old = config.llm.providers.get(source.provider)
+    subscription = source.protocol == CHATGPT_PLAN_PROTOCOL
+    if subscription and source.api_key is not None:
+        raise InvalidRequest("subscription_api_key_unsupported")
     credential = f"LITGLEANER_MODEL_{uuid.uuid4().hex.upper()}" if source.api_key else None
-    credentials = (credential,) if credential else (old.credentials_env if old else ())
+    credentials = (
+        ()
+        if subscription
+        else ((credential,) if credential else (old.credentials_env if old else ()))
+    )
     options = dict(old.options) if old and old.adapter == source.protocol else {}
-    options = {key: options[key] for key in ("base_url", "headers") if key in options}
+    keys = ("base_url", "auth_url", "token_url") if subscription else ("base_url", "headers")
+    options = {key: options[key] for key in keys if key in options}
     if source.base_url:
         options["base_url"] = source.base_url
     provider = AdapterConfig(adapter=source.protocol, credentials_env=credentials, options=options)

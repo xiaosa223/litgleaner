@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from typing import cast
 
 from ulid import ULID
 
@@ -87,6 +88,12 @@ def save(ctx: AppContext, paper_id: str, fields: Mapping[str, str]) -> MetadataV
         for field, value in cleaned.items():
             if latest.get(field, "") != value:
                 ctx.store.corrections.add(
-                    correction.Correction(str(ULID()), paper_id, field, value, ctx.now_iso())  # type: ignore[arg-type]
+                    correction.Correction(
+                        str(ULID()),
+                        paper_id,
+                        cast(correction.CorrectionField, field),
+                        value,
+                        ctx.now_iso(),
+                    )
                 )
     return view(ctx, paper_id)

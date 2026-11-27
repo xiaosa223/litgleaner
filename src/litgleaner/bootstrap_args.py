@@ -9,6 +9,8 @@ from typing import Any
 
 from litgleaner.adapters.common.capture import configured_options
 from litgleaner.adapters.fulltext.academic_browser import AcademicBrowserFullText
+from litgleaner.adapters.llm.chatgpt_plan import ChatGPTPlanLLM
+from litgleaner.adapters.llm.openai import DEFAULT_BASE_URL
 from litgleaner.adapters.secrets import SystemSecretStore
 from litgleaner.adapters.zotero.local_api import default_key_file, read_local_key, save_local_key
 from litgleaner.adapters.zotero.writer_local import ZoteroLocalLibrary
@@ -16,13 +18,16 @@ from litgleaner.application.context import RuntimeSettings
 from litgleaner.application.llm_gateway import Prompt
 from litgleaner.domain.chunker import ChunkerConfig
 from litgleaner.domain.embedding import EmbeddingSettings
-from litgleaner.domain.errors import ConfigError
+from litgleaner.domain.errors import AuthFailed, ConfigError
 from litgleaner.domain.hashing import stable_hash
 from litgleaner.infra.academic_browser import LocalAcademicBrowser
 from litgleaner.infra.browser_bridge import LocalBrowserBridge
-from litgleaner.infra.config import AdapterConfig, LLMTask, LoadedConfig
+from litgleaner.infra.chatgpt_oauth import TOKEN_URL, ChatGPTTokens
+from litgleaner.infra.chatgpt_quota import ChatGPTQuota
+from litgleaner.infra.config import CHATGPT_PLAN_PROTOCOL, AdapterConfig, LLMTask, LoadedConfig
 from litgleaner.ports.browser_bridge import AcademicBrowser, BrowserBridge
 from litgleaner.ports.fulltext import FullTextProvider
+from litgleaner.ports.llm import LLM
 from litgleaner.ports.secrets import SecretStore
 from litgleaner.ports.source_capture import SourceRecipe
 
@@ -41,6 +46,7 @@ class BuildArgs:
     secrets: SecretStore | None = None
     browser_bridge: BrowserBridge | None = None
     academic_browser: AcademicBrowser | None = None
+    data_dir: Path | None = None
     seen: dict[str, bool] = field(default_factory=dict, repr=False, compare=False)
     contact_email: str | None = field(
         default_factory=lambda: os.environ.get(CONTACT_EMAIL) or None, init=False
@@ -160,12 +166,21 @@ def build_adapter[T](
     recipes: dict[str, SourceRecipe] | None = None,
     browser_bridge: BrowserBridge | None = None,
     academic_browser: AcademicBrowser | None = None,
+    data_dir: Path | None = None,
 ) -> T:
     factory = pick(registry, kind, config.adapter)
     credentials = {env: env for env in config.credentials_env}
     optional = frozenset(config.optional_env)
     args = BuildArgs(
-        name, config.options, root, credentials, optional, secrets, browser_bridge, academic_browser
+        name,
+        config.options,
+        root,
+        credentials,
+        optional,
+        secrets,
+        browser_bridge,
+        academic_browser,
+        data_dir,
     )
     result = factory(args)
     if recipes is not None:
@@ -200,6 +215,35 @@ def _llm_key(args: BuildArgs) -> str | None:
     return key
 
 
+def chatgpt_plan(args: BuildArgs) -> ChatGPTPlanLLM:
+    directory = args.data_dir or args.root / "data"
+    tokens = ChatGPTTokens(args.secrets or SystemSecretStore(), args.options, directory=directory)
+    base = args.options.get("base_url") or DEFAULT_BASE_URL
+    if tokens.token_url == TOKEN_URL and (
+        not isinstance(base, str) or base.rstrip("/") != DEFAULT_BASE_URL
+    ):
+        raise ConfigError("subscription_endpoint_invalid")
+    quota = ChatGPTQuota(directory, args.name)
+    return ChatGPTPlanLLM(args.name, args.options, tokens.access_token, quota.reserve)
+
+
+def build_model_adapter(
+    registry: Mapping[str, Callable[[BuildArgs], LLM]],
+    config: LoadedConfig,
+    name: str,
+    secrets: SecretStore | None,
+) -> LLM:
+    return build_adapter(
+        registry,
+        "大模型",
+        name,
+        config.llm.providers[name],
+        config.root,
+        secrets=secrets,
+        data_dir=config.database_path.parent,
+    )
+
+
 def llm_provider_version(task: LLMTask, provider: AdapterConfig) -> str:
     payload = {
         "name": task.provider,
@@ -214,6 +258,11 @@ def llm_provider_version(task: LLMTask, provider: AdapterConfig) -> str:
 def has_declared_llm_key(
     name: str, config: AdapterConfig, secrets: SecretStore | None = None
 ) -> bool:
+    if config.adapter == CHATGPT_PLAN_PROTOCOL:
+        try:
+            return ChatGPTTokens(secrets or SystemSecretStore(), config.options).logged_in()
+        except (AuthFailed, ConfigError):
+            return False
     if not config.credentials_env or len(config.credentials_env) > 1:
         return True
     env = config.credentials_env[0]
@@ -221,6 +270,16 @@ def has_declared_llm_key(
         return True
     logger.warning("大模型提供方 %s 未配置密钥 %s，领读器暂不挂载对应任务路由", name, env)
     return False
+
+
+def mount_llm(
+    name: str, config: AdapterConfig, secrets: SecretStore | None, allow_missing: bool
+) -> bool:
+    return config.enabled and (
+        not allow_missing
+        or config.adapter == CHATGPT_PLAN_PROTOCOL
+        or has_declared_llm_key(name, config, secrets)
+    )
 
 
 def _survey_sources_version(config: LoadedConfig) -> str:

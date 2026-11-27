@@ -16,6 +16,8 @@ from litgleaner.ports.model_settings import (
     ModelSettings,
     ModelSettingsView,
     ModelTask,
+    SubscriptionAuthView,
+    SubscriptionLoginView,
 )
 from litgleaner.server.runtime import Context
 from litgleaner.server.schemas import _Body
@@ -116,6 +118,8 @@ def _settings(request: Request) -> ModelSettings:
 
 
 def install_model_routes(app: FastAPI) -> None:
+    _install_subscription_routes(app)
+
     @app.get("/api/settings/models")
     def models(request: Request) -> ModelSettingsView:
         return model_setup.status(_settings(request))
@@ -141,3 +145,17 @@ def install_model_routes(app: FastAPI) -> None:
     @app.put("/api/settings/models")
     def save_model(request: Request, body: ModelBody) -> ModelSettingsView:
         return model_setup.save(_settings(request), body.draft())
+
+
+def _install_subscription_routes(app: FastAPI) -> None:
+    @app.post("/api/settings/models/chatgpt/login")
+    def login(request: Request) -> SubscriptionLoginView:
+        return _settings(request).subscription_login()
+
+    @app.get("/api/settings/models/chatgpt/status")
+    def status(request: Request) -> SubscriptionAuthView:
+        return _settings(request).subscription_status()
+
+    @app.post("/api/settings/models/chatgpt/logout")
+    def logout(request: Request) -> SubscriptionAuthView:
+        return _settings(request).subscription_logout()

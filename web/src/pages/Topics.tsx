@@ -10,6 +10,7 @@ import { DOCUMENT_ACCEPT, documentError, documentProblem, markAutoDraft, profile
 import { topicStatus, type TopicSummary } from "../topicView";
 import type { Inbox } from "../types";
 import { Modal } from "../ui";
+import { useI18n } from "../i18n";
 import { useAsync, type Async } from "../useAsync";
 import { useIndicator, usePaneSlide } from "../useMotion";
 import { QueryTab } from "./TopicQuery";
@@ -63,6 +64,7 @@ function DocumentDrop({ onGuess }: { onGuess: (form: ReturnType<typeof profileFo
 }
 
 function NewTopic({ onClose }: { onClose: () => void }) {
+  const { msg } = useI18n();
   const [form, setForm] = useState({ name: "", background: "", content: "", goals: "" });
   const [fromDocument, setFromDocument] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -85,21 +87,21 @@ function NewTopic({ onClose }: { onClose: () => void }) {
     }
   };
   return (
-    <Modal onClose={onClose} title="新建课题" width={560}>
-      <p className="tag" style={{ margin: "-6px 0 12px", fontSize: 12 }}>用你自己的话写就行，或者直接放入现成的文档自动填写。系统会据此起草检索式，并逐个解释为什么选这些词。</p>
+    <Modal onClose={onClose} title={msg.topics.createTitle} width={560}>
+      <p className="tag" style={{ margin: "-6px 0 12px", fontSize: 12 }}>{msg.topics.createLead}</p>
       <DocumentDrop onGuess={(guess) => { setForm(guess); setFromDocument(true); setMessage(null); }} />
-      <div className="form-row"><label htmlFor="t-name">课题名称</label>
-        <input id="t-name" className="field" autoFocus value={form.name} onChange={set("name")} placeholder="例如：脑电基础模型" /></div>
-      <div className="form-row"><label htmlFor="t-bg">研究背景</label>
-        <textarea id="t-bg" className="field" value={form.background} onChange={set("background")} placeholder="这个领域现在是什么情况，要解决的问题为什么重要" /></div>
-      <div className="form-row"><label htmlFor="t-ct">研究内容</label>
-        <textarea id="t-ct" className="field" value={form.content} onChange={set("content")} placeholder="打算研究什么、用什么方法；关心什么、不关心什么" /></div>
-      <div className="form-row"><label htmlFor="t-goals">研究目标（一行一个）</label>
-        <textarea id="t-goals" className="field" value={form.goals} onChange={set("goals")} placeholder={"例如：找到适合小样本的预训练方法\n比较不同通道排布下的迁移效果"} /></div>
+      <div className="form-row"><label htmlFor="t-name">{msg.topics.nameLabel}</label>
+        <input id="t-name" className="field" autoFocus value={form.name} onChange={set("name")} placeholder="e.g. EEG foundation model" /></div>
+      <div className="form-row"><label htmlFor="t-bg">{msg.topics.bgLabel}</label>
+        <textarea id="t-bg" className="field" value={form.background} onChange={set("background")} /></div>
+      <div className="form-row"><label htmlFor="t-ct">{msg.topics.ctLabel}</label>
+        <textarea id="t-ct" className="field" value={form.content} onChange={set("content")} /></div>
+      <div className="form-row"><label htmlFor="t-goals">{msg.topics.goalsLabel}</label>
+        <textarea id="t-goals" className="field" value={form.goals} onChange={set("goals")} /></div>
       <div className={`hint-line${message ? " bad" : ""}`} role="status">{message}</div>
       <div className="dialog-actions">
-        <button className="ghost" onClick={onClose}>取消</button>
-        <button className="primary" disabled={!ready || busy} onClick={() => void submit()}>{busy ? <Wait inButton>正在创建…</Wait> : fromDocument ? "创建并起草检索词" : "创建课题"}</button>
+        <button className="ghost" onClick={onClose}>{msg.common.cancel}</button>
+        <button className="primary" disabled={!ready || busy} onClick={() => void submit()}>{busy ? <Wait inButton>{msg.topics.creatingBtn}</Wait> : fromDocument ? msg.topics.createDraftBtn : msg.topics.createBtn}</button>
       </div>
     </Modal>
   );
@@ -114,6 +116,7 @@ function Goals({ topic }: { topic: Pick<TopicSummary, "goals"> }) {
 }
 
 export function Topics({ inbox }: { inbox: Async<Inbox> }) {
+  const { msg, t } = useI18n();
   const [list] = useAsync(() => topicApi.list(), []);
   const [creating, setCreating] = useState(window.location.hash === "#new");
   useEffect(() => {
@@ -123,8 +126,8 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
   }, []);
   const head = (
     <div className="screen-head">
-      <h1>课题</h1><span className="sub">调研一个方向，并持续跟踪新论文</span>
-      <button className="primary sm end" onClick={() => setCreating(true)}>新建课题</button>
+      <h1>{msg.topics.title}</h1><span className="sub">{msg.topics.subtitle}</span>
+      <button className="primary sm end" onClick={() => setCreating(true)}>{msg.topics.newTopic}</button>
     </div>
   );
   const close = () => {
@@ -132,7 +135,7 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
     if (window.location.hash) window.history.replaceState(window.history.state, "", paths.topics);
   };
   const dialog = creating && <NewTopic onClose={close} />;
-  if (list.state === "loading") return <div className="screen-in">{head}<div className="view-msg"><Wait>正在加载…</Wait></div>{dialog}</div>;
+  if (list.state === "loading") return <div className="screen-in">{head}<div className="view-msg"><Wait>{msg.common.loading}</Wait></div>{dialog}</div>;
   if (list.state === "error") return <div className="screen-in">{head}<div className="view-msg">{list.message}</div>{dialog}</div>;
   const counts = inbox.state === "ready" ? inbox.data.recommendation_counts : {};
   return (
@@ -141,9 +144,9 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
       {list.data.length === 0 && (
         <div className="empty">
           <span className="ico"><Compass size={20} aria-hidden /></span>
-          <h2>还没有课题</h2>
-          <p>写下研究背景、内容和目标，系统会找这个方向已有的论文，告诉你先读哪几篇，之后每天跟踪新论文。</p>
-          <button className="primary" onClick={() => setCreating(true)}>新建课题</button>
+          <h2>{msg.topics.emptyTitle}</h2>
+          <p>{msg.topics.emptyBody}</p>
+          <button className="primary" onClick={() => setCreating(true)}>{msg.topics.newTopic}</button>
         </div>
       )}
       {list.data.map((topic) => {
@@ -153,7 +156,7 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
           <div className="pcard-top">
             <h3>{topic.name}</h3>
             {label && <span className="badge b-state">{label}</span>}
-            <span className="pcard-by" style={{ marginLeft: "auto" }}>{hint ?? `${counts[topic.id] ?? 0} 篇推荐`}</span>
+            <span className="pcard-by" style={{ marginLeft: "auto" }}>{hint ?? t(msg.topics.recommendedCount, { n: counts[topic.id] ?? 0 })}</span>
           </div>
           <Goals topic={topic} />
         </button>
@@ -168,21 +171,26 @@ type Tab = "query" | "survey" | "route" | "map" | "desk" | "export" | "rubric" |
 const TAB_ORDER: Tab[] = ["survey", "route", "map", "desk", "export", "query", "rubric", "papers", "settings"];
 
 export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: Async<Inbox>; reload: () => void }) {
+  const { msg, t } = useI18n();
   const hash = useLocationHash();
   const chosen = TAB_ORDER.find(tab => tab === hash) ?? null;
   const setTab = (tab: Tab) => { if (tab !== chosen) navigate(paths.topic(topicId) + "#" + tab); };
   const [list, reloadList] = useAsync(() => topicApi.list(), [topicId]);
   const tabsRef = useIndicator<HTMLDivElement>();
   const panesRef = usePaneSlide<HTMLDivElement>(TAB_ORDER, chosen);
-  const crumb = <div className="crumb"><a href={paths.topics} onClick={(e) => { e.preventDefault(); navigate(paths.topics); }}><ChevronLeft size={14} aria-hidden />课题</a></div>;
-  if (list.state === "loading") return <div className="screen-in">{crumb}<div className="view-msg"><Wait>正在加载…</Wait></div></div>;
+  const crumb = <div className="crumb"><a href={paths.topics} onClick={(e) => { e.preventDefault(); navigate(paths.topics); }}><ChevronLeft size={14} aria-hidden />{msg.topics.title}</a></div>;
+  if (list.state === "loading") return <div className="screen-in">{crumb}<div className="view-msg"><Wait>{msg.common.loading}</Wait></div></div>;
   if (list.state === "error") return <div className="screen-in">{crumb}<div className="view-msg">{list.message}</div></div>;
   const topic = list.data.find((t) => t.id === topicId);
   if (!topic) {
-    return <div className="screen-in">{crumb}<div className="empty"><h2>没有找到这个课题</h2><p>课题文件可能被删除或改名了。</p></div></div>;
+    return <div className="screen-in">{crumb}<div className="empty"><h2>{msg.topics.notFoundTitle}</h2><p>{msg.topics.notFoundBody}</p></div></div>;
   }
   const count = inbox.state === "ready" ? inbox.data.recommendation_counts[topic.id] ?? 0 : 0;
-  const labels: Record<Tab, string> = { survey: "调研进度", route: "阅读路线", map: "课题地图", desk: "台面", export: "对比与综述", query: "检索词", rubric: "评分准则", papers: `每日推荐 ${count}`, settings: "课题设置" };
+  const labels: Record<Tab, string> = {
+    survey: msg.topics.tabs.survey, route: msg.topics.tabs.route, map: msg.topics.tabs.map,
+    desk: msg.topics.tabs.desk, export: msg.topics.tabs.export, query: msg.topics.tabs.query,
+    rubric: msg.topics.tabs.rubric, papers: t(msg.topics.tabs.papers, { n: count }), settings: msg.topics.tabs.settings,
+  };
   const tabs = TAB_ORDER.map((key): [Tab, string] => [key, labels[key]]);
   const tab = chosen ?? (topic.terms === 0 ? "query" : "survey");
   const { label } = topicStatus(topic);

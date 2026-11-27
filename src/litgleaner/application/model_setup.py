@@ -1,22 +1,25 @@
 """首次模型操作的配置与真实能力探测；只发送固定的短测试内容。"""
 
-from contextlib import suppress
-from dataclasses import dataclass
+from contextlib import closing, suppress
+from dataclasses import dataclass, replace
 
 from jsonschema import Draft202012Validator
 
 from litgleaner.application.context import AppContext
-from litgleaner.domain.errors import BudgetExceeded, InvalidRequest, LitGleanerError
+from litgleaner.application.llm_gateway import Prompt, TaskRoute
+from litgleaner.domain.errors import BudgetExceeded, InvalidRequest, LitGleanerError, ModelUsage
 from litgleaner.ports.llm import (
     LLM,
     LLMCall,
     LLMRequest,
+    LLMResponse,
     ModelCatalog,
     ModelInfo,
     StreamDone,
     TextDelta,
     TextRequest,
 )
+from litgleaner.ports.local_agents import AgentProbe
 from litgleaner.ports.model_settings import (
     CatalogDraft,
     ModelDraft,
@@ -67,7 +70,7 @@ def _record(
 
 
 def _structured(ctx: AppContext, llm: LLM, draft: ModelDraft, costs: list[float | None]) -> None:
-    ctx.llm.check_budget()
+    ctx.llm.check_budget(_TASK)
     result = llm.complete(
         LLMRequest(_TASK, draft.model, 'Return {"ok":true}.', "Connection test.", _SCHEMA)
     )
@@ -85,7 +88,7 @@ def _structured(ctx: AppContext, llm: LLM, draft: ModelDraft, costs: list[float 
 
 
 def _stream(ctx: AppContext, llm: LLM, draft: ModelDraft, costs: list[float | None]) -> None:
-    ctx.llm.check_budget()
+    ctx.llm.check_budget(_TASK)
     content = False
     done = False
     for event in llm.stream(TextRequest(_TASK, draft.model, "Reply with OK.", "Connection test.")):
@@ -131,13 +134,16 @@ def list_models(settings: ModelSettings, source: CatalogDraft) -> tuple[ModelInf
 
 
 def probe(ctx: AppContext, settings: ModelSettings, draft: ModelDraft) -> ProbeResult:
-    ctx.llm.check_budget()
     capabilities: list[str] = []
     costs: list[float | None] = []
     estimated = _estimate(draft)
     llm: LLM | None = None
     try:
         llm = settings.client(draft)
+        route = TaskRoute(llm, draft.model, Prompt(_TASK, "connection test"))
+        ctx = replace(ctx, llm=replace(ctx.llm, routes={_TASK: route}))
+        if llm.price(draft.model) is None:
+            estimated = None
         if set(draft.tasks) - {"translate"}:
             _structured(ctx, llm, draft, costs)
             capabilities.append("structured")
@@ -145,7 +151,7 @@ def probe(ctx: AppContext, settings: ModelSettings, draft: ModelDraft) -> ProbeR
             _stream(ctx, llm, draft, costs)
             capabilities.append("stream")
         return ProbeResult(True, tuple(capabilities), _total(costs), estimated)
-    except BudgetExceeded:
+    except (BudgetExceeded, InvalidRequest):
         raise
     except Exception as error:
         if isinstance(error, LitGleanerError) and (usage := error.model_usage) is not None:
@@ -165,3 +171,46 @@ def probe(ctx: AppContext, settings: ModelSettings, draft: ModelDraft) -> ProbeR
         if llm is not None:
             with suppress(Exception):
                 llm.close()
+
+
+def probe_agent(ctx: AppContext, client: LLM) -> AgentProbe:
+    with closing(client):
+        try:
+            gateway = replace(
+                ctx.llm,
+                routes={"ask": TaskRoute(client, "default", Prompt("ask", "connection test"))},
+            )
+            gateway.check_budget("ask")
+            response = client.complete(
+                LLMRequest(
+                    "ask",
+                    "default",
+                    "Return only the JSON object requested. Do not use tools.",
+                    'Connection test. Return {"ok":true}.',
+                    _SCHEMA,
+                )
+            )
+            valid = Draft202012Validator(_SCHEMA).is_valid(response.data)
+            _record_agent_probe(ctx, response, valid)
+            return AgentProbe(True) if valid else AgentProbe(False, "agent_test_failed")
+        except BudgetExceeded:
+            return AgentProbe(False, "budget_exceeded")
+        except Exception as error:
+            if isinstance(error, LitGleanerError) and error.model_usage is not None:
+                _record_agent_probe(ctx, error.model_usage, False)
+            return AgentProbe(False, "agent_test_failed")
+
+
+def _record_agent_probe(ctx: AppContext, usage: LLMResponse | ModelUsage, valid: bool) -> None:
+    ctx.store.runs.record_llm_call(
+        LLMCall(
+            "configuration_test",
+            usage.model,
+            "local-agent-probe-1",
+            usage.input_tokens,
+            usage.output_tokens,
+            usage.cost_usd,
+            valid,
+        ),
+        ctx.now_iso(),
+    )

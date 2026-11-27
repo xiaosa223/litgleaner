@@ -345,6 +345,7 @@ class Service:
 
     def stop(self) -> None:
         self.request_stop()
+        self._models.cancel_subscription_login()
         if self._ctx.academic_browser is not None:
             self._ctx.academic_browser.close()
         self._interactive_ready.set()

@@ -16,7 +16,7 @@ def test_apply_needs_whole_compare_or_transfer_answer_correct() -> None:
 
 def test_missing_or_misunderstood_never_raise_above_seen() -> None:
     for verdict in ("missing", "misunderstood"):
-        assert evaluation_level("understand", verdict, "correct") == 1  # type: ignore[arg-type]
+        assert evaluation_level("understand", verdict, "correct") == 1
 
 
 def test_treatment_by_level() -> None:

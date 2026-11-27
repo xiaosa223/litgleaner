@@ -4,7 +4,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import Literal
+from typing import Literal, TypedDict
 
 from litgleaner.domain.document import NormalizedDocument
 from litgleaner.domain.paper import Paper
@@ -27,6 +27,13 @@ class Correction:
     field: CorrectionField
     value: str  # 空串表示撤销这个字段的修正
     created_at: str
+
+
+class _PaperChanges(TypedDict, total=False):
+    title: str
+    authors: tuple[str, ...]
+    venue: str
+    published_at: str
 
 
 def _valid_date(value: str) -> bool:
@@ -59,15 +66,19 @@ def split_authors(value: str) -> tuple[str, ...]:
 
 def apply(paper: Paper, latest: Mapping[str, str]) -> Paper:
     """把每个字段最新的一条修正覆盖到显示用的论文上；空值表示沿用来源元数据。"""
-    changes: dict[str, object] = {}
+    changes: _PaperChanges = {}
     for field, value in latest.items():
         if not value:
             continue
         if field == "authors":
             changes["authors"] = split_authors(value)
-        else:
-            changes[field] = value
-    return replace(paper, **changes) if changes else paper  # type: ignore[arg-type]
+        elif field == "title":
+            changes["title"] = value
+        elif field == "venue":
+            changes["venue"] = value
+        elif field == "published_at":
+            changes["published_at"] = value
+    return replace(paper, **changes) if changes else paper
 
 
 def title_candidate(document: NormalizedDocument) -> str | None:

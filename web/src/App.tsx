@@ -19,15 +19,17 @@ import { Shell } from "./Shell";
 import { resolveTheme, type Theme } from "./theme";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ModelSetupProvider } from "./ModelSetup";
+import { I18nProvider, useI18n } from "./i18n";
 import { ToastProvider, useToast } from "./ui";
 import { useAsync } from "./useAsync";
 
 function PrefsWriteNotice() {
   const toast = useToast();
+  const { msg, t } = useI18n();
   useEffect(() => {
-    const stop = onPrefsWriteFailure((message) => toast(`偏好没有保存到本机服务：${message}`));
+    const stop = onPrefsWriteFailure((message) => toast(t(msg.common.prefsSaveFailed, { message })));
     return () => { stop(); };
-  }, [toast]);
+  }, [msg.common.prefsSaveFailed, t, toast]);
   return null;
 }
 
@@ -68,6 +70,7 @@ export function App() {
   const add = () => setAdding(true);
   return (
     <ErrorBoundary>
+    <I18nProvider>
     <ToastProvider>
     <PrefsWriteNotice />
     <ModelSetupProvider>
@@ -92,6 +95,7 @@ export function App() {
     </LibraryChatProvider>
     </ModelSetupProvider>
     </ToastProvider>
+    </I18nProvider>
     </ErrorBoundary>
   );
 }

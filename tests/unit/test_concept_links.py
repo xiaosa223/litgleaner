@@ -13,7 +13,7 @@ def _merge(id_: str, a: str, b: str) -> MergeCandidate:
 
 
 def _decide(target: str, decision: str, at: str) -> ConceptDecision:
-    return ConceptDecision(f"d-{target}-{at}", target, decision, at)  # type: ignore[arg-type]
+    return ConceptDecision(f"d-{target}-{at}", target, decision, at)
 
 
 def test_latest_decision_wins_so_users_can_change_their_mind():

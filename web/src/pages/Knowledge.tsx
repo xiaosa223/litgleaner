@@ -1,6 +1,7 @@
 import { ArrowUpRight, NotebookPen } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
+import { useI18n } from "../i18n";
 import { reviewBar } from "../knowledgeBase";
 import { paperPageLink } from "../pageLink";
 import { navigate, paths, useQueryField } from "../router";
@@ -60,6 +61,7 @@ function Notes() {
 }
 
 export function Knowledge() {
+  const { msg, ui } = useI18n();
   const [tab, setTab] = useQueryField<Tab>("tab", "concepts", TAB_ORDER, "push");
   const [version, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);
@@ -68,12 +70,12 @@ export function Knowledge() {
   const firstUse = summary !== null && summary.learning + summary.mastered === 0 && summary.pending > 0;
   const tabsRef = useIndicator<HTMLDivElement>();
   const panesRef = usePaneSlide<HTMLDivElement>(TAB_ORDER, tab);
-  const tabs: [Tab, string][] = [["concepts", "概念"], ["notes", "笔记"]];
+  const tabs: [Tab, string][] = [["concepts", ui === "en" ? "Concepts" : "概念"], ["notes", msg.reader.tabNotes]];
   return (
     <div className="screen-in">
       <div className="screen-head">
-        <h1>知识库</h1><span className="sub">你在学的概念、写过的话和笔记</span>
-        <SpaLink className="ghost head-action" href={`${paths.settings}#export`}>导出 Markdown</SpaLink>
+        <h1>{msg.knowledge.title}</h1><span className="sub">{msg.knowledge.subtitle}</span>
+        <SpaLink className="ghost head-action" href={`${paths.settings}#export`}>{ui === "en" ? "Export Markdown" : "导出 Markdown"}</SpaLink>
       </div>
       <ReviewBar summary={summary} />
       <div className="subtabs" role="tablist" ref={tabsRef}>

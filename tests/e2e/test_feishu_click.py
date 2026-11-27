@@ -54,7 +54,7 @@ def test_click_saves_paper_and_updates_card(harness: Harness):
 
     _handle_click(harness.ctx, loaded, "me", click, lambda mid, body: updates.append((mid, body)))
 
-    (saved,) = harness.ctx.library.saved  # type: ignore[union-attr]
+    (saved,) = harness.ctx.library.saved
     assert saved.key == action.paper_id
     ((message_id, body),) = updates
     assert message_id == "om_1"
@@ -64,7 +64,7 @@ def test_click_saves_paper_and_updates_card(harness: Harness):
 
     # 同一次点击重复送达：不会重复写入。
     _handle_click(harness.ctx, loaded, "me", click, lambda *_: None)
-    assert len(harness.ctx.library.saved) == 1  # type: ignore[union-attr]
+    assert len(harness.ctx.library.saved) == 1
 
 
 def test_standalone_click_keeps_business_writes_behind_the_shared_lock(harness: Harness):
