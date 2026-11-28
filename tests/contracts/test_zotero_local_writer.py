@@ -7,6 +7,7 @@
 
 import hashlib
 import json
+import os
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -302,7 +303,8 @@ def test_authorize_requires_always_allow():
 def test_key_file_is_private_and_env_wins(tmp_path: Path):
     path = tmp_path / "cfg" / "zotero-local-key"
     save_local_key(KEY, path)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert read_local_key({}, path) == KEY
     assert read_local_key({"ZOTERO_LOCAL_API_KEY": "fromenv"}, path) == "fromenv"
     assert read_local_key({}, tmp_path / "missing") is None

@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import os
 import stat
 import subprocess
 import time
@@ -70,7 +71,8 @@ def test_launch_only_passes_dedicated_profile_and_required_arguments(tmp_path, m
         "--no-default-browser-check",
         "about:blank",
     ]
-    assert stat.S_IMODE(profile.stat().st_mode) == 0o700
+    if os.name != "nt":
+        assert stat.S_IMODE(profile.stat().st_mode) == 0o700
     assert json.loads(ws.send_text.call_args.args[0])["params"] == {
         "behavior": "allowAndName",
         "downloadPath": str(downloads),

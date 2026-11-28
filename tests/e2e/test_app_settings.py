@@ -167,6 +167,7 @@ def test_restore_cli_check_apply_and_missing_flags(harness: Harness):
     snapshot = create_snapshot(
         config.database_path, config.backup_dir, keep=14, now=harness.clock()
     ).path
+    harness.ctx.store.dispose()
     runner = CliRunner()
     assert runner.invoke(app, ["restore", str(snapshot)]).exit_code == 2
     assert runner.invoke(app, ["restore", str(snapshot), "--check", "--apply"]).exit_code == 2

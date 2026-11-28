@@ -249,7 +249,7 @@ def test_discovery_detects_desktop_antigravity_without_launching_it(monkeypatch)
     monkeypatch.setattr(module, "_executable", lambda _: None)
     monkeypatch.setattr(module, "acp_executable", lambda *_args: None)
     monkeypatch.setattr(module, "process_environment", lambda _preset: {})
-    monkeypatch.setattr(Path, "is_dir", lambda p: str(p) == "/Applications/Antigravity.app")
+    monkeypatch.setattr(Path, "is_dir", lambda p: p.as_posix() == "/Applications/Antigravity.app")
     monkeypatch.setattr(
         Path, "read_bytes", lambda _: plistlib.dumps({"CFBundleShortVersionString": "1.2.3"})
     )

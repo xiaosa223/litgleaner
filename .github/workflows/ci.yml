@@ -15,6 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        shard: [0, 1, 2, 3]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -22,11 +23,20 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync --locked
-      - run: uv run ruff format --check src tests
-      - run: uv run ruff check src tests
-      - run: uv run mypy
-      - run: uv run lint-imports
-      - run: uv run pytest -q
+      - if: matrix.shard == 0
+        run: uv run ruff format --check src tests
+      - if: matrix.shard == 0
+        run: uv run ruff check src tests
+      - if: matrix.shard == 0
+        run: uv run mypy
+      - if: matrix.shard == 0
+        run: uv run lint-imports
+      - run: >
+          uv run python -c
+          "import pathlib, pytest, sys;
+          files = [str(p) for p in sorted(pathlib.Path('tests').rglob('test_*.py'))][int(sys.argv[1])::4];
+          raise SystemExit(pytest.main(['-q', *files]))"
+          ${{ matrix.shard }}
 
   web:
     runs-on: ubuntu-latest

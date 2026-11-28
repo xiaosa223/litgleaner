@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -36,6 +37,8 @@ def test_invalid_environment_font_is_not_served(tmp_path, monkeypatch, kind):
         target.write_bytes(b"secret")
         font.symlink_to(target)
     elif kind == "unreadable":
+        if os.name == "nt":
+            pytest.skip("Windows chmod does not clear owner read bit")
         font.write_bytes(b"secret")
         font.chmod(0)
     elif kind == "unknown":

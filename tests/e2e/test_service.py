@@ -1,5 +1,6 @@
 """常驻服务：真实端口上的领读器接口，加上和命令行共用运行锁的定时调度。"""
 
+import os
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -63,7 +64,8 @@ def test_browser_is_opened_via_private_file_not_token_in_argv(tmp_path, monkeypa
     monkeypatch.chdir(tmp_path)
     path = open_in_browser(url, Path("data"))
 
-    assert path.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":
+        assert path.stat().st_mode & 0o777 == 0o600
     assert "secret-token" in path.read_text(encoding="utf-8")
     assert opened == [path.as_uri()]
     assert "secret-token" not in opened[0]

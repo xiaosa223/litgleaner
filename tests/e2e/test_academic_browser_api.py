@@ -1,3 +1,4 @@
+import os
 from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import Mock
@@ -63,7 +64,8 @@ def test_school_search_and_settings_persist_with_patch_semantics(academic_api, t
     saved = client.put(f"{API}/settings", headers=headers, json={"institution": None}).json()
     assert saved["institution"] is None and saved["carsi_enabled"] and not saved["auto_launch"]
     assert LocalAcademicBrowser(tmp_path).status() == browser.status()
-    assert (tmp_path / "academic-browser.json").stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":
+        assert (tmp_path / "academic-browser.json").stat().st_mode & 0o777 == 0o600
 
 
 def test_open_dispatches_only_authenticated_known_targets(academic_api, monkeypatch):

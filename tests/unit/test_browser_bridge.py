@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import struct
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -27,7 +28,8 @@ def test_offline_acquisition_does_not_wait_and_pairing_survives_restart(tmp_path
     )
     bridge.attach_service("http://127.0.0.1:1000", "instance")
     _, token, _ = bridge.pairing_info()
-    assert bridge.bridge_file.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":
+        assert bridge.bridge_file.stat().st_mode & 0o777 == 0o600
     assert bridge.verify_token(token)
     assert not bridge.verify_token(token + "x")
     assert bridge.poll_next(0, client_label="test") == (None, False)
@@ -135,8 +137,10 @@ def test_native_host_registration_matches_extension_manifest(tmp_path):
     manifest = json.loads((directory / f"{NATIVE_HOST_NAME}.json").read_text())
     assert manifest["allowed_origins"] == [f"chrome-extension://{EXTENSION_ID}/"]
     wrapper = Path(manifest["path"])
-    assert "litgleaner.browser_host --bridge-file" in wrapper.read_text()
-    assert wrapper.stat().st_mode & 0o700 == 0o700
+    wrapper_text = wrapper.read_text(encoding="utf-8")
+    assert "litgleaner.browser_host" in wrapper_text and "--bridge-file" in wrapper_text
+    if os.name != "nt":
+        assert wrapper.stat().st_mode & 0o700 == 0o700
 
 
 def test_native_host_stdio_discovery(tmp_path):

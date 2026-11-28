@@ -9,13 +9,15 @@ from litgleaner.infra.db.search_index import register_search_functions
 
 engine = create_engine(context.config.attributes["database_url"])
 event.listen(engine, "connect", register_search_functions)
-with engine.connect() as connection:
-    context.configure(
-        connection=connection,
-        target_metadata=metadata,
-        render_as_batch=True,
-        include_object=include_schema_object,
-    )
-    with context.begin_transaction():
-        context.run_migrations()
-engine.dispose()
+try:
+    with engine.connect() as connection:
+        context.configure(
+            connection=connection,
+            target_metadata=metadata,
+            render_as_batch=True,
+            include_object=include_schema_object,
+        )
+        with context.begin_transaction():
+            context.run_migrations()
+finally:
+    engine.dispose()

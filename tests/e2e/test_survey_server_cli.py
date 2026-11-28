@@ -1,6 +1,7 @@
 """调研 HTTP/CLI 合同；可计数来源与模型均离线，不运行调研阶段。"""
 
 import json
+import re
 from dataclasses import replace
 
 import pytest
@@ -363,7 +364,8 @@ def test_cli_can_preview_without_model_configuration_but_cannot_confirm(survey_c
 def test_cli_plan_option_requires_execute(survey_cli):
     _, source, _ = survey_cli
     result = _cli(survey_cli, "--plan", "anything")
-    assert result.exit_code == 2 and "--execute" in result.output and not source.calls
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert result.exit_code == 2 and "--execute" in plain and not source.calls
 
 
 @pytest.mark.parametrize("change", ["topic", "language", "model"])
