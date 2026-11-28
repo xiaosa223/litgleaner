@@ -82,6 +82,7 @@ export function agentStatus(agent: LocalAgent): string {
 
 export function agentProbeMessage(code: string | null): string {
   if (code === "budget_exceeded") return "今日模型额度已达上限。可以在模型设置中调整额度，或明天再试。";
+  if (code === "local_agent_tool_call_blocked") return "本机 Agent 尝试调用外部工具，已按安全策略立即中止并丢弃输出。请切回 API 或改用纯问答模式。";
   if (code?.includes("not_installed") || code?.includes("not_found") || code === "agent_unavailable") return "这个 Agent 当前无法连接。请确认已安装并刷新列表，再试一次。";
   if (code?.includes("unsupported")) return "这个 Agent 的问答接入尚未开放。可以先使用 API 模型。";
   if (code?.includes("disabled")) return "请先启用这个 Agent，再验证连接。";

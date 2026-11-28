@@ -14,6 +14,9 @@ from typing import Any, Literal
 from pydantic import Field
 
 from litgleaner.adapters.common.options import parse_options
+from litgleaner.adapters.llm.acp import AcpLLM
+from litgleaner.adapters.llm.acp_presets import AGENTS, PRESETS, process_environment
+from litgleaner.adapters.llm.acp_presets import executable as acp_executable
 from litgleaner.adapters.llm.base import parse_json_object
 from litgleaner.adapters.llm.local_agent_args import (
     AgentId,
@@ -61,8 +64,11 @@ _PRESETS = (
     ("antigravity", "Antigravity"),
     ("hermes", "Hermes"),
     ("qoder", "Qoder"),
+    ("acp_codex", "Codex ACP"),
+    ("acp_claude", "Claude Code ACP"),
+    ("acp_dsh", "DeepSeek Harness ACP"),
 )
-_SUPPORTED = frozenset({"claude", "codex", "qoder"})
+_SUPPORTED = frozenset({"claude", "codex", "qoder", *AGENTS})
 _QODER_COMMANDS = ("qodercli", "qoderclicn", "qoder", "qodercn")
 
 
@@ -88,6 +94,10 @@ def _executable(command: str) -> str | None:
 
 
 def _agent_executable(agent: str) -> str | None:
+    if agent in AGENTS:
+        preset = AGENTS[agent]
+        command = PRESETS[preset][0]
+        return _executable(command) or acp_executable(command, process_environment(preset))
     commands = _QODER_COMMANDS if agent == "qoder" else (agent,)
     return next((path for command in commands if (path := _executable(command))), None)
 
@@ -172,6 +182,7 @@ class LocalAgentOptions(FrozenModel):
     timeout_seconds: float = Field(default=180, gt=0, le=1800)
     max_output_bytes: int = Field(default=2_000_000, ge=4096, le=10_000_000)
     idle_seconds: float = Field(default=600, gt=0, le=86400)
+    data_dir: str | None = None
 
 
 def close_local_agents() -> None:
@@ -184,6 +195,7 @@ class LocalAgentLLM:
     def __init__(self, name: str, options: Mapping[str, Any], api_key: str | None = None) -> None:
         self.name = name
         self._options = parse_options(LocalAgentOptions, options, name)
+        self._acp = self._build_acp()
         self._codex = CodexAppServer(
             idle_seconds=self._options.idle_seconds, line_limit=self._options.max_output_bytes
         )
@@ -191,6 +203,21 @@ class LocalAgentLLM:
             idle_seconds=self._options.idle_seconds, limit=self._options.max_output_bytes
         )
         WARM.recycle_all()
+
+    def _build_acp(self) -> AcpLLM | None:
+        preset = AGENTS.get(self._options.agent)
+        if preset is None:
+            return None
+        directory = Path(self._options.data_dir) if self._options.data_dir else None
+        return AcpLLM(
+            self.name,
+            {
+                "preset": preset,
+                "timeout_seconds": self._options.timeout_seconds,
+                "max_output_bytes": self._options.max_output_bytes,
+            },
+            data_dir=directory,
+        )
 
     def price(self, model: str) -> None:
         return None
@@ -200,6 +227,8 @@ class LocalAgentLLM:
         self._standby.recycle()
 
     def close(self) -> None:
+        if self._acp is not None:
+            self._acp.close()
         self._codex.close()
         self._standby.close()
 
@@ -215,6 +244,8 @@ class LocalAgentLLM:
         executable = self._executable(request)
         effort, timeout = self._options.reasoning_effort, self._options.timeout_seconds
         agent = self._options.agent
+        if agent not in {"codex", "claude", "qoder"}:
+            raise PermanentError("请通过 ACP 连接此 Agent")
         try:
             if agent == "codex":
                 return (
@@ -229,6 +260,8 @@ class LocalAgentLLM:
             raise PermanentError("无法启动本机 Agent，请在终端检查安装后重新检测") from None
 
     def _reply(self, request: LLMRequest | TextRequest) -> _Reply:
+        if self._acp is not None:
+            return self._acp._reply(request)
         turn = self._turn(request)
         while True:
             try:
@@ -266,6 +299,9 @@ class LocalAgentLLM:
         yield StreamDone(reply.model, reply.input_tokens, reply.output_tokens, None)
 
     def complete_stream(self, request: LLMRequest) -> Iterator[StructuredEvent]:
+        if self._acp is not None:
+            yield from self._acp.complete_stream(request)
+            return
         yield Thinking()
         turn = self._turn(request)
         try:

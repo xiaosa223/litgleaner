@@ -349,7 +349,10 @@ def zotero_status(config: LoadedConfig) -> list[str]:
 
 def local_agent_options(config: LoadedConfig) -> dict[str, Any]:
     prefs = config.llm.local_agents
-    options: dict[str, Any] = {"agent": prefs.selected}
+    options: dict[str, Any] = {
+        "agent": prefs.selected,
+        "data_dir": str(config.database_path.parent),
+    }
     if prefs.reasoning_effort is not None:
         options["reasoning_effort"] = prefs.reasoning_effort
     return options

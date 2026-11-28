@@ -282,6 +282,42 @@ def check_snapshot(snapshot: Path) -> SnapshotCheck:
         return _check_copy(copy)
 
 
+def apply_snapshot(
+    snapshot: Path, database: Path, backup_dir: Path, *, keep: int, now: datetime
+) -> SnapshotCheck:
+    if keep < 1:
+        raise ValueError("keep 至少为 1")
+    with _backup_lock(backup_dir):
+        report = check_snapshot(snapshot)
+        if not report.ok:
+            raise LitGleanerError("恢复检查失败：" + "；".join(report.problems))
+        database.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".restore-", suffix=".db", dir=database.parent
+        )
+        os.close(descriptor)
+        staged = Path(temporary)
+        try:
+            shutil.copyfile(snapshot, staged)
+            if report.needs_upgrade and (
+                upgrade_problems := _upgrade_problems(staged, report.row_counts)
+            ):
+                raise LitGleanerError("恢复升级失败：" + "；".join(upgrade_problems))
+            _, _, problems = _inspect(staged)
+            if problems:
+                raise LitGleanerError("恢复副本检查失败：" + "；".join(problems))
+            if database.is_file():
+                _create_snapshot(database, backup_dir, keep=keep, now=now, label="pre-restore")
+            os.replace(staged, database)
+            for suffix in ("-wal", "-shm"):
+                Path(str(database) + suffix).unlink(missing_ok=True)
+            return report
+        finally:
+            staged.unlink(missing_ok=True)
+            for suffix in ("-wal", "-shm"):
+                Path(str(staged) + suffix).unlink(missing_ok=True)
+
+
 def _has_tables(database: Path) -> bool:
     if not database.is_file():
         return False

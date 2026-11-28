@@ -12,7 +12,7 @@ from litgleaner.adapters.llm.base import relax_schema, schema_instruction
 from litgleaner.domain.errors import PermanentError
 from litgleaner.ports.llm import LLMImage, LLMRequest, TextRequest
 
-AgentId = Literal["codex", "claude", "qoder"]
+AgentId = Literal["codex", "claude", "qoder", "acp_codex", "acp_claude", "acp_dsh"]
 CliAgent = Literal["claude", "qoder"]
 
 _CODEX_MODELS = (

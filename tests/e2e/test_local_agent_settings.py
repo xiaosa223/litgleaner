@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from litgleaner import bootstrap, service_models
+from litgleaner import bootstrap, service_agents, service_models
 from litgleaner.application import qa
 from litgleaner.domain.reading import NewAnnotation
 from litgleaner.infra.config import load_config
@@ -59,7 +59,7 @@ def agent_ui(harness, monkeypatch):
         ),
     )
     monkeypatch.setattr(service_models, "discover_agents", lambda: items)
-    monkeypatch.setattr(service_models, "LocalAgentLLM", lambda *args: peer)
+    monkeypatch.setattr(service_agents, "LocalAgentLLM", lambda *args: peer)
     monkeypatch.setattr(bootstrap, "LocalAgentLLM", lambda *args: peer)
     ui = connected(harness)
     ui.peer = peer

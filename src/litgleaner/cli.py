@@ -120,12 +120,16 @@ def backup(config: ConfigOption = _DEFAULT_CONFIG) -> None:
 def restore(
     snapshot: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="快照文件")],
     check: Annotated[bool, typer.Option("--check", help="在临时目录里演练还原并校验")] = False,
+    apply: Annotated[bool, typer.Option("--apply", help="备份当前数据库并应用快照")] = False,
+    config: ConfigOption = _DEFAULT_CONFIG,
 ) -> None:
-    """恢复演练：在临时目录还原快照，校验完整性、迁移版本和行数，不改动正在用的数据库。"""
-    if not check:
+    """演练或应用数据库快照；应用前必须停止服务与流水线。"""
+    if check and apply:
+        raise typer.BadParameter("--check 与 --apply 不能同时使用")
+    if not check and not apply:
         typer.secho("目前只支持 --check 演练；不会覆盖正在使用的数据库", fg="red", err=True)
         raise typer.Exit(2)
-    report = check_snapshot(snapshot)
+    report = cli_shared.restore_apply(snapshot, config) if apply else check_snapshot(snapshot)
     _echo(f"迁移版本\t{report.revision or '未知'}")
     for table, count in report.row_counts.items():
         _echo(f"{table}\t{count}")
@@ -136,7 +140,7 @@ def restore(
     if not report.ok:
         _echo("演练失败")
         raise typer.Exit(1)
-    _echo("演练通过")
+    _echo("恢复完成，原数据库已保留安全快照" if apply else "演练通过")
 
 
 @app.command()
@@ -187,7 +191,7 @@ def doctor(config: ConfigOption = _DEFAULT_CONFIG) -> None:
     """检查配置、数据库、密钥和主题状态。"""
     loaded = _config(config)
     problems = missing_credentials(loaded)
-    warnings = [*fake_adapters(loaded), *missing_optional(loaded)]
+    warnings = [*fake_adapters(loaded), *missing_optional(loaded), *cli_shared.acp_warnings(loaded)]
     if not is_up_to_date(loaded.database_url):
         problems.append("数据库不是最新版本，请执行 litgleaner db upgrade")
     else:

@@ -366,6 +366,12 @@ export const api = {
   }>("/api/settings/embeddings"),
   autostart: () => get<{ enabled: boolean; supported: boolean; platform: string; reason: string | null }>("/api/settings/autostart"),
   saveAutostart: (enabled: boolean) => send<{ enabled: boolean; supported: boolean; platform: string; reason: string | null }>("PUT", "/api/settings/autostart", { enabled }),
+  versionInfo: (refresh = false) => get<VersionSettingsView>(`/api/settings/version${refresh ? "?refresh=true" : ""}`),
+  saveVersionCheck: (checkEnabled: boolean) =>
+    send<VersionSettingsView>("PUT", "/api/settings/version", { check_enabled: checkEnabled }),
+  dataDir: () => get<DataDirView>("/api/settings/data-dir"),
+  saveDataDir: (body: { path: string; copy_existing: boolean }) =>
+    send<DataDirView>("PUT", "/api/settings/data-dir", body),
   reembed: () => send<{ created: number; reused: number; skipped: number }>("POST", "/api/settings/embeddings/reembed", {}),
   venues: () => get<VenueCatalogView>("/api/settings/venues"),
   venueSync: () => get<VenueSyncStatus>("/api/venues/sync"),
@@ -404,6 +410,23 @@ export interface BrowserBridgeStatus {
   proxy_url_template: string | null;
   wait_when_disconnected: boolean;
   missing_count: number;
+}
+
+export interface VersionSettingsView {
+  current_version: string;
+  check_enabled: boolean;
+  latest_version: string | null;
+  update_available: boolean;
+  release_url: string | null;
+  checked_at: string | null;
+  error: string | null;
+}
+
+export interface DataDirView {
+  current_path: string;
+  configured_path: string | null;
+  default_path: string;
+  restart_required: boolean;
 }
 
 export interface AcademicSchoolEntry {

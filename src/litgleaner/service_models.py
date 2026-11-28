@@ -4,11 +4,10 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from litgleaner.adapters.llm.local_agent import LocalAgentLLM, discover_agents
+from litgleaner.adapters.llm.local_agent import discover_agents
 from litgleaner.application import embeddings
 from litgleaner.application.context import AppContext
 from litgleaner.application.llm_gateway import LLMGateway
-from litgleaner.application.model_setup import probe_agent
 from litgleaner.application.topic_setup import define_topic, revise_topic, with_confirmed_query
 from litgleaner.application.topics import ACTIVE, activate_topic, pause_topic
 from litgleaner.bootstrap import LLMS, build_llm, build_model_client, build_sources_bundle
@@ -47,6 +46,7 @@ from litgleaner.ports.source_settings import (
     SourceSettingsView,
 )
 from litgleaner.ports.topic_settings import ProfileChange, TopicFields, TopicProfile
+from litgleaner.service_agents import probe_local_agent
 
 
 class ModelRuntime:
@@ -63,7 +63,9 @@ class ModelRuntime:
         self.rubric_settings = RubricRuntime(
             config.settings_dir, self._lock, self.snapshot, self._publish_context
         )
-        self._protocols = tuple(name for name in LLMS if not name.startswith("fake_"))
+        self._protocols = tuple(
+            name for name in LLMS if not name.startswith("fake_") and name != "acp"
+        )
         self._discovered_agents: tuple[Any, ...] | None = None
         self._agents_lock = threading.Lock()
         auth_options = next(
@@ -263,19 +265,10 @@ class ModelRuntime:
             self._ctx = replace(self._ctx, llm=gateway)
 
     def test_agent(self, agent: str) -> AgentProbe:
-        info = next((item for item in self._agents() if item.id == agent), None)
-        if info is None or not info.installed or not info.supported:
-            return AgentProbe(False, "agent_unavailable")
+        discovered = self._agents()
         with self._lock:
-            if agent in self._file.config.llm.local_agents.disabled:
-                return AgentProbe(False, "agent_disabled")
-            ctx = self._ctx
-        return probe_agent(
-            ctx,
-            LocalAgentLLM(
-                f"local_{agent}", {"agent": agent, "timeout_seconds": 60, "reasoning_effort": "low"}
-            ),
-        )
+            ctx, config = self._ctx, self._file.config
+        return probe_local_agent(ctx, config, discovered, agent)
 
     def create(self, fields: TopicFields) -> Topic:
         with self._lock:

@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 
 export interface RuntimeLayout {
   readonly python: string;
@@ -20,12 +21,25 @@ export function packagedRuntime(resourcesPath: string, platform: NodeJS.Platform
   return { python, bundle: join(resourcesPath, "bundle") };
 }
 
+function configuredRoot(defaultRoot: string): string {
+  const pointer = join(defaultRoot, "data-dir.json");
+  if (!existsSync(pointer)) return defaultRoot;
+  try {
+    const raw = JSON.parse(readFileSync(pointer, "utf-8")) as { data_dir?: unknown };
+    const candidate = typeof raw.data_dir === "string" ? raw.data_dir.trim() : "";
+    return candidate && isAbsolute(candidate) ? candidate : defaultRoot;
+  } catch {
+    return defaultRoot;
+  }
+}
+
 export function dataLayout(appDataPath: string): DataLayout {
-  const root = join(appDataPath, "litgleaner");
+  const defaultRoot = join(appDataPath, "litgleaner");
+  const root = configuredRoot(defaultRoot);
   return {
     root,
     config: join(root, "config"),
-    shellProfile: join(root, "shell"),
+    shellProfile: join(defaultRoot, "shell"),
     logs: join(root, "logs"),
   };
 }

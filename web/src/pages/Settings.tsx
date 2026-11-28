@@ -152,10 +152,12 @@ function EmbeddingSettings() {
 
 function AutostartSettings() {
   const toast = useToast();
-  const { msg, errorText } = useI18n();
+  const { msg, t, errorText } = useI18n();
   const [state, reload] = useAsync(() => api.autostart(), []);
+  const [versionState, reloadVersion] = useAsync(() => api.versionInfo(false), []);
   const [busy, setBusy] = useState(false);
-  if (state.state === "error") return null;
+  const [verBusy, setVerBusy] = useState(false);
+  const [verRefresh, setVerRefresh] = useState<Awaited<ReturnType<typeof api.versionInfo>> | null>(null);
 
   const toggle = async () => {
     if (state.state !== "ready") return;
@@ -171,6 +173,38 @@ function AutostartSettings() {
       setBusy(false);
     }
   };
+
+  const version = verRefresh ?? (versionState.state === "ready" ? versionState.data : null);
+
+  const toggleVersionCheck = async () => {
+    if (!version) return;
+    setVerBusy(true);
+    try {
+      const saved = await api.saveVersionCheck(!version.check_enabled);
+      setVerRefresh(saved);
+      reloadVersion();
+    } catch (error) {
+      toast(error instanceof Error ? errorText(error.message) : msg.settings.versionCheckFailed);
+    } finally {
+      setVerBusy(false);
+    }
+  };
+
+  const checkNow = async () => {
+    setVerBusy(true);
+    try {
+      const latest = await api.versionInfo(true);
+      setVerRefresh(latest);
+      if (latest.error) toast(latest.error);
+      else toast(latest.update_available && latest.latest_version ? t(msg.settings.versionAvailable, { latest: latest.latest_version }) : msg.settings.versionUpToDate);
+    } catch (error) {
+      toast(error instanceof Error ? errorText(error.message) : msg.settings.versionCheckFailed);
+    } finally {
+      setVerBusy(false);
+    }
+  };
+
+  if (state.state === "error" && versionState.state === "error") return null;
 
   return (
     <>
@@ -194,8 +228,85 @@ function AutostartSettings() {
             </button>
           </div>
         )}
+        {version && (
+          <div className="setting">
+            <div>
+              <b>{msg.settings.versionTitle}</b>
+              <span className="d">{t(msg.settings.versionDesc, { version: version.current_version })}</span>
+              {version.update_available && version.latest_version && (
+                <span className="d" style={{ color: "var(--ok)" }}>
+                  {t(msg.settings.versionAvailable, { latest: version.latest_version })}
+                  {version.release_url && <> · <a className="link" href={version.release_url} target="_blank" rel="noopener noreferrer">{msg.settings.versionOpenRelease}</a></>}
+                </span>
+              )}
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="ghost sm" disabled={verBusy} onClick={() => void checkNow()}>{msg.settings.versionCheckNow}</button>
+              <button className={version.check_enabled ? "ghost sm" : "primary sm"} disabled={verBusy} onClick={() => void toggleVersionCheck()}>
+                {version.check_enabled ? msg.settings.versionToggleOff : msg.settings.versionToggleOn}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </>
+  );
+}
+
+function DataDirSettings() {
+  const toast = useToast();
+  const { msg, t, errorText } = useI18n();
+  const [state, reload] = useAsync(() => api.dataDir(), []);
+  const [draft, setDraft] = useState("");
+  const [copyExisting, setCopyExisting] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (state.state === "ready" && !draft) {
+      setDraft(state.data.configured_path ?? state.data.current_path);
+    }
+  }, [state, draft]);
+
+  if (state.state !== "ready") return null;
+
+  const apply = async () => {
+    const target = draft.trim();
+    if (!target) return;
+    setBusy(true);
+    try {
+      const saved = await api.saveDataDir({ path: target, copy_existing: copyExisting });
+      toast(t(msg.settings.dataDirSaved, { path: saved.configured_path ?? target }));
+      reload();
+    } catch (error) {
+      toast(error instanceof Error ? errorText(error.message) : msg.common.unknownError);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="setting">
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <b>{msg.settings.dataDirTitle}</b>
+        <span className="d">{t(msg.settings.dataDirDesc, { path: state.data.current_path })}</span>
+        {state.data.configured_path && state.data.configured_path !== state.data.current_path && (
+          <span className="d" style={{ color: "var(--accent)" }}>
+            {t(msg.settings.dataDirRestartHint, { path: state.data.configured_path })}
+          </span>
+        )}
+        <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+          <input className="field" style={{ flex: 1, minWidth: 220 }} value={draft} placeholder={msg.settings.dataDirPlaceholder}
+            onChange={(e) => setDraft(e.target.value)} />
+          <button className="ghost sm" disabled={busy || !draft.trim()} onClick={() => void apply()}>
+            {busy ? <Wait inButton>{msg.settings.dataDirBusy}</Wait> : msg.settings.dataDirApply}
+          </button>
+        </div>
+        <label className="d" style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6 }}>
+          <input type="checkbox" checked={copyExisting} onChange={(e) => setCopyExisting(e.target.checked)} />
+          {msg.settings.dataDirCopyExisting}
+        </label>
+      </div>
+    </div>
   );
 }
 
@@ -250,7 +361,19 @@ export function Settings() {
   useEffect(() => { setReadingDraft(reading); }, [reading]);
   const rows = models.state === "ready" ? taskSummary(models.data).map((row) => {
     const provider = models.data.tasks.find((task) => task.task === row.task)?.provider;
-    const agent = provider === "local_qoder" ? "Qoder" : provider === "local_codex" ? "Codex" : provider === "local_claude" ? "Claude" : null;
+    const agent = provider === "local_qoder"
+      ? "Qoder"
+      : provider === "local_codex"
+        ? "Codex"
+        : provider === "local_claude"
+          ? "Claude"
+          : provider === "local_acp_codex"
+            ? "Codex (ACP)"
+            : provider === "local_acp_claude"
+              ? "Claude (ACP)"
+              : provider === "local_acp_dsh"
+                ? "DeepSeek Harness (ACP)"
+                : null;
     const defaultLabel = ui === "en" ? "default" : "默认模型";
     return agent ? { ...row, model: `${agent} · ${!row.model || row.model === "default" ? defaultLabel : row.model}` } : row;
   }) : [];
@@ -424,6 +547,7 @@ export function Settings() {
 
       <h2 className="block-title">{msg.settings.dataSection}</h2>
       <div className="group">
+      <DataDirSettings />
       <ExportData />
       </div>
 

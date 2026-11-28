@@ -14,6 +14,7 @@ from litgleaner.ports.source_settings import (
     SourceSettingsView,
     SystemSettings,
 )
+from litgleaner.server.app_settings import install_app_settings_routes
 from litgleaner.server.runtime import Context
 from litgleaner.server.schemas import RequestBody
 
@@ -50,6 +51,8 @@ def _system_settings(request: Request) -> SystemSettings:
 
 
 def install_system_settings_routes(app: FastAPI) -> None:
+    install_app_settings_routes(app)
+
     @app.get("/api/settings/language")
     def get_language(request: Request, ctx: Context) -> LanguageSettingsView:
         settings = _optional_settings(request)

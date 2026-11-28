@@ -7,7 +7,16 @@ import {
 import { Wait } from "./Wait";
 import "./localAgents.css";
 
-const MARKS: Record<string, string> = { claude: "✳", codex: "◎", pi: "π", antigravity: "A", hermes: "H" };
+const MARKS: Record<string, string> = {
+  claude: "✳",
+  codex: "◎",
+  pi: "π",
+  antigravity: "A",
+  hermes: "H",
+  acp_codex: "◎",
+  acp_claude: "✳",
+  acp_dsh: "D",
+};
 
 function AgentMark({ agent }: { agent: LocalAgent }) {
   return <span className={`local-agent-mark local-agent-mark-${agent.id}`} aria-hidden="true">{MARKS[agent.id] ?? agent.name.slice(0, 1)}</span>;

@@ -151,6 +151,9 @@ def test_discovery_never_calls_model_and_preserves_known_order(
         "antigravity",
         "hermes",
         "qoder",
+        "acp_codex",
+        "acp_claude",
+        "acp_dsh",
     ]
     assert all(args[1:] == ["--version"] for args in commands)
     assert found[0].version == "test 1.0"
@@ -176,6 +179,9 @@ def test_discovery_probes_agents_in_parallel(monkeypatch: pytest.MonkeyPatch) ->
         "antigravity",
         "hermes",
         "qoder",
+        "acp_codex",
+        "acp_claude",
+        "acp_dsh",
     ]
     assert found[1].version == "/fake/codex 1.0"
 
@@ -241,6 +247,8 @@ def test_discovery_survives_broken_cli(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_discovery_detects_desktop_antigravity_without_launching_it(monkeypatch):
     monkeypatch.setattr(module, "_executable", lambda _: None)
+    monkeypatch.setattr(module, "acp_executable", lambda *_args: None)
+    monkeypatch.setattr(module, "process_environment", lambda _preset: {})
     monkeypatch.setattr(Path, "is_dir", lambda p: str(p) == "/Applications/Antigravity.app")
     monkeypatch.setattr(
         Path, "read_bytes", lambda _: plistlib.dumps({"CFBundleShortVersionString": "1.2.3"})

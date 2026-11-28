@@ -3,14 +3,13 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
-from litgleaner import bootstrap_args
+from litgleaner import bootstrap_args, bootstrap_llm
 from litgleaner.adapters.blobstore.local import LocalBlobStore
 from litgleaner.adapters.common.source_capture import DurableSourceCapture
 from litgleaner.adapters.documents.local import LocalDocumentText
 from litgleaner.adapters.embeddings.fastembed import LocalEmbedder
 from litgleaner.adapters.fakes.fulltext import FakeFullText
 from litgleaner.adapters.fakes.library import FakeLibrary
-from litgleaner.adapters.fakes.llm import FakeLLM
 from litgleaner.adapters.fakes.parser import FakeParser
 from litgleaner.adapters.fakes.publisher import FakePublisher
 from litgleaner.adapters.fakes.source import FakeSource
@@ -30,10 +29,7 @@ from litgleaner.adapters.fulltext.openalex import OpenAlexFullText
 from litgleaner.adapters.fulltext.semantic_scholar import SemanticScholarFullText
 from litgleaner.adapters.fulltext.unpaywall import UnpaywallFullText
 from litgleaner.adapters.fulltext.zenodo import ZenodoFullText
-from litgleaner.adapters.llm.anthropic import AnthropicMessagesLLM
-from litgleaner.adapters.llm.gemini import GeminiLLM
 from litgleaner.adapters.llm.local_agent import LocalAgentLLM
-from litgleaner.adapters.llm.openai import OpenAIChatLLM, OpenAIResponsesLLM
 from litgleaner.adapters.parsers.academic_html import HtmlAcademicParser
 from litgleaner.adapters.parsers.jats_xml import JatsXmlParser
 from litgleaner.adapters.parsers.mineru_cloud import MinerUCloudParser
@@ -57,11 +53,11 @@ from litgleaner.adapters.zotero.source import ZoteroSource
 from litgleaner.adapters.zotero.writer_local import ZoteroLocalLibrary
 from litgleaner.application.context import AppContext, ChannelBinding, RuntimeSettings
 from litgleaner.application.llm_gateway import LLMGateway, TaskRoute
-from litgleaner.bootstrap_args import BuildArgs, _llm_key
+from litgleaner.bootstrap_args import BuildArgs
 from litgleaner.bootstrap_args import build_adapter as _build
 from litgleaner.bootstrap_args import pick as _pick
 from litgleaner.domain.errors import ConfigError
-from litgleaner.infra.config import CHATGPT_PLAN_PROTOCOL, EmbeddingConfig, LoadedConfig
+from litgleaner.infra.config import EmbeddingConfig, LoadedConfig
 from litgleaner.infra.db.store import SqlStore
 from litgleaner.infra.topic_files import DraftFiles
 from litgleaner.ports.blobstore import BlobStore
@@ -80,6 +76,7 @@ from litgleaner.ports.store import Store
 from litgleaner.ports.venues import VenueDirectory
 
 CONTACT_EMAIL = bootstrap_args.CONTACT_EMAIL
+LLMS = bootstrap_llm.LLMS
 S2_KEY = "SEMANTIC_SCHOLAR_API_KEY"
 CORE_KEY = "CORE_API_KEY"
 ZOTERO_KEY = "ZOTERO_API_KEY"
@@ -149,14 +146,6 @@ PARSERS: Mapping[str, Callable[[BuildArgs], Parser]] = {
 }
 
 
-LLMS: Mapping[str, Callable[[BuildArgs], LLM]] = {
-    "fake_llm": lambda _: FakeLLM(),
-    "anthropic_messages": lambda a: AnthropicMessagesLLM(a.name, a.options, _llm_key(a)),
-    "openai_chat": lambda a: OpenAIChatLLM(a.name, a.options, _llm_key(a)),
-    "openai_responses": lambda a: OpenAIResponsesLLM(a.name, a.options, _llm_key(a)),
-    CHATGPT_PLAN_PROTOCOL: bootstrap_args.chatgpt_plan,
-    "gemini": lambda a: GeminiLLM(a.name, a.options, _llm_key(a)),
-}
 PUBLISHERS: Mapping[str, Callable[[BuildArgs], Publisher]] = {
     "fake_publisher": lambda a: FakePublisher(a.optional_path("output_file")),
     "feishu": lambda a: FeishuPublisher(

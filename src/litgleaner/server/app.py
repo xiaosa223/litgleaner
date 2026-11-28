@@ -31,6 +31,7 @@ from litgleaner.domain.errors import (
 )
 from litgleaner.domain.inbox import InboxItem
 from litgleaner.domain.reading import Annotation, NewAnnotation
+from litgleaner.ports.app_settings import AppPreferences
 from litgleaner.ports.browser_bridge import BrowserBridge
 from litgleaner.ports.catalog import CatalogQuery, StatusFilter
 from litgleaner.ports.model_settings import ModelSettings
@@ -359,6 +360,7 @@ def create_app(
     model_settings: ModelSettings | None = None,
     topic_settings: TopicSettings | None = None,
     system_settings: SystemSettings | None = None,
+    app_preferences: AppPreferences | None = None,
     rubric_settings: RubricSettings | None = None,
     wake_interactive: Callable[[], None] | None = None,
     agent_directory: Path | None = None,
@@ -371,6 +373,7 @@ def create_app(
     app.state.model_settings = model_settings
     app.state.topic_settings = topic_settings
     app.state.system_settings = system_settings
+    app.state.app_preferences = app_preferences
     app.state.rubric_settings = rubric_settings
     _configuration_errors(app)
 

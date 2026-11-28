@@ -11,15 +11,17 @@ from typing import Annotated
 
 import typer
 
+from litgleaner.adapters.llm.acp_presets import PRESETS, executable, process_environment
 from litgleaner.adapters.secrets import SystemSecretStore
 from litgleaner.application import acquire_ops, venue_sync
 from litgleaner.application.context import AppContext
 from litgleaner.bootstrap import CONTACT_EMAIL, build_context, zotero_status
-from litgleaner.domain.errors import ConfigError, LitGleanerError, NotFound
+from litgleaner.domain.errors import ConfigError, InvalidRequest, LitGleanerError, NotFound
 from litgleaner.domain.survey import SurveyPreview
 from litgleaner.infra.config import LoadedConfig, load_config
 from litgleaner.infra.config_seed import seed_config
-from litgleaner.infra.db.backup import upgrade_with_backup
+from litgleaner.infra.data_dir_settings import resolve_configured_data_dir
+from litgleaner.infra.db.backup import SnapshotCheck, apply_snapshot, upgrade_with_backup
 from litgleaner.infra.db.migrate import is_up_to_date
 from litgleaner.infra.run_lock import try_all_run_locks
 from litgleaner.infra.run_lock import try_run_lock as _try_run_lock
@@ -58,10 +60,12 @@ def echo(message: str) -> None:
 
 def load_or_exit(path: Path, *, bundle_dir: Path | None = None) -> LoadedConfig:
     try:
+        if path == DEFAULT_CONFIG and (configured := resolve_configured_data_dir()) is not None:
+            path = configured / "config"
         if bundle_dir is not None:
             seed_config(bundle_dir, path)
         return load_config(path, bundle_dir=bundle_dir)
-    except ConfigError as error:
+    except (ConfigError, InvalidRequest) as error:
         typer.secho(str(error), fg=typer.colors.RED, err=True)
         raise typer.Exit(2) from error
 
@@ -109,6 +113,25 @@ def run_lock(config: LoadedConfig) -> Iterator[None]:
         yield
 
 
+def restore_apply(snapshot: Path, config: Path) -> SnapshotCheck:
+    loaded = load_or_exit(config)
+    with try_all_run_locks(loaded) as acquired:
+        if not acquired:
+            typer.secho("已有服务或流程正在运行，不能恢复数据库", fg="red", err=True)
+            raise typer.Exit(1)
+        try:
+            return apply_snapshot(
+                snapshot,
+                loaded.database_path,
+                loaded.backup_dir,
+                keep=loaded.app.backup.keep,
+                now=datetime.now(UTC),
+            )
+        except LitGleanerError as error:
+            typer.secho(str(error), fg="red", err=True)
+            raise typer.Exit(1) from error
+
+
 @contextmanager
 def try_run_lock(config: LoadedConfig) -> Iterator[bool]:
     with _try_run_lock(config) as acquired:
@@ -144,6 +167,21 @@ def missing_optional(config: LoadedConfig) -> list[str]:
     if not missing:
         return []
     return [f"可选环境变量未设置：{', '.join(missing)}。不影响运行，但部分来源额度更低或会跳过"]
+
+
+def acp_warnings(config: LoadedConfig) -> list[str]:
+    env = process_environment("codex")
+    commands = {command for command, _args in PRESETS.values()}
+    for provider in config.llm.providers.values():
+        if provider.adapter == "acp" and provider.enabled:
+            command = provider.options.get("command")
+            if isinstance(command, str):
+                commands.add(command)
+    return [
+        f"可选 ACP 程序尚未安装：{command}（仅影响对应的本机问答）"
+        for command in sorted(commands)
+        if executable(command, env) is None
+    ]
 
 
 def missing_credentials(config: LoadedConfig) -> list[str]:

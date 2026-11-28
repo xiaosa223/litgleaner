@@ -4,7 +4,7 @@ import locale
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import Field, field_validator, model_validator
@@ -25,21 +25,32 @@ from litgleaner.domain.topic import Topic
 from litgleaner.domain.topic_map import TopicMapSettings
 from litgleaner.domain.venues import VenueCatalog
 from litgleaner.infra.config_files import load_config_file
+from litgleaner.infra.config_llm import (
+    CHATGPT_PLAN_PROTOCOL,
+    AdapterConfig,
+    FavoriteModel,
+    LLMBudget,
+    LLMFile,
+    LLMTask,
+    LocalAgentPreferences,
+    ReasoningEffort,
+)
 from litgleaner.infra.config_overlay import load_layered_model
 from litgleaner.infra.journal_sets import build_venue_catalog, load_journal_sets
 from litgleaner.infra.read_settings import ReadSettings, load_timezone
-from litgleaner.ports.model_settings import USER_INITIATED_TASKS, ModelTask
+
+__all__ = [
+    "CHATGPT_PLAN_PROTOCOL",
+    "AdapterConfig",
+    "FavoriteModel",
+    "LLMBudget",
+    "LLMFile",
+    "LLMTask",
+    "LocalAgentPreferences",
+    "ReasoningEffort",
+]
 
 BASE_CONFIG_FILES = ("llm.yaml", "sources.yaml")
-CHATGPT_PLAN_PROTOCOL = "openai_chatgpt_plan"
-
-
-class AdapterConfig(FrozenModel):
-    adapter: str
-    enabled: bool = True
-    credentials_env: tuple[str, ...] = ()
-    optional_env: tuple[str, ...] = ()
-    options: Mapping[str, Any] = Field(default_factory=dict)
 
 
 class EmbeddingConfig(EmbeddingSettings):
@@ -127,6 +138,10 @@ class LanguageSettings(FrozenModel):
         return settings
 
 
+class UpdateCheckSettings(FrozenModel):
+    enabled: bool = Field(default=False, strict=True)
+
+
 class AppSettings(FrozenModel):
     database: str
     blob_root: str
@@ -145,6 +160,7 @@ class AppSettings(FrozenModel):
     survey: SurveySettings = Field(default_factory=SurveySettings)
     map: TopicMapSettings = Field(default_factory=TopicMapSettings)
     outline: TopicOutlineSettings = Field(default_factory=TopicOutlineSettings)
+    update_check: UpdateCheckSettings = Field(default_factory=UpdateCheckSettings)
 
 
 class SourcesFile(FrozenModel):
@@ -154,70 +170,6 @@ class SourcesFile(FrozenModel):
 class ChannelsFile(FrozenModel):
     channels: Mapping[str, ChannelConfig]
     routes: tuple[Route, ...] = ()
-
-
-ReasoningEffort = Literal["low", "medium", "high", "xhigh"]
-
-
-class LLMTask(FrozenModel):
-    provider: str
-    model: str
-    prompt: str
-    daily_budget_usd: float | None = Field(default=None, ge=0, strict=True, allow_inf_nan=False)
-    reasoning_effort: ReasoningEffort | None = None
-
-
-class LLMBudget(FrozenModel):
-    daily_usd: float = Field(ge=0)
-    # 价格未知的模型每日 token 上限（输入加输出，ADR 0013）；0 表示禁止调用
-    daily_tokens_unpriced: int = Field(default=2_000_000, ge=0, strict=True)
-
-
-class LocalAgentPreferences(FrozenModel):
-    selected: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,47}$")
-    disabled: tuple[str, ...] = ()
-    model: str | None = Field(
-        default=None, min_length=1, max_length=120, pattern=r"^[a-zA-Z0-9._:/-]+$"
-    )
-    reasoning_effort: ReasoningEffort | None = None
-
-    @model_validator(mode="after")
-    def _selection_enabled(self) -> "LocalAgentPreferences":
-        if self.selected is not None and self.selected in self.disabled:
-            raise ValueError("selected_agent_disabled")
-        return self
-
-
-class FavoriteModel(FrozenModel):
-    source: str = Field(pattern=r"^(agent|api):[A-Za-z0-9_.-]{1,64}$")
-    model: str = Field(min_length=1, max_length=200)
-
-
-class LLMFile(FrozenModel):
-    providers: Mapping[str, AdapterConfig] = Field(default_factory=dict)
-    tasks: Mapping[ModelTask, LLMTask] = Field(default_factory=dict)
-    budget: LLMBudget = LLMBudget(daily_usd=2)
-    local_agents: LocalAgentPreferences = Field(default_factory=LocalAgentPreferences)
-    favorite_models: tuple[FavoriteModel, ...] = Field(default=(), max_length=50)
-
-    @model_validator(mode="after")
-    def _subscription_tasks(self) -> "LLMFile":
-        for name, task in self.tasks.items():
-            provider = self.providers.get(task.provider)
-            if (
-                provider
-                and provider.adapter == CHATGPT_PLAN_PROTOCOL
-                and name not in USER_INITIATED_TASKS
-            ):
-                raise ValueError("subscription_background_task_unsupported")
-        return self
-
-    @field_validator("favorite_models")
-    @classmethod
-    def _unique_favorites(cls, favorites: tuple[FavoriteModel, ...]) -> tuple[FavoriteModel, ...]:
-        if len({(item.source, item.model) for item in favorites}) != len(favorites):
-            raise ValueError("answerer_favorites_invalid")
-        return favorites
 
 
 @dataclass(frozen=True)

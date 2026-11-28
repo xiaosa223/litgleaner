@@ -44,6 +44,7 @@ from litgleaner.bootstrap import build_feishu_listener
 from litgleaner.domain.errors import (
     ConfigError,
 )
+from litgleaner.infra.app_settings import LocalAppPreferences
 from litgleaner.infra.browser_bridge import LocalBrowserBridge
 from litgleaner.infra.browser_native_host import ensure_native_host_registered
 from litgleaner.infra.config import LoadedConfig
@@ -148,6 +149,7 @@ class Service:
             model_settings=self._models,
             topic_settings=self._models,
             system_settings=self._models,
+            app_preferences=LocalAppPreferences(self._config),
             rubric_settings=self._models.rubric_settings,
             wake_interactive=self._interactive_ready.set,
             wake_batch=self._batch_ready.set,

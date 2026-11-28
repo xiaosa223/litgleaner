@@ -60,8 +60,9 @@ class ProcessIO:
         limit: int,
         active: set[subprocess.Popen[bytes]] | None,
         lock: threading.Lock | None,
+        extra_env: dict[str, str] | None = None,
     ) -> None:
-        self.process = spawn(args, cwd)
+        self.process = spawn(args, cwd, extra_env)
         self.active, self.lock, self.limit = active, lock, limit
         self.buffers = [bytearray(), bytearray()]
         self.chunks: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
