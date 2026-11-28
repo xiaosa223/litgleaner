@@ -9,6 +9,7 @@ from alembic.runtime.migration import MigrationContext
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 from tests.integration.relation_migration_helpers import (
+    AUDIT_TRIGGERS,
     CANVAS_TRIGGERS,
     CAPTURE_TRIGGERS,
     LEARNING_TRIGGERS,
@@ -76,6 +77,7 @@ def test_0017_preserves_old_tables_facts_keys_triggers_and_matches_metadata(tmp_
         | QA_THREAD_TRIGGERS
         | CANVAS_TRIGGERS
         | MEMORY_TRIGGERS
+        | AUDIT_TRIGGERS
     )
     _assert_schema_and_queries(url)
 

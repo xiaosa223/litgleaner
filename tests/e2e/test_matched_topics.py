@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 from sqlalchemy import select
 
+from litgleaner.application import public_review
 from litgleaner.application.cards import build_card, card_from_dict
 from litgleaner.application.stages.publish import rerender
 from litgleaner.application.topics import activate_topic, pause_topic
@@ -62,6 +63,9 @@ def test_shared_paper_is_sent_once_with_all_topics_and_no_extra_model_calls(shar
 
 def test_actual_public_publish_never_discloses_the_private_topic_link(shared):
     harness, _record, _data = shared
+    assert harness.publisher("web").sent == []
+    for item in public_review.list_reviews(harness.ctx):
+        public_review.decide(harness.ctx, item["id"], True)
     public = harness.publisher("web").sent
     assert len(public) == 1
     assert "Private Beta" not in public[0].body

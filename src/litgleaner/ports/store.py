@@ -8,7 +8,17 @@ from litgleaner.domain.identity import Alias
 from litgleaner.domain.paper import Paper
 from litgleaner.domain.reading import Annotation, NewAnnotation, ReadingState, ReadingStatus
 from litgleaner.domain.rubric import ScoreResult
-from litgleaner.ports import feedback, inbox, memory, outline, reading_route, stale, topic_map
+from litgleaner.ports import (
+    audit,
+    digest,
+    feedback,
+    inbox,
+    memory,
+    outline,
+    reading_route,
+    stale,
+    topic_map,
+)
 from litgleaner.ports.canvas import CanvasRepo
 from litgleaner.ports.catalog import CatalogRepo
 from litgleaner.ports.citation import CitationRepo
@@ -28,9 +38,11 @@ from litgleaner.ports.translations import TranslationRepo
 from litgleaner.ports.user_data import UserDataStore
 
 FullTextStatus = Literal["available", "parsed", "unavailable", "failed"]
-DeliveryStatus = Literal["pending", "sending", "sent", "failed"]
+DeliveryStatus = Literal["pending", "sending", "sent", "failed", "pending_review", "rejected"]
 JobStatus = Literal["pending", "done", "dead"]
 FeedbackRecord = feedback.FeedbackRecord
+DigestRecord = digest.DigestRecord
+RecentPush = digest.RecentPush
 
 
 @dataclass(frozen=True)
@@ -161,25 +173,6 @@ class RankQuery:
     tiers: tuple[str, ...]
     channel: str
     limit: int
-
-
-@dataclass(frozen=True)
-class DigestRecord:
-    id: str
-    route_id: str
-    topic_id: str
-    channel: str
-    period: str
-
-
-@dataclass(frozen=True)
-class RecentPush:
-    digest_id: str
-    topic_id: str
-    period: str
-    created_at: str
-    paper_id: str
-    card: Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -350,7 +343,9 @@ class RunRepo(Protocol):
     def average_llm_cost(self, task: str) -> float | None: ...
 
 
-class Store(memory.MemoryStore, ReextractStore, UserDataStore, ExportStore, Protocol):
+class Store(
+    memory.MemoryStore, ReextractStore, UserDataStore, ExportStore, audit.ExtensionStore, Protocol
+):
     @property
     def preferences(self) -> PreferenceRepo: ...
     @property

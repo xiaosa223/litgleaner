@@ -6,6 +6,10 @@
 
 | 部分 | 状态 |
 |---|---|
+| 知识库降噪、概念笔记与隐含提及（Wave 8） | 已完成：概念噪音过滤与整批缩写去重（`domain/concept_hygiene.py`）、`prompts/extract.md` 限 6 概念与高信号“待整理”筛选（`PER_PAPER = 5`）及全部忽略接口；迁移 `0040` 新增 `concept_note`（优先展示、可检索）与 `paper_mention`（接入阅读记忆、`CitationView` 与导读背景）。 |
+| 阅读器查找、本地 CJK 字体与矢量双语 PDF（Wave 9） | 已完成：`@embedpdf/plugin-search` 页内查找（`⌘F`/`Ctrl+F`）、`/api/fonts/cjk-fallback` 本地字体探测与回退（不请求外部 CDN）、覆盖译文行高适配、断词重连与小节标题翻译、字符编码字宽精确测算及 `POST/GET /api/papers/{id}/translated-pdf` 矢量译文与双语对照 PDF 导出（继承许可与 GC 保护）。 |
+| 开放安全 ACP、更新检测、目录切换与恢复 apply（Wave 10） | 已完成：`adapter: acp`（JSON-RPC 2.0 stdio，支持 `codex`、`claude_code`、`deepseek_harness` 及自定义命令，强制仅限 `ask`、空沙盒工作目录、权限拒绝及 `tool_call` 立即杀进程丢弃输出熔断）；`/api/settings/version` 按需 GitHub Releases 检查；`/api/settings/data-dir` + `data-dir.json` 目录切换与 `VACUUM INTO` 复制（Electron 外壳隔离保留）；`litgleaner restore --apply` 持排他锁与预留快照原子恢复数据库。 |
+| Stage H 扩展、浏览器 `< 2s` 门禁与无签名发布 CI（Wave 11） | 已完成：迁移 `0041`（`miss_log`、`public_review`、`explanation(kind='principle')`）；SMTP/IMAP/`.eml` 邮件渠道；`litgleaner audit coverage|gate-drops|miss` 与课题审计页；纯 `httpx` + AWS SigV4 的 S3/R2 `BlobStore`；Zotero 同步 v2（附带译文 PDF、笔记哈希增量同步、回读「已读」标签与设置页接入）；原理解说动画（可交互 SVG 步进与纯 Python GIF89a 动图及核验警告）；公开渠道内容脱敏与人工审核队列；无头 Chrome `< 2s` 缓存论文打开端到端门禁；`.github/workflows/package.yml` 无签名 macOS/Windows 打包。未实测：真机付费 API / SMTP / Zotero Desktop / Windows/Intel Mac 真机运行。 |
 | 只读 MCP、论文合并、保留清理、离线重放与跨平台收尾（Milestone 7） | 已完成：只读 stdio MCP 服务（`litgleaner mcp` 六个工具，论文派生文本均包在 `<untrusted_paper_content>` 内，零写库/外网/LLM/密钥）；迁移 `0038` 与规则模糊查重候选、`litgleaner merge list/accept/reject/undo` 可撤销合并；`config/retention.yaml`、`litgleaner stats` 存储体积统计与受保护 `litgleaner gc --dry-run/--execute`；零模型离线校准 `litgleaner rubric eval`；迁移 `0039` 与 `litgleaner replay`（SHA-256 与请求序列校验、完全离线重放且不动在线游标）；`serve --log-file`（`LITGLEANER_LOG_FILE`）及桌面端 `service.log` 按 10 MB × 5 轮转并自动创建父目录；跨平台自启动管理与 `/api/settings/autostart`；设置页自启动开关与未安装本地向量运行时提示（`runtime_installed` / `bundled`）；纯 Node 多尺寸 `desktop/build-resources/icon.ico` 生成脚本、Windows NSIS 配置、Windows `--exit-on-stdin-close` 优先优雅退出及 `.github/workflows/ci.yml`（Linux/macOS/Windows 矩阵）。未验证：Windows 真机安装包/注册表自启、Intel Mac 运行时、代码签名与在线升级、真实付费模型/OAuth/Magpie/飞书/Zotero Desktop/高校 WebVPN |
 | 直连 OA 与浏览器 PDF 标题核对（[ADR 0038](adr/0038-automatic-direct-and-browser-fulltext.md)，Milestone 2A） | 默认启用 Zenodo 和 Unpaywall。常驻服务在缺少联系邮箱时跳过 Unpaywall 并告警，严格配置校验仍要求邮箱。Europe PMC 未取得开放 PDF 时尝试受支持的预印本 DOI 直连。浏览器 PDF 首页在标题匹配前拼回断行词。外部来源以模拟响应覆盖，真实下载待验。 |
 | 自动浏览器桥接与缺失原文重抓（[ADR 0038](adr/0038-automatic-direct-and-browser-fulltext.md)，Milestone 2B） | 已实现本机原生发现、串行浏览器任务、PDF 核验、连接状态与代理设置、API/CLI 重抓及按需下游调度。TestClient 覆盖令牌鉴权、等待、错配拒绝与重抓入库。真实端口、浏览器原生发现与机构登录态下载待实测。 |
@@ -104,35 +108,35 @@
 |---|---|
 | 6.3 | 已实现解析前原始输入留档、用途快照与 `litgleaner replay` 离线校验重放（迁移 0021、0039），见 [SOURCE-CAPTURE](SOURCE-CAPTURE.md)；真实外部来源重放演练待实测 |
 | 7.4、8.4、7.5 | 本地关键词过滤及队列指纹护栏、来源文献类型/被引数、显式历史查询与历史被引、目标关联 `goal_links`、阅读路线、调研预览/确认/逐轮覆盖度和课题地图后端已实现，课题页已接线。见 [TOPIC-FILTER](TOPIC-FILTER.md)、[READING-ROUTE](READING-ROUTE.md)、[SURVEY](SURVEY.md)、[TOPIC-MAP](TOPIC-MAP.md) 和 [SOURCES](SOURCES.md) |
-| 12.2、ADR 0006 | 原版视图已换到 EmbedPDF 2.14.4（PDFium wasm，带 Agentero 的 5 个补丁），pdfjs-dist 已移除；Tailwind 已接入（只用主题和工具类，不用 preflight），shadcn 组件还没引入，等移植划词菜单、批注栏时再加。还差：中文后备字体接口（PDF 没嵌入中文字体时显示不出来）；搜索、目录高亮、缩放控件 |
-| 12.3 | 已按段落翻译（跨页、跨栏、隔着图表的段落先拼回一段）、按句 `[[n]]` 编号分批、占位符保护、逐段校验。还差：块内文字仍取自解析结果，没有按 bbox 从 PDF 文字层读取（随 EmbedPDF 换引擎做）；全文覆盖的版面块仍用解析结果的 bbox，块内字号统一缩放，不逐行对齐；没有译文 PDF 导出；拼段时不处理行末连字符断词 |
-| 15.2、ADR 0005、0008、0018 | 本机 Agent 发现、逐项禁用和问答选择已实现；接 Claude Code、Qoder（stream-json 输入的一次性 CLI 加备用进程）与 Codex（常驻 `app-server`），其他预设显示待支持。仅覆盖 `ask`，论文与记忆沿用来源核验；禁用后恢复 API。协议和会话决定见 [ADR 0018](adr/0018-local-agent-discovery.md)，实测见 [验收记录](experiments/2026-11-16-local-agents.md)。ACP 与其他 Agent 尚未接入 |
-| 12.7、ADR 0007 | 概念、导读、引导问题、回答卡片、评价、掌握程度、复习和每周主题回顾（`kind: review` 摘要，含无模型回退与到期概念回顾）已实现（见上表）。知识库可按课题筛选，合并后可在“也叫”旁“拆开”。ADR 0007 中掌握程度四级规则、三类问题、复习自评按第 12.7 节原文实现，具体阈值（复习间隔 1/3/7/14/30 天、累计 3 次记得升“能应用”、对比和迁移题整题判对才升“能应用”）是工程初值，写在 `domain/mastery.py`，待用户确认 |
+| 12.2、ADR 0006 | 原版视图使用 EmbedPDF 2.14.4（PDFium wasm），已补齐 `/api/fonts/cjk-fallback` 本地离线中文字体回退接口、页内查找（`⌘F`/`Ctrl+F`）与缩放控件；Tailwind / lucide-react 已接入。 |
+| 12.3 | 已按段落翻译（跨页、跨栏、隔着图表的段落先拼回一段、断词重连、支持小节标题翻译）、按句 `[[n]]` 编号分批、占位符保护、逐段校验、字符宽度精确估算、覆盖层行高微调，以及矢量译文/双语对照 PDF 导出（`/api/papers/{id}/translated-pdf`）。 |
+| 15.2、ADR 0005、0008、0018、0039 | 本机 Agent（Claude Code / Qoder / Codex）与开放 ACP（JSON-RPC 2.0 over stdio：`codex-acp` / `claude-agent-acp` / `dsh --profile acp` / custom）均已实现，强制仅用于 `ask` 并启用空工作目录、拒绝权限及 `tool_call` 即时杀进程熔断防护；真机付费订阅条款仍需用户自测。 |
+| 12.7、ADR 0007 | 概念、导读、引导问题、回答卡片、评价、掌握程度、复习和每周主题回顾已实现；Wave 8 起增设概念降噪规则与“我的理解笔记”/`paper_mention`；Thresholds 保留工程初值待真实用户体验微调。 |
 | 12.7 | **待确认的两处做法**：① 第 12.2、12.7 节写导读“第一次打开时生成”，实现为打开后点“生成我的导读”才调用模型（按第 12.1 节“会产生费用的操作事先说明”）；② `mastery_state` 未落表，掌握程度在读取时由事件算出（事件只存评价事实与自评，规则变了同样零费用重算，读取约 4 ms）。如需按文档改回，再补实现 |
-| 9.3、9.4、14 | 完整提取事实及证据核验、课题对比表（含 `--read-only` / `only_read`）、BibTeX/CSL-JSON/GB/T 7714 引用导出、已读综述骨架 CLI/API 与前端接线及统一 `stale` 命令已实现；旧提取缺失字段保留原状并标记过期。显式历史重提取已接入冻结确认与按需执行。段落视图已接入概念高亮与关系反馈；原文 PDF 分色高亮与双语 PDF 导出待补 |
-| 7.2 | 起草检索式现已补全：按种子论文期刊统计建议期刊集（`suggested_venues`）、命令行 `litgleaner topic draft` 与差异输出、种子 DOI 与只读本地 Zotero 分组（`seeds.collection` / `zotero_collection`）、设置页种子编辑器、保存课题设置保留顶层 YAML 注释（留有 `.bak`），以及 CLI `topic activate` 拦截空检索式课题。课题设置里的重新筛选仍只覆盖文库已有论文、不限日期，不向信号源补查历史 |
-| 15.5 | 已新增 GitHub Actions 跨平台 CI（`.github/workflows/ci.yml`，覆盖 Linux / macOS / Windows 矩阵），待在 Windows Runner 与真实 Windows 电脑上实测 |
-| 15.5、ADR 0030 | 桌面应用已补齐 Windows `.ico` 多尺寸图标生成、`electron-builder.yml` Windows NSIS x64 目标、Windows 先关闭 stdin 等待优雅退出（超时后再 `taskkill`）、`service.log` 10 MB × 5 轮转、设置页未打包本地向量提示（`runtime_installed`）及跨平台开机自启动（`/api/settings/autostart` 与设置页开关）；已通过脚本自测。未实测：Intel Mac 与 Windows 真机安装包启动、数字签名及应用内新版本升级提示（F ⑥） |
+| 9.3、9.4、14 | 完整提取事实及证据核验、课题对比表（含 `--read-only` / `only_read`）、BibTeX/CSL-JSON/GB/T 7714 引用导出、已读综述骨架及统一 `stale` 命令已实现；原文 PDF 分色高亮与矢量双语 PDF 导出已接通。 |
+| 7.2 | 起草检索式已补全（含种子 DOI、本地只读文献库分组与 YAML 注释保留）；重新筛选已有论文支持在课题设置触发。 |
+| 15.5 | 已接入 GitHub Actions 跨平台 CI（`.github/workflows/ci.yml`：Linux / macOS / Windows 矩阵，含无头 Chrome 端到端测试）与无签名打包工作流（`.github/workflows/package.yml`，设置 `CSC_IDENTITY_AUTO_DISCOVERY: "false"`）。 |
+| 15.5、ADR 0030 | 桌面应用已实现多尺寸 `.ico` 图标、Windows NSIS 配置、优雅关闭、日志轮转、开关自启、数据目录指针 `data-dir.json` 与界面切换入口，以及按需版本检查提示（F ⑥）；暂不接入数字签名/公证（测试版及当前正式版跳过）。 |
 | 15.2、ADR 0031 | 已接入 ChatGPT 订阅提供方（`openai_chatgpt_plan`，环回 OAuth + PKCE、SecretStore 存储刷新令牌、Responses `stream: true` & `store: false`、`cost_usd=null` + `max_calls_per_day`，仅允许用户主动任务并拦截后台任务）与本机 Magpie 网关只读探测（读 `settings.json` 端口并探测 `GET /api/hello`，设置页/配置弹窗一键接入）；`tests/architecture/test_external_credentials.py` 与 `test_rules.py` 已禁止读取外部凭据路径及在内核出现厂商名称。真实 OpenAI 订阅登录与实装 Magpie 桌面客户端联调待真实账号实测 |
 | 12.4、ADR 0033 | 本机 agent 没有模型列表时（如 Qoder），“默认模型”一行不显示思考强度列。本机 agent 发现改为并行，并在服务启动后后台预热，发现期间不再占模型设置的全局锁；未支持问答的 Hermes 的 `--version` 不返回，单次发现仍要等满 3 秒超时（只影响预热，不影响打开助手） |
 | 15.6、ADR 0032 | 已实现强类型中英双语消息表（`web/src/i18n/`，零本地存储、键与占位符parity单测）、首屏与设置页实时切换并通过 `/api/settings/language` 写入 `app.local.yaml`、`language.reading` 放开至任意合法 BCP 47 标签（含 `outline_repo` / `topic_map_repo` / `stale` 与日语/法语测试），并补充 `README.en.md` 与 `docs/INSTALL.en.md` |
 | 7.1、ADR 0026 | 期刊开放指标的最近一次同步结果（失败的 ISSN 与原因）只保存在常驻服务进程内，重启后状态接口只给出快照条数与最近取得时间；OpenAlex 查不到的 ISSN 没有快照，会在每日调度中重复查询一次 |
 | 7.5、12.8、15.5、15.6（ADR 0009） | `citation`、`ReferenceList`、`survey_round`、`topic survey`、调研 API、`topic_map`、个人数据导出、添加论文、文库、检索、首次模型原地配置、中英双语界面、任意 BCP 47 阅读语言与开机自启动设置均已实现并离线验收 |
-| 12.7、12.8、12.9 | 问答与概念已接入同一个 `memory_fts`；回答卡片已有源表（`answer_card`），尚未接入问答记忆和全局检索。文库事实查询已提供双向引文、共同参考目标、共享当前核心概念和已核验数据集/方法，见 [PAPER-MEMORY](PAPER-MEMORY.md)。本地向量显式重算、只读余弦与可配置候选排序已实现，见 [LOCAL-EMBEDDINGS](LOCAL-EMBEDDINGS.md) 和 [MEMORY-CANDIDATES](MEMORY-CANDIDATES.md)；首次入库事实准备、仅用就绪资产的向量计算、`relate` 核实、历史回填和用户关系反馈已接线，见 [PAPER-RELATIONS](PAPER-RELATIONS.md)。重要前作只读查询与文库页展示已实现，阅读页已接关系反馈、术语浮层与行内参考文献点击跳转；`paper_mention` 仍按分段计划待补。FTS 与查询已共用规范化搜索副本，兼容全角 Latin、ß 及组合字形，返回与核验保留原文，见 [SEARCH](SEARCH.md)。问答已接规范 FTS、仅用就绪资产的向量、个人笔记及当前已核实关系，实际来源冻结并复核，见 [QA](QA.md)。普通论文链接目前只接受能识别出 DOI 或编号的链接，其他链接需下载 PDF 后上传；上传元数据可在阅读页手动补全（ADR 0011），全局检索仍按来源标题检索 |
-| 8.2 | 门槛维度为空时已不放行，但“进入误杀抽查”要等第 13 步的覆盖率审计；这类论文可从 `score.undetermined` 含门槛维度查出 |
+| 12.7、12.8、12.9 | 已实现问答与概念统一 `memory_fts`、文库事实与重要前作、本地向量混排、`relate` 核实、`paper_mention` 隐含提及（Wave 8）、个人概念笔记与规则/质量降噪。 |
+| 8.2 | 已完成：门槛维度为空时不放行，并提供 `litgleaner audit coverage|gate-drops|miss` 与课题审计页“误杀抽查”。 |
 | 11.3、11.5 | 同渠道去重、全部有效命中课题展示、历史冻结、私有推送卡目标对照（`goal_links`）、原话页码、全文获取途径（「已有 PDF / 需补全文」）、按钮动作（「去读 / 稍后读 / 上传全文」与幂等 `later` 回调），以及按 `backlog_threshold` / `backlog_scale` 积压减推与首页待读提醒均已实现；真实飞书消息投递与按钮点击待线上验 |
 | 7.1 | 主题 `seeds.collection` 与 YAML 别名 `zotero_collection` 已接入：`domain` / `ports` 保持厂商中立，只读本地 Zotero 分组经 `SeedLibraryReader` 适配器读取 |
-| 12.3 | `pdf_text` 的块坐标按文字层估算：左、上、下边来自文字矩阵；右边按字体字宽表累加，复合字体（多见于中文 PDF）没有字宽表时按平均字宽估计。旋转页、竖排文字不给坐标，这些段落在原版视图里没有按钮。段落按版面切分（ADR 0029）；旧版本解析的论文不自动重新解析，现可在阅读页“显示”面板或解析提示里触发单篇重新解析（`POST /api/papers/{id}/reparse`），或用 `litgleaner reparse` 显式确认 |
-| 12.3 | 章节标题不翻译；按需任务和定时流水线在同一个调度线程里，流水线运行期间（可能几分钟）整篇翻译要等它跑完 |
+| 12.3 | `pdf_text` 字符宽度按字体编码与字宽表计算，支持段落断词恢复、章节标题翻译与单篇界面触发 `reparse`（`POST /api/papers/{id}/reparse`）。 |
+| 12.3 | 章节标题已支持按句/块翻译；后台长任务与交互问答/翻译已拆锁并行。 |
 | 7.1 | 一篇论文命中多个主题时，术语表按主题编号顺序合并，同一术语以先出现的译名为准；文档没有规定 |
 | 15.5 | 已接入开机自启动设置与系统服务管理（`infra/autostart.py`、`/api/settings/autostart` 及设置页开关）；macOS LaunchAgent 与 Windows 注册表真实开机自启动行为待真机验证 |
-| 12.1 | “缓存过的论文 2 秒内打开”还没有写成自动检查；前端没有端到端测试，只有类型检查和构建 |
-| 10.3 | 快照只写本地目录，还不能上传对象存储（要等对象存储的 `BlobStore` 适配器） |
+| 12.1 | 已实现 `tests/e2e/test_browser_reader_perf.py`（真实无头 Chrome 端到端检验“缓存论文打开 `< 2.0s`”、PDF 查找与视图切换，并在 `ci.yml` 的 `web` 任务执行）。 |
+| 10.3 | 已实现 S3 / R2 兼容 `BlobStore`（纯 `httpx` + AWS SigV4）及快照远端备份上传选项。 |
 | 12.4、ADR 0019 | 提交失败后留下的空会话现会按同一范围与论文复用，重复新建不再累积空会话。演示配置的假模型没有 `ask` 应答，演示模式下提问会一直重试 |
 | 7.5、ADR 0021 | “正在处理”只在常驻服务进程内可见；用 `litgleaner run` 等独立进程执行时，论文流里只有排队和完成 |
-| 9.4、12.7、ADR 0022 | 类型补填、学习证据口径和复习回忆按 [ADR 0023](adr/0023-learning-evidence-and-review-recall.md) 补齐：迁移 0031 只允许空类型补填一次，其余事实字段仍不可改；“见过”统一只认在读、已读；打开待读保留位置转在读。0032 将复习回忆保存为回答卡片并复用 `evaluate`，保存、自评免费，显式“帮我看看”才请求模型；辨认题保留实际题面，答对不升为能解释。评价后恢复待自评回忆，并对自评去重。旧论文不自动重提取。段落视图已接入术语浮层（“要学 / 已懂 / 不用记”）、章节下导读思考题与知识库首次使用批量勾已懂清单 |
+| 9.4、12.7、ADR 0022 | 类型补填、学习证据口径和复习回忆按 [ADR 0023](adr/0023-learning-evidence-and-review-recall.md) 补齐，并接入知识库降噪、概念个人笔记与全部忽略接口。 |
 | 12.10、ADR 0035 | 研究台面第 1–3 步已实现（0037 用户记忆与画布 FTS、台面导出、本画布问答、领读器“摘到台面…”、卡片“放上台面”/拖拽、区域工具拖画框、画布右侧助手栏）；速览保持显示原文摘句并通过“在领读器打开”跳回原页 |
-| 10.3 | `restore` 只支持 `--check` 演练，真正还原需要停服务后手动把快照复制为数据库文件 |
+| 10.3 | `litgleaner restore --check` 保留无副作用演练，`litgleaner restore --apply` 支持持全运行锁+备份锁原子恢复并保留 `pre-restore` 快照。 |
 
 ## 实施顺序
 
@@ -152,12 +156,12 @@
 |---|---|---|
 | A | ~~全文覆盖和双栏对照（原 2c）~~ | 已完成：覆盖、对照、整篇翻译先估算后排队 |
 | B | ~~添加论文（DOI、arXiv 编号、链接、PDF）、文库、全局检索、文案双语消息表、阅读语言参数与模型原地配置~~ | 已全部完成并验收 |
-| C | 边读边问（先走 API）、个性化导读和引导问题、读后卡片和回答卡片；知识库的事实部分（概念、出现位置、回答卡片、检索）；论文间记忆（ADR 0010：事实关系、本地向量、`relate` 核实、`memory_fts`、五个提起时机，用真实案例调参）；第 12.1 节的自动检查项（引用核验率、术语命中率、打开时间）写进测试 | API 单问、历史、引用核验、计费与检索，以及概念事实、出现位置和检索已实现；论文间事实、重要前作、本地向量、候选、首次入库与 `relate`、关系反馈及回填后端已接线。问答混合召回、记忆上下文与全局混合检索已接通；阅读页问答已真实验收；个性化导读、引导问题、回答卡片、掌握程度与复习已接通并真实验收；阅读页关系、五个提起时机和跨论文真实案例调参待补；ADR 0007 的阈值按工程初值实现，待确认；本机 agent 等 API 跑通后接（ADR 0008） |
+| C | ~~边读边问、个性化导读和引导问题、读后卡片、概念笔记、隐含提及 `paper_mention`、五个提起时机、开放安全 ACP、`test_browser_reader_perf.py`~~ | 已完成：知识库概念笔记与降噪、`paper_mention` 隐含提及与导读/记忆接线、安全 ACP `ask` 提供方、`pytest` `< 2s` 端到端性能门禁均已落地 |
 | D | 真实用户测试：5–10 名研一、研二，每人读一篇自己方向的论文并完成读后卡片，与现有工具对比 | 门槛：完成时间更短；理解测试正确率不低于现有方式；SUS 不低于 70；信任问题每篇不超过 1 次且能被识别。不达标回到 B、C，不进入发布 |
 | E | ~~研究画像和课题调研：主题文件新字段、`topic draft`、术语表、期刊分级导入、本地关键词过滤、历史检索、`ReferenceList` 和引文扩展、`citation`/`survey_round`/`topic_map` 表、覆盖度、阅读路线、课题地图、课题页~~ | 已完成后端与课题页全链路接线，并补充 `topic profile` 种子同步回归测试 |
-| F | 发布形态（[ADR 0030](adr/0030-electron-desktop-app.md)–[0033](adr/0033-composer-model-picker.md)）：① Windows/macOS 构建脚本、多尺寸 `.ico` 图标与 `.github/workflows/ci.yml`（Windows/macOS/Linux）；② 安装版数据目录与覆盖配置；③ ~~英文界面、BCP 47 阅读语言与双语文档~~（已完成）；④ ~~ChatGPT 订阅提供方与 Magpie 检测~~（已完成并离线验证）；⑤ ~~模型与思考强度选择器~~（已完成）；⑥ 不签名测试版发布与升级提示（Windows NSIS/CI 已就绪，签名与升级提示待定版）；⑦ ~~开机自启动 API 与设置页开关~~（已完成） | 原第 8、9 步；Intel Mac、Windows 真机运行及真实 OAuth/钥匙串待跨平台实测 |
+| F | ~~发布形态（[ADR 0030](adr/0030-electron-desktop-app.md)–[0033](adr/0033-composer-model-picker.md)）~~：① Windows/macOS 构建脚本、无签名 `package.yml`、多尺寸 `.ico` 与 CI 矩阵；② 数据目录切换与覆盖配置；③ 英文界面、BCP 47 与双语文档；④ ChatGPT 订阅与 Magpie 检测；⑤ 模型选择器；⑥ 更新检查与 `restore --apply`；⑦ 开机自启动 | 原第 8、9 步均已离线与 CI 接线实现（正式版暂不接代码签名）；Windows 真机安装包、Intel Mac 与真实 OAuth 待实测 |
 | G | 掌握程度和复习；待读队列与主题周报；对比表、引用导出、综述骨架、个人数据导出 | 已完成：掌握程度与复习（ADR 0007 / 0023）、待读提醒、积压减推、`kind: review` 每周回顾；对比表（含 `--read-only` / `only_read`）、BibTeX / CSL-JSON / GB/T 7714 引用导出、综述骨架、个人数据导出与课题页接线均已接通并离线验证 |
-| H | 可选能力（Zotero 同步改版、双语 PDF 导出）；~~校准与运维（`rubric eval`、`stale`、`gc`、`replay`、`merge`、日志轮转）；只读 stdio MCP~~；其余后续项（邮件提醒、覆盖率审计、原理动画、公开渠道、对象存储） | `rubric eval`、`stale`、`gc`、`replay`、`merge`、日志轮转及只读 MCP 已在 Milestone 7 实现并验收；可选增强与公开渠道留待后续 |
+| H | ~~Zotero 同步 v2、双语矢量 PDF 导出、校准与运维、只读 stdio MCP、邮件渠道、覆盖/误杀审计、原理解说动画、公开渠道审核、S3/R2 `BlobStore`~~ | 全部 Wave 8–11 能力已落地并接通 CLI / API / Web 设置与阅读界面；真机外部账号/SMTP/Zotero/对象存储待实测 |
 
 ## 待决策
 

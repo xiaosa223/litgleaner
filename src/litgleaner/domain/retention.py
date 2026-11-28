@@ -8,6 +8,7 @@ Days = Annotated[int, Field(strict=True, ge=0, le=36500)]
 
 
 class RetentionPolicy(FrozenModel):
+    principle_gif_days: Days | None = 30
     raw_days: Days | None = 30
     parser_raw_days: Days | None = 30
     pdf_days: Days | None = 180

@@ -128,6 +128,8 @@ modules = [
   "litgleaner.adapters.blobstore",
   "litgleaner.adapters.documents",
   "litgleaner.adapters.embeddings",
+  "litgleaner.adapters.email",
+  "litgleaner.adapters.images",
   "litgleaner.adapters.fakes",
   "litgleaner.adapters.feishu",
   "litgleaner.adapters.fulltext",

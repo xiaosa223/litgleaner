@@ -28,7 +28,7 @@ def _explanation(metadata: MetaData) -> Table:
         Column("reading_language", String, nullable=False),
         Column("created_at", String, nullable=False),
         Column("data", Text, nullable=False),
-        CheckConstraint("kind IN ('guide')", name="ck_explanation_kind"),
+        CheckConstraint("kind IN ('guide', 'principle')", name="ck_explanation_kind"),
         CheckConstraint(_JSON, name="ck_explanation_data"),
         UniqueConstraint("paper_id", "kind", "fingerprint", "producer_version"),
         Index("ix_explanation_paper", "paper_id", "kind", "created_at", "id"),

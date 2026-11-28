@@ -16,6 +16,7 @@ from sqlalchemy import (
     false,
 )
 
+from litgleaner.infra.db.schema_audit import define_audit_tables
 from litgleaner.infra.db.schema_canvas import define_canvas
 from litgleaner.infra.db.schema_citation import define_citation
 from litgleaner.infra.db.schema_embedding import define_embedding
@@ -37,6 +38,7 @@ from litgleaner.infra.db.schema_venues import define_venue_snapshot
 from litgleaner.infra.db.source_capture_schema import define_capture, define_replay
 
 metadata = MetaData()
+miss_log, public_review = define_audit_tables(metadata)
 ui_preference = define_preferences(metadata)
 paper_embedding = define_embedding(metadata)
 survey_preview, survey_work, survey_round = define_survey(metadata)

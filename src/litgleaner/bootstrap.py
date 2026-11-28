@@ -7,6 +7,7 @@ from litgleaner import bootstrap_args, bootstrap_llm
 from litgleaner.adapters.blobstore.local import LocalBlobStore
 from litgleaner.adapters.common.source_capture import DurableSourceCapture
 from litgleaner.adapters.documents.local import LocalDocumentText
+from litgleaner.adapters.email.smtp import EmailPublisher
 from litgleaner.adapters.embeddings.fastembed import LocalEmbedder
 from litgleaner.adapters.fakes.fulltext import FakeFullText
 from litgleaner.adapters.fakes.library import FakeLibrary
@@ -147,6 +148,9 @@ PARSERS: Mapping[str, Callable[[BuildArgs], Parser]] = {
 
 
 PUBLISHERS: Mapping[str, Callable[[BuildArgs], Publisher]] = {
+    "email": lambda a: EmailPublisher(
+        a.options, secret=a.secret(next(iter(a.credentials))) if a.credentials else None
+    ),
     "fake_publisher": lambda a: FakePublisher(a.optional_path("output_file")),
     "feishu": lambda a: FeishuPublisher(
         a.options, FeishuMessenger(a.secret(APP_ID_ENV), a.secret(APP_SECRET_ENV))
@@ -176,16 +180,6 @@ def build_model_client(config: LoadedConfig, name: str, secrets: SecretStore | N
     return bootstrap_args.build_model_adapter(LLMS, config, name, secrets)
 
 
-def _build_providers(
-    config: LoadedConfig, secrets: SecretStore | None, *, allow_missing_keys: bool
-) -> dict[str, LLM]:
-    return {
-        name: build_model_client(config, name, secrets)
-        for name, provider in config.llm.providers.items()
-        if bootstrap_args.mount_llm(name, provider, secrets, allow_missing_keys)
-    }
-
-
 def build_llm(
     config: LoadedConfig,
     store: Store,
@@ -195,7 +189,11 @@ def build_llm(
     allow_missing_keys: bool = False,
 ) -> LLMGateway:
     prompts = bootstrap_args.load_prompts(config)
-    providers = _build_providers(config, secrets, allow_missing_keys=allow_missing_keys)
+    providers = {
+        name: build_model_client(config, name, secrets)
+        for name, provider in config.llm.providers.items()
+        if bootstrap_args.mount_llm(name, provider, secrets, allow_missing_keys)
+    }
     routes: dict[str, TaskRoute] = {}
     for task, setting in config.llm.tasks.items():
         if setting.provider not in providers:
@@ -343,14 +341,14 @@ def build_context(
 ) -> AppContext:
     now = clock or (lambda: datetime.now(UTC))
     store = SqlStore(config.database_url)
-    blobs = LocalBlobStore(config.path(config.app.blob_root))
+    blobs = bootstrap_args.build_blobstore(config)
     sources, capture, settings = build_sources_bundle(config, store, blobs, now)
     bridge = bootstrap_args.configured_browser_bridge(config, browser_bridge)
     dedicated = bootstrap_args.configured_academic_browser(config, academic_browser)
     fulltext, institutional = _build_fulltext(
         config, bridge, dedicated, allow_missing_email=allow_missing_llm_keys
     )
-    return AppContext(
+    ctx = AppContext(
         store=store,
         sources=sources,
         fulltext=fulltext,
@@ -382,7 +380,9 @@ def build_context(
         source_capture=capture,
         topic_drafts=DraftFiles(config.settings_dir / "topics"),
     )
+    return bootstrap_args.with_extensions(ctx, config)
 
 
 authorize_zotero = bootstrap_args.authorize_zotero
 zotero_status = bootstrap_args.zotero_status
+_llm_key = bootstrap_args._llm_key

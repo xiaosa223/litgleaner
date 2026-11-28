@@ -14,6 +14,14 @@ def strip_urls(text: str | None) -> str | None:
     return _URL.sub(_URL_REMOVED, text) if text else text
 
 
+def public_text(text: str) -> str:
+    text = re.sub(r"<[^>]*>", "", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = _URL.sub("", text)
+    text = re.sub(r"@[\w.-]+", "", text)
+    return re.sub(r"(?<!\w)_|_(?!\w)|[*`~]", "", text).strip()
+
+
 @dataclass(frozen=True)
 class MatchedTopic:
     topic_id: str
@@ -104,18 +112,18 @@ class PublicCard:
 
 def to_public_card(card: PaperCard) -> PublicCard:
     return PublicCard(
-        title=card.title,
-        authors=card.authors,
-        venue=card.venue,
-        published_at=card.published_at,
-        doi=card.doi,
+        title=public_text(card.title),
+        authors=tuple(public_text(author) for author in card.authors),
+        venue=public_text(card.venue) if card.venue else None,
+        published_at=public_text(card.published_at) if card.published_at else None,
+        doi=public_text(card.doi) if card.doi else None,
         score=card.score,
         tier=card.tier,
-        summary=card.summary,
-        conclusion=card.conclusion,
-        limitations=card.limitations,
-        innovation=card.innovation,
-        tier_label=card.tier_label,
+        summary=public_text(card.summary) if card.summary else None,
+        conclusion=public_text(card.conclusion) if card.conclusion else None,
+        limitations=tuple(public_text(item) for item in card.limitations),
+        innovation=public_text(card.innovation) if card.innovation else None,
+        tier_label=public_text(card.tier_label),
     )
 
 

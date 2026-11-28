@@ -10,6 +10,7 @@ import { useAsync } from "../useAsync";
 import type { useGuide } from "../useGuide";
 import { MetadataPrompt } from "./Metadata";
 import { PersonalGuide, type JumpQuote } from "./PersonalGuide";
+import { PrincipleBox } from "../PrincipleBox";
 
 const READING_BADGE: Record<string, string> = {
   queued: "待读",
@@ -195,6 +196,7 @@ export function GuideTab({ paper, guide, onJump, onJumpSection, onOpenCard, onCh
       </div>
       <ReadingMemoryBox paperId={paper.paper_id} onJump={onJump} />
       <PersonalGuide state={guide} onJump={onJump} onJumpSection={onJumpSection} onOpenCard={onOpenCard} />
+      <PrincipleBox paperId={paper.paper_id} canAsk={paper.has_document} onJump={onJump} />
       {scores.length > 0 && (
         <div className="sec">
           <h4>阅读价值分</h4>

@@ -6,7 +6,7 @@ from sqlalchemy import event, inspect
 from sqlalchemy.engine import Engine
 from tests.integration.test_source_capture_repo import attempt
 
-from litgleaner.infra.db.migrate import alembic_config, current_revision
+from litgleaner.infra.db.migrate import alembic_config, current_revision, head_revision
 from litgleaner.infra.db.schema import metadata
 from litgleaner.infra.db.schema_rules import include_schema_object
 from litgleaner.infra.db.store import SqlStore
@@ -21,7 +21,7 @@ def test_replay_migration_keeps_capture_and_roundtrips_receipts(tmp_path):
         captured = attempt()
         store.source_captures.start(captured)
         command.upgrade(config, "head")
-        assert current_revision(url) == "0040"
+        assert current_revision(url) == head_revision() == "0041"
         with store._db._engine.connect() as connection:
             context = MigrationContext.configure(
                 connection, opts={"include_object": include_schema_object}

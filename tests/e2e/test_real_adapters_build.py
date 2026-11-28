@@ -8,9 +8,10 @@ import httpx
 import pytest
 import yaml
 
+from litgleaner.adapters.llm.acp import AcpLLM
 from litgleaner.adapters.llm.base import HttpLLM
 from litgleaner.adapters.llm.chatgpt_plan import ChatGPTPlanLLM
-from litgleaner.bootstrap import FULLTEXT, LLMS, SOURCES, build_context
+from litgleaner.bootstrap import FULLTEXT, LLMS, SOURCES, build_context, build_model_client
 from litgleaner.domain.errors import ConfigError
 from litgleaner.infra.config import CHATGPT_PLAN_PROTOCOL, load_config
 from tests.e2e.conftest import copy_checked_in_config
@@ -147,17 +148,20 @@ def _enable_llms(data: dict) -> None:
 
 def test_llm_template_and_interactive_subscription_build_all_protocols(config: Path):
     providers = yaml.safe_load((config / "llm.yaml").read_text())["providers"]
-    real = {name for name in LLMS if not name.startswith("fake_")} - {CHATGPT_PLAN_PROTOCOL}
+    real = {name for name in LLMS if not name.startswith("fake_")} - {CHATGPT_PLAN_PROTOCOL, "acp"}
     assert {entry["adapter"] for entry in providers.values()} >= real
 
     def configure(data):
         _enable_llms(data)
         data["providers"]["personal"] = {"adapter": CHATGPT_PLAN_PROTOCOL}
+        data["providers"]["local_acp"] = {"adapter": "acp", "options": {"preset": "codex"}}
         data["tasks"]["ask"] = {"provider": "personal", "model": "subscription", "prompt": "ask"}
 
     _edit_llm(config, configure)
-    ctx = build_context(load_config(config))
+    loaded = load_config(config)
+    ctx = build_context(loaded)
     assert isinstance(ctx.llm.routes["ask"].llm, ChatGPTPlanLLM)
+    assert isinstance(build_model_client(loaded, "local_acp"), AcpLLM)
 
 
 def test_task_on_real_provider_builds_when_model_has_price(config: Path):

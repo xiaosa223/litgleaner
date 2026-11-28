@@ -16,6 +16,7 @@ from litgleaner.domain.glossary import Glossary
 from litgleaner.domain.language import UILanguageCode, normalize_language_tag
 from litgleaner.domain.memory_policy import MemoryPolicy
 from litgleaner.domain.outline import TopicOutlineSettings
+from litgleaner.domain.principle import PrincipleSettings
 from litgleaner.domain.relate_settings import RelateSettings
 from litgleaner.domain.retention import RetentionPolicy
 from litgleaner.domain.routing import ALL_TOPICS, PUBLIC_TOPICS, Route
@@ -36,8 +37,10 @@ from litgleaner.infra.config_llm import (
     ReasoningEffort,
 )
 from litgleaner.infra.config_overlay import load_layered_model
+from litgleaner.infra.image_settings import ImageSettings
 from litgleaner.infra.journal_sets import build_venue_catalog, load_journal_sets
 from litgleaner.infra.read_settings import ReadSettings, load_timezone
+from litgleaner.infra.storage import StorageSettings
 
 __all__ = [
     "CHATGPT_PLAN_PROTOCOL",
@@ -143,6 +146,9 @@ class UpdateCheckSettings(FrozenModel):
 
 
 class AppSettings(FrozenModel):
+    images: ImageSettings = Field(default_factory=ImageSettings)
+    storage: StorageSettings = Field(default_factory=StorageSettings)
+    principle: PrincipleSettings = Field(default_factory=PrincipleSettings)
     database: str
     blob_root: str
     archive_dir: str

@@ -5,6 +5,7 @@ import json
 import pytest
 import yaml
 
+from litgleaner.application import public_review
 from litgleaner.application.rubric_ops import reassess, rescore
 from litgleaner.application.stages.extract import extraction_input_hash
 from litgleaner.application.topics import activate_topic, backfill_topic, pause_topic
@@ -226,6 +227,9 @@ def test_public_channel_only_gets_public_topics_and_whitelisted_fields(harness: 
     harness.clock.advance(minutes=1)
     harness.run()
 
+    assert harness.publisher("web").sent == []
+    for item in public_review.list_reviews(harness.ctx):
+        public_review.decide(harness.ctx, item["id"], True)
     public = harness.publisher("web").sent
     assert len(public) == 1
     assert "Alpha" not in public[0].body  # alpha-topic 不公开

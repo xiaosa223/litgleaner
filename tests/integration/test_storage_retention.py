@@ -407,12 +407,14 @@ def test_preview_does_not_acquire_run_lock(settings):
 def test_explicit_policy_fields_and_overlay_control_raw_and_artifacts(settings):
     config = settings.settings_dir
     (config / "retention.yaml").write_text(
+        "principle_gif_days: 24\n"
         "raw_days: 20\nparser_raw_days: 21\npdf_days: 22\ndoc_days: 23\n"
         "keep_must_read: true\nkeep_library_entries: true\n",
         encoding="utf-8",
     )
     loaded = load_read_settings(config)
     assert loaded.retention.model_dump() == {
+        "principle_gif_days": 24,
         "raw_days": 20,
         "parser_raw_days": 21,
         "pdf_days": 22,

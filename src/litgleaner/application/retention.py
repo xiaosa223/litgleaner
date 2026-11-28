@@ -20,6 +20,7 @@ _NAMESPACES = {
     "parser_raw": {"parser_raw"},
     "translated": {"translated"},
     "translated_pdf": {"translated"},
+    "principle_gif": {"principle"},
 }
 
 
@@ -78,6 +79,11 @@ def _owners(
 ) -> list[StoredFulltext]:
     if item.kind == "doc":
         return by_doc.get(item.key, [])
+    if item.kind == "principle_gif":
+        paper_id = item.key.split("/")[1]
+        return [
+            state for states in by_doc.values() for state in states if state.paper_id == paper_id
+        ]
     if item.kind == "parser_raw":
         doc_key = item.key.replace("parser_raw/", "doc/", 1).removesuffix(".zst") + ".json.zst"
         owners = (*by_doc.get(doc_key, ()), *by_input.get(item.sha256, ()))
@@ -113,6 +119,7 @@ def _eligible(
         "pdf": policy.pdf_days,
         "translated": policy.pdf_days,
         "translated_pdf": policy.pdf_days,
+        "principle_gif": policy.principle_gif_days,
         "doc": policy.doc_days,
     }[item.kind]
     if not _old_enough(item.created_at, days, now):

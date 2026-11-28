@@ -26,6 +26,8 @@ from litgleaner.infra.db.schema_rules import FTS_TABLES, include_schema_object
 from litgleaner.infra.db.store import SqlStore
 
 MAINTENANCE_TABLES = {
+    "miss_log",
+    "public_review",
     "merge_candidate",
     "source_replay_completion",
     "concept_note",

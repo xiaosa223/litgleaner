@@ -69,6 +69,8 @@ class LibraryEntry:
     tags: tuple[str, ...]
     note_html: str
     pdf: bytes | None = None
+    translated_pdf: bytes | None = None
+    translated_pdf_filename: str | None = None
 
     @property
     def pdf_filename(self) -> str:

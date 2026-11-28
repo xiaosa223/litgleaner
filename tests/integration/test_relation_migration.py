@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from tests.integration.relation_migration_helpers import (
+    AUDIT_TRIGGERS,
     CANVAS_TRIGGERS,
     CAPTURE_TRIGGERS,
     LEARNING_TRIGGERS,
@@ -108,6 +109,7 @@ def test_0019_preserves_all_old_data_constraints_and_fts_and_matches_complete_me
         | QA_THREAD_TRIGGERS
         | CANVAS_TRIGGERS
         | MEMORY_TRIGGERS
+        | AUDIT_TRIGGERS
     )
     engine = create_engine(url)
     try:

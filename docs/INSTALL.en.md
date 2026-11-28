@@ -2,7 +2,7 @@
 
 > Language: [简体中文](INSTALL.md) | English
 
-The LitGleaner desktop app bundles the local FastAPI service, standalone Python 3.12 runtime, and prebuilt reader UI so you can launch it directly without installing Python or Node.js ([ADR 0030](adr/0030-electron-desktop-app.md)). Pre-release builds are unsigned (ad-hoc signed on macOS only).
+The LitGleaner desktop app bundles the local FastAPI service, standalone Python 3.12 runtime, and prebuilt reader UI so you can launch it directly without installing Python or Node.js ([ADR 0030](adr/0030-electron-desktop-app.md)). Releases currently skip Apple notarization and Windows code signing (`CSC_IDENTITY_AUTO_DISCOVERY=false` in `.github/workflows/package.yml`).
 
 ## macOS
 
@@ -36,6 +36,12 @@ Closing the window hides it while keeping the background service running (macOS 
 
 - **Launch at login**: Toggle in Settings (`GET/PUT /api/settings/autostart`), managed via macOS LaunchAgents (`~/Library/LaunchAgents/com.litgleaner.app.plist`), Windows Registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, or Linux `~/.config/autostart/litgleaner.desktop`.
 - **Log rotation**: `service.log` rotates automatically at 10 MB with up to 5 archives (both in Electron desktop startup and CLI `litgleaner serve --log-file ...`); API keys and session tokens are never logged.
+
+## Upgrading, Update Checks & Data Directory Switcher
+
+- **Update Checks**: Opt-in in Settings (`GET/PUT /api/settings/version`, off by default). Checks GitHub Releases metadata only; never downloads or runs installers automatically.
+- **Data Directory Switcher**: Configure a custom data root in Settings (`GET/PUT /api/settings/data-dir`), optionally copying configs, database (`VACUUM INTO` snapshot), and blobs, then restart LitGleaner to switch while keeping Electron's `shell/` profile isolated.
+- **Unsigned Packaging CI**: `.github/workflows/package.yml` builds unsigned macOS `.dmg` and Windows NSIS `.exe` packages (`CSC_IDENTITY_AUTO_DISCOVERY: "false"`).
 
 ## Building from Source
 

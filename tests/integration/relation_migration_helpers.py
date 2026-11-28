@@ -9,6 +9,7 @@ _SEARCH_TRIGGERS = ("search_", "qa_search_", "knowledge_search_")
 _NORMALIZE = "litgleaner_search_normalize_v1"
 
 QA_THREAD_TRIGGERS = {"qa_validate_thread"}
+AUDIT_TRIGGERS = {"miss_log_no_update", "miss_log_no_delete"}
 MEMORY_TRIGGERS = {
     f"memory_{kind}_{event}"
     for kind in ("answer_card", "canvas", "node", "edge")

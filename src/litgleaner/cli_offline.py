@@ -8,7 +8,15 @@ from typing import Annotated, Literal
 import typer
 
 from litgleaner.adapters.blobstore.local import LocalBlobStore
-from litgleaner.cli_shared import DEFAULT_CONFIG, ConfigOption, SinceOption, friendly
+from litgleaner.application import audit, public_review
+from litgleaner.application.library import sync_saved
+from litgleaner.cli_shared import (
+    DEFAULT_CONFIG,
+    ConfigOption,
+    SinceOption,
+    context_or_exit,
+    friendly,
+)
 from litgleaner.domain.errors import ConfigError, InvalidRequest, LitGleanerError
 from litgleaner.domain.identity import MergeDecision, PaperMergeCandidate
 from litgleaner.infra.config import load_read_settings
@@ -20,6 +28,57 @@ from litgleaner.source_replay import replay_sources
 
 DryRunOption = Annotated[bool, typer.Option("--dry-run/--execute")]
 merge_app = typer.Typer(help="审核论文合并候选", no_args_is_help=True)
+audit_app = typer.Typer(help="覆盖率和漏检诊断", no_args_is_help=True)
+public_review_app = typer.Typer(help="公开发布人工审核", no_args_is_help=True)
+TopicOption = Annotated[str, typer.Option("--topic")]
+
+
+@friendly
+def library_sync(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    ctx = context_or_exit(config, allow_missing_llm_keys=True)
+    typer.echo(f"read\t{sync_saved(ctx)}")
+
+
+@audit_app.command("coverage")
+@friendly
+def audit_coverage(topic: TopicOption, config: ConfigOption = DEFAULT_CONFIG) -> None:
+    ctx = context_or_exit(config, allow_missing_llm_keys=True)
+    typer.echo(json.dumps(audit.audit_coverage(ctx, topic), ensure_ascii=False))
+
+
+@audit_app.command("gate-drops")
+@friendly
+def audit_gate_drops(topic: TopicOption, config: ConfigOption = DEFAULT_CONFIG) -> None:
+    ctx = context_or_exit(config, allow_missing_llm_keys=True)
+    typer.echo(json.dumps(audit.audit_gate_drops(ctx, topic), ensure_ascii=False))
+
+
+@audit_app.command("miss")
+@friendly
+def audit_miss(identifier: str, topic: TopicOption, config: ConfigOption = DEFAULT_CONFIG) -> None:
+    ctx = context_or_exit(config, allow_missing_llm_keys=True)
+    typer.echo(json.dumps(audit.audit_miss(ctx, topic, identifier), ensure_ascii=False))
+
+
+@public_review_app.command("list")
+@friendly
+def public_reviews(status: str = "pending", config: ConfigOption = DEFAULT_CONFIG) -> None:
+    ctx = context_or_exit(config, allow_missing_llm_keys=True)
+    typer.echo(json.dumps(public_review.list_reviews(ctx, status), ensure_ascii=False))
+
+
+@public_review_app.command("approve")
+@friendly
+def approve_public(review_id: str, config: ConfigOption = DEFAULT_CONFIG) -> None:
+    ctx = context_or_exit(config, allow_missing_llm_keys=True)
+    typer.echo(json.dumps(public_review.decide(ctx, review_id, True), ensure_ascii=False))
+
+
+@public_review_app.command("reject")
+@friendly
+def reject_public(review_id: str, config: ConfigOption = DEFAULT_CONFIG) -> None:
+    ctx = context_or_exit(config, allow_missing_llm_keys=True)
+    typer.echo(json.dumps(public_review.decide(ctx, review_id, False), ensure_ascii=False))
 
 
 def mcp(config: ConfigOption = DEFAULT_CONFIG) -> None:

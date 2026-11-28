@@ -17,6 +17,7 @@ from litgleaner.application.survey import preview as preview_survey
 from litgleaner.application.survey import queue as queue_survey
 from litgleaner.application.topics import WorkPlan, activate_topic, backfill_topic, pause_topic
 from litgleaner.bootstrap import build_context
+from litgleaner.bootstrap_args import upload_configured_snapshot
 from litgleaner.cli_library import export_app, feishu_app, memory_app, stale_command, zotero_app
 from litgleaner.cli_logging import service_log
 from litgleaner.cli_logging import setup_logging as configure_logging
@@ -45,6 +46,8 @@ for name, group in (
     ("rubric", rubric_app),
     ("jobs", jobs_app),
     ("merge", cli_offline.merge_app),
+    ("audit", cli_offline.audit_app),
+    ("public-review", cli_offline.public_review_app),
     ("archive", archive_app),
     ("delivery", delivery_app),
     ("zotero", zotero_app),
@@ -62,6 +65,7 @@ app.command("mcp")(cli_offline.mcp)
 app.command("stats")(cli_offline.stats)
 app.command("gc")(cli_offline.gc)
 app.command("replay")(cli_offline.replay)
+zotero_app.command("sync")(cli_offline.library_sync)
 topic_app.command("draft")(cli_topic.draft_command)
 rubric_app.command("eval")(cli_offline.rubric_eval)
 SinceOption = cli_shared.SinceOption
@@ -112,6 +116,8 @@ def backup(config: ConfigOption = _DEFAULT_CONFIG) -> None:
     except LitGleanerError as error:
         raise _fail(error) from error
     _echo(f"已备份到 {result.path}")
+    if remote := upload_configured_snapshot(loaded.app.storage, result.path):
+        _echo(f"远程快照：{remote}")
     if result.removed:
         _echo(f"已清理 {len(result.removed)} 份旧快照")
 

@@ -343,6 +343,112 @@ function ExportData() {
   );
 }
 
+function ZoteroPublicSection() {
+  const toast = useToast();
+  const { msg, t } = useI18n();
+  const [zoteroState, reloadZotero] = useAsync(() => api.zoteroStatus(), []);
+  const [reviewState, reloadReviews] = useAsync(() => api.publicReviews("pending"), []);
+  const [busy, setBusy] = useState(false);
+
+  const zotero = zoteroState.state === "ready" ? zoteroState.data : null;
+  const reviews = reviewState.state === "ready" ? reviewState.data : [];
+  if (zoteroState.state === "error" && reviews.length === 0) return null;
+
+  const toggleZotero = async () => {
+    if (!zotero) return;
+    setBusy(true);
+    try {
+      await api.saveZotero({ enabled: !zotero.enabled });
+      reloadZotero();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : msg.common.unknownError);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const authorize = async () => {
+    setBusy(true);
+    try {
+      await api.authorizeZotero();
+      reloadZotero();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : msg.common.unknownError);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decideReview = async (id: string, approve: boolean) => {
+    setBusy(true);
+    try {
+      await (approve ? api.approvePublicReview(id) : api.rejectPublicReview(id));
+      reloadReviews();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : msg.common.unknownError);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2 className="block-title">{msg.settings.zoteroSection}</h2>
+      <div className="group">
+        {zotero && (
+          <div className="setting">
+            <div>
+              <b>{msg.settings.zoteroTitle}</b>
+              <span className="d">{msg.settings.zoteroDesc}</span>
+              <span className="d" style={{ color: "var(--muted)" }}>
+                {!zotero.running
+                  ? msg.settings.zoteroNotRunning
+                  : zotero.authorized
+                    ? t(msg.settings.zoteroAuthorized, { collection: zotero.collection })
+                    : zotero.detail ?? msg.settings.zoteroNotRunning}
+              </span>
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              {!zotero.authorized && (
+                <button className="ghost sm" disabled={busy || !zotero.running} onClick={() => void authorize()}>
+                  {msg.settings.zoteroAuthorize}
+                </button>
+              )}
+              <button className={zotero.enabled ? "ghost sm" : "primary sm"} disabled={busy} onClick={() => void toggleZotero()}>
+                {zotero.enabled ? msg.settings.zoteroDisable : msg.settings.zoteroEnable}
+              </button>
+            </div>
+          </div>
+        )}
+        <div className="setting" style={{ alignItems: "flex-start" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <b>{msg.settings.publicReviewTitle}</b>
+            {reviews.length === 0 ? (
+              <span className="d">{msg.settings.publicReviewEmpty}</span>
+            ) : (
+              <div className="work-list" style={{ marginTop: 8 }}>
+                {reviews.map((item) => (
+                  <div className="pcard" key={item.id}>
+                    <div className="pcard-top">
+                      <b>{item.rendered_title}</b>
+                      <span className="tag">{item.channel} · {item.topic_id}</span>
+                    </div>
+                    <pre style={{ whiteSpace: "pre-wrap", font: "12px/1.5 var(--sans)", margin: "6px 0" }}>{item.rendered_body}</pre>
+                    <div className="row" style={{ gap: 8 }}>
+                      <button className="primary sm" disabled={busy} onClick={() => void decideReview(item.id, true)}>{msg.settings.publicReviewApprove}</button>
+                      <button className="ghost sm" disabled={busy} onClick={() => void decideReview(item.id, false)}>{msg.settings.publicReviewReject}</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function Settings() {
   const { ui, reading, msg, t, errorText, setLanguage } = useI18n();
   const toast = useToast();
@@ -498,6 +604,8 @@ export function Settings() {
       <EmbeddingSettings />
 
       <AutostartSettings />
+
+      <ZoteroPublicSection />
 
       <h2 className="block-title">{msg.settings.languageSection}</h2>
       <div className="group">

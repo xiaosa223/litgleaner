@@ -19,6 +19,7 @@ import { RubricTab } from "./TopicRubric";
 import { SettingsTab } from "./TopicSettings";
 import { MapTab, RouteTab } from "./TopicRoute";
 import { SurveyTab } from "./TopicSurvey";
+import { TopicAuditTab } from "./TopicAudit";
 import { Wait } from "../Wait";
 import { CanvasList } from "../canvas/CanvasList";
 
@@ -167,8 +168,8 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
   );
 }
 
-type Tab = "query" | "survey" | "route" | "map" | "desk" | "export" | "rubric" | "papers" | "settings";
-const TAB_ORDER: Tab[] = ["survey", "route", "map", "desk", "export", "query", "rubric", "papers", "settings"];
+type Tab = "query" | "survey" | "route" | "map" | "desk" | "export" | "rubric" | "papers" | "audit" | "settings";
+const TAB_ORDER: Tab[] = ["survey", "route", "map", "desk", "export", "query", "rubric", "papers", "audit", "settings"];
 
 export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: Async<Inbox>; reload: () => void }) {
   const { msg, t } = useI18n();
@@ -189,7 +190,8 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
   const labels: Record<Tab, string> = {
     survey: msg.topics.tabs.survey, route: msg.topics.tabs.route, map: msg.topics.tabs.map,
     desk: msg.topics.tabs.desk, export: msg.topics.tabs.export, query: msg.topics.tabs.query,
-    rubric: msg.topics.tabs.rubric, papers: t(msg.topics.tabs.papers, { n: count }), settings: msg.topics.tabs.settings,
+    rubric: msg.topics.tabs.rubric, papers: t(msg.topics.tabs.papers, { n: count }),
+    audit: msg.topics.tabs.audit, settings: msg.topics.tabs.settings,
   };
   const tabs = TAB_ORDER.map((key): [Tab, string] => [key, labels[key]]);
   const tab = chosen ?? (topic.terms === 0 ? "query" : "survey");
@@ -223,6 +225,7 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
         <SettingsTab key={topic.id} topic={topic} goQuery={() => setTab("query")} onChanged={() => { reloadList(); reload(); }} />
       </div>
       {tab === "papers" && <Recommendations topicId={topic.id} total={count} reload={reload} />}
+      {tab === "audit" && <TopicAuditTab topicId={topic.id} />}
       </div>
       </GoalProfiles.Provider>
     </div>

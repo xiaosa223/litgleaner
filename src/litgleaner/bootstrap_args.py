@@ -3,28 +3,39 @@
 import logging
 import os
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from litgleaner.adapters.blobstore.factory import build_storage
+from litgleaner.adapters.blobstore.s3 import S3BlobStore
 from litgleaner.adapters.common.capture import configured_options
 from litgleaner.adapters.fulltext.academic_browser import AcademicBrowserFullText
+from litgleaner.adapters.images.compat_image import CompatImageGenerator
+from litgleaner.adapters.images.gif89a import Gif89aEncoder
 from litgleaner.adapters.llm.chatgpt_plan import ChatGPTPlanLLM
 from litgleaner.adapters.llm.openai import DEFAULT_BASE_URL
 from litgleaner.adapters.secrets import SystemSecretStore
 from litgleaner.adapters.zotero.local_api import default_key_file, read_local_key, save_local_key
 from litgleaner.adapters.zotero.writer_local import ZoteroLocalLibrary
-from litgleaner.application.context import RuntimeSettings
+from litgleaner.application.context import AppContext
 from litgleaner.application.llm_gateway import Prompt
-from litgleaner.domain.chunker import ChunkerConfig
-from litgleaner.domain.embedding import EmbeddingSettings
 from litgleaner.domain.errors import AuthFailed, ConfigError
 from litgleaner.domain.hashing import stable_hash
+from litgleaner.infra import zotero_settings
 from litgleaner.infra.academic_browser import LocalAcademicBrowser
 from litgleaner.infra.browser_bridge import LocalBrowserBridge
 from litgleaner.infra.chatgpt_oauth import TOKEN_URL, ChatGPTTokens
 from litgleaner.infra.chatgpt_quota import ChatGPTQuota
 from litgleaner.infra.config import CHATGPT_PLAN_PROTOCOL, AdapterConfig, LLMTask, LoadedConfig
+from litgleaner.infra.runtime_extensions import (
+    runtime_settings,
+)
+from litgleaner.infra.runtime_extensions import (
+    survey_sources_version as _survey_sources_version,
+)
+from litgleaner.infra.storage import StorageSettings, upload_snapshot
+from litgleaner.ports.blobstore import BlobStore
 from litgleaner.ports.browser_bridge import AcademicBrowser, BrowserBridge
 from litgleaner.ports.fulltext import FullTextProvider
 from litgleaner.ports.llm import LLM
@@ -32,7 +43,69 @@ from litgleaner.ports.secrets import SecretStore
 from litgleaner.ports.source_capture import SourceRecipe
 
 logger = logging.getLogger(__name__)
+__all__ = ["_survey_sources_version", "runtime_settings"]
 CONTACT_EMAIL = "LITGLEANER_CONTACT_EMAIL"
+
+
+def build_blobstore(config: LoadedConfig) -> BlobStore:
+    return build_storage(
+        config.app.storage.backend,
+        config.path(config.app.blob_root),
+        config.app.storage.remote.options,
+        SystemSecretStore(),
+    )
+
+
+def upload_configured_snapshot(settings: StorageSettings, path: Path) -> str | None:
+    if not settings.upload_snapshots:
+        return None
+    blobs = build_storage("s3", path.parent, settings.remote.options, SystemSecretStore())
+    try:
+        return upload_snapshot(blobs, path)
+    finally:
+        if isinstance(blobs, S3BlobStore):
+            blobs.close()
+
+
+def _local_key() -> str | None:
+    return read_local_key(os.environ, default_key_file())
+
+
+def _save_local_key(key: str) -> Path:
+    path = default_key_file()
+    save_local_key(key, path)
+    return path
+
+
+def _local_writer(options: Mapping[str, Any]) -> ZoteroLocalLibrary:
+    return ZoteroLocalLibrary(options, api_key=_local_key())
+
+
+def authorize_zotero(config: LoadedConfig) -> Path:
+    return zotero_settings.authorize_zotero(config, _local_writer, _save_local_key)
+
+
+def zotero_status(config: LoadedConfig) -> list[str]:
+    return zotero_settings.zotero_status(config, _local_writer, _local_key)
+
+
+def with_extensions(ctx: AppContext, config: LoadedConfig) -> AppContext:
+    settings = zotero_settings.ZoteroSettings(
+        config, factory=_local_writer, read_key=_local_key, save_key=_save_local_key
+    )
+    library = settings.current_library() if settings.manages_library() else ctx.library
+    item = config.app.images.generator
+    key = (
+        SystemSecretStore().get(item.credentials_env[0]) if item and item.credentials_env else None
+    )
+    images = CompatImageGenerator(item.options, api_key=key) if item and item.enabled else None
+    return replace(
+        ctx,
+        library=library,
+        local_settings=settings,
+        images=images,
+        animation_encoder=Gif89aEncoder(),
+    )
 
 
 @dataclass(frozen=True)
@@ -280,12 +353,6 @@ def mount_llm(
     )
 
 
-def _survey_sources_version(config: LoadedConfig) -> str:
-    sources = {name: item.model_dump(mode="json") for name, item in config.sources.items()}
-    fulltext = [item.model_dump(mode="json") for item in config.app.fulltext]
-    return stable_hash((sources, fulltext, config.app.parser.model_dump(mode="json")))
-
-
 def can_skip_auto_unpaywall(config: AdapterConfig, error: ConfigError) -> bool:
     if config.adapter == "unpaywall" and CONTACT_EMAIL in str(error):
         logger.warning("未配置 %s，已自动跳过 unpaywall", CONTACT_EMAIL)
@@ -314,39 +381,6 @@ def should_fallback_parser(config: AdapterConfig, secrets: SecretStore | None = 
     return True
 
 
-def _zotero_local(config: LoadedConfig) -> ZoteroLocalLibrary:
-    library = config.app.library
-    if library is None or library.adapter != "zotero_local":
-        raise ConfigError("config/app.yaml 的 library 不是 zotero_local，见 docs/CHANNELS.md")
-    return ZoteroLocalLibrary(
-        library.options, api_key=read_local_key(os.environ, default_key_file())
-    )
-
-
-def authorize_zotero(config: LoadedConfig) -> Path:
-    writer = _zotero_local(config)
-    try:
-        key = writer.authorize()
-    finally:
-        writer.close()
-    path = default_key_file()
-    save_local_key(key, path)
-    return path
-
-
-def zotero_status(config: LoadedConfig) -> list[str]:
-    writer = _zotero_local(config)
-    try:
-        writer.probe()
-        lines = ["Zotero 正在运行，本地 API 已开启"]
-        key = read_local_key(os.environ, default_key_file())
-        lines.append("已授权" if key else "未授权：运行 litgleaner zotero authorize")
-        lines.append(f"目标分组：{writer.collection_name}（第一次写入时自动创建）")
-        return lines
-    finally:
-        writer.close()
-
-
 def local_agent_options(config: LoadedConfig) -> dict[str, Any]:
     prefs = config.llm.local_agents
     options: dict[str, Any] = {
@@ -364,27 +398,3 @@ def local_agent_version(config: LoadedConfig) -> str:
     if prefs.reasoning_effort is not None:
         meta["reasoning_effort"] = prefs.reasoning_effort
     return stable_hash(meta)
-
-
-def runtime_settings(config: LoadedConfig) -> RuntimeSettings:
-    chunker = config.app.chunker
-    return RuntimeSettings(
-        max_attempts=config.app.jobs.max_attempts,
-        backoff_seconds=config.app.jobs.backoff_seconds,
-        max_defer_hours=config.app.jobs.max_defer_hours,
-        job_concurrency=config.app.jobs.concurrency,
-        assess_token_budget=config.app.assess.token_budget,
-        chunker=ChunkerConfig(chunker.target_tokens, chunker.max_tokens, chunker.overlap_sentences),
-        timezone=config.timezone,
-        ui_language=config.app.language.ui,
-        reading_language=config.app.language.reading,
-        survey=config.app.survey,
-        survey_sources_version=_survey_sources_version(config),
-        map=config.app.map,
-        outline=config.app.outline,
-        embedding=EmbeddingSettings.model_validate(
-            config.memory.embedding.model_dump(include={"max_input_chars", "batch_size"})
-        ),
-        memory_policy=config.memory.candidates,
-        relate=config.memory.relate,
-    )

@@ -9,6 +9,7 @@ from ulid import ULID
 from litgleaner.application.cards import card_from_dict
 from litgleaner.application.context import AppContext
 from litgleaner.application.documents import pdf_key
+from litgleaner.application.library_sync import current_library, enrich_entry, sync_read_states
 from litgleaner.domain.digest import PaperState
 from litgleaner.domain.errors import ConfigError
 from litgleaner.domain.library import (
@@ -77,8 +78,11 @@ def build_entry(ctx: AppContext, paper_id: str) -> LibraryEntry:
     latest = ctx.store.feedback.latest_card(paper_id)
     card = card_from_dict(latest[0]) if latest else None
     topic = ctx.topics.get(latest[1]) if latest else None
-    return build_library_entry(
-        paper, aliases, card, topic.name if topic else None, _pdf(ctx, paper_id)
+    return enrich_entry(
+        ctx,
+        build_library_entry(
+            paper, aliases, card, topic.name if topic else None, _pdf(ctx, paper_id)
+        ),
     )
 
 
@@ -94,7 +98,8 @@ def _pdf(ctx: AppContext, paper_id: str) -> bytes | None:
 def paper_states(ctx: AppContext, paper_ids: list[str]) -> dict[str, PaperState]:
     """每篇论文在渠道上该显示成什么样。没有启用文献库时，“加入”只算记下了。"""
     states: dict[str, PaperState] = {}
-    library = ctx.library.name if ctx.library else None
+    target = current_library(ctx)
+    library = target.name if target else None
     for paper_id in paper_ids:
         action = ctx.store.feedback.latest_action(paper_id)
         if action == "dismiss":
@@ -108,9 +113,10 @@ def paper_states(ctx: AppContext, paper_ids: list[str]) -> dict[str, PaperState]
 
 
 def require_library(ctx: AppContext) -> ReferenceLibrary:
-    if ctx.library is None:
+    library = current_library(ctx)
+    if library is None:
         raise ConfigError("没有启用文献库：在 config/app.yaml 里配置 library，见 docs/CHANNELS.md")
-    return ctx.library
+    return library
 
 
 def save_paper(ctx: AppContext, paper_id: str) -> LibraryRecord:
@@ -125,3 +131,10 @@ def save_paper(ctx: AppContext, paper_id: str) -> LibraryRecord:
     )
     ctx.store.feedback.save_entry(record, ctx.now_iso())
     return record
+
+
+def sync_saved(ctx: AppContext) -> int:
+    library = require_library(ctx)
+    for paper_id in ctx.store.library_sync.saved_papers(library.name):
+        library.save(build_entry(ctx, paper_id))
+    return sync_read_states(ctx)

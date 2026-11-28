@@ -19,6 +19,17 @@ def resolve_delivery(ctx: AppContext, digest_id: str, channel: str, resend: bool
     now = ctx.now_iso()
     key = publish_job_key(digest_id, channel)
     with ctx.store.atomic():
+        review = ctx.store.public_reviews.for_delivery(digest_id, channel)
+        if review is not None:
+            if status not in {"sending", "failed"} or review["status"] != "pending":
+                raise ConfigError("公开推送请先使用 public-review 审核")
+            if resend:
+                ctx.store.outputs.set_delivery(digest_id, channel, "pending_review", now)
+            else:
+                ctx.store.public_reviews.decide(review["id"], "approved", now)
+                ctx.store.outputs.set_delivery(digest_id, channel, "sent", now)
+            ctx.store.jobs.mark_done(key, now)
+            return
         if resend:
             ctx.store.outputs.set_delivery(digest_id, channel, "failed", now)
             ctx.store.jobs.reopen(key, now)

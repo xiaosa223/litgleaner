@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import func, select, text
 
 from litgleaner.infra.db.admission_repo import SqlAdmissionRepo
+from litgleaner.infra.db.audit_repo import SqlAuditRepo
 from litgleaner.infra.db.candidate_repo import SqlCandidateRepo
 from litgleaner.infra.db.canvas_repo import SqlCanvasRepo
 from litgleaner.infra.db.catalog_repo import SqlCatalogRepo
@@ -21,12 +22,15 @@ from litgleaner.infra.db.jobs_repo import SqlJobRepo, SqlRunRepo
 from litgleaner.infra.db.judgments_repo import SqlJudgmentRepo
 from litgleaner.infra.db.knowledge_repo import SqlKnowledgeRepo
 from litgleaner.infra.db.learning_repo import SqlLearningRepo
+from litgleaner.infra.db.library_sync_repo import SqlLibrarySyncRepo
 from litgleaner.infra.db.memory_repo import SqlMemoryRepo
 from litgleaner.infra.db.outline_repo import SqlOutlineRepo
 from litgleaner.infra.db.outputs_repo import SqlOutputRepo
 from litgleaner.infra.db.paper_mention_repo import SqlPaperMentionRepo
 from litgleaner.infra.db.papers_repo import SqlPaperRepo
 from litgleaner.infra.db.preferences_repo import SqlPreferenceRepo
+from litgleaner.infra.db.principle_repo import SqlPrincipleRepo
+from litgleaner.infra.db.public_review_repo import SqlPublicReviewRepo
 from litgleaner.infra.db.qa_repo import SqlQARepo
 from litgleaner.infra.db.reader_repo import SqlReaderRepo
 from litgleaner.infra.db.reading_memory_repo import SqlReadingMemoryRepo
@@ -128,6 +132,22 @@ class SqlStore:
     @property
     def preferences(self) -> SqlPreferenceRepo:
         return self._preferences
+
+    @property
+    def audit(self) -> SqlAuditRepo:
+        return SqlAuditRepo(self._db)
+
+    @property
+    def principles(self) -> SqlPrincipleRepo:
+        return SqlPrincipleRepo(self._db)
+
+    @property
+    def library_sync(self) -> SqlLibrarySyncRepo:
+        return SqlLibrarySyncRepo(self._db)
+
+    @property
+    def public_reviews(self) -> SqlPublicReviewRepo:
+        return SqlPublicReviewRepo(self._db)
 
     @property
     def papers(self) -> SqlPaperRepo:

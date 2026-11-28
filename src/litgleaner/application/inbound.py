@@ -5,6 +5,7 @@ from collections.abc import Mapping
 
 from litgleaner.application.context import AppContext
 from litgleaner.application.library import record_action
+from litgleaner.application.library_sync import current_library
 from litgleaner.application.pipeline import run_pipeline
 from litgleaner.application.stages.publish import rerender
 from litgleaner.ports.inbound import CardClick
@@ -43,7 +44,7 @@ def apply_click(
         logger.warning("忽略无法核验原推送或订阅人的点击 %s", click.event_id)
         return None
     record_action(ctx, click.action, channel=channel, actor=click.actor, external_id=click.event_id)
-    if click.action.action == "save_to_library" and ctx.library is not None:
+    if click.action.action == "save_to_library" and current_library(ctx) is not None:
         report = run_pipeline(ctx, only="library")
         if not report.ok:
             logger.warning("文献库操作留待重试：%s", report.summary())

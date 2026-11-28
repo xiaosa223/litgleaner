@@ -2,7 +2,7 @@
 
 > 语言版本：简体中文 | [English](INSTALL.en.md)
 
-拾穗的桌面应用把本机服务、Python 运行时和领读器打包在一起，双击就能用，不需要另外安装 Python 或 Node（[ADR 0030](adr/0030-electron-desktop-app.md)）。现在是测试版，没有做 Apple 签名和公证。
+拾穗的桌面应用把本机服务、Python 运行时和领读器打包在一起，双击就能用，不需要另外安装 Python 或 Node（[ADR 0030](adr/0030-electron-desktop-app.md)）。测试版与当前正式版暂未接入 Apple 公证或 Windows 代码签名。
 
 ## macOS
 
@@ -32,9 +32,10 @@
 - **开机自启动**：可在设置页开关（对应 `GET/PUT /api/settings/autostart`），分别写入 macOS LaunchAgents（`~/Library/LaunchAgents/com.litgleaner.app.plist`）、Windows 注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 或 Linux `~/.config/autostart/litgleaner.desktop`。
 - **日志轮转**：`service.log` 在桌面外壳启动前与 CLI `--log-file` 模式下按单文件 10 MB、最多保留 5 份历史日志自动轮转，日志内不记录密钥或访问令牌。
 
-### 升级
+### 升级与数据目录切换
 
-有新版本时下载新的 dmg（macOS）或 NSIS 安装包（Windows）覆盖安装。服务启动时如果发现数据库需要升级，会先自动备份再迁移。
+- **版本检查**：可在设置页按需启用「检查新版本」（只查询 GitHub Releases 最新版本提示，不自动下载或执行安装程序）。有新版本时下载新的 dmg（macOS）或 NSIS 安装包（Windows）覆盖安装；服务启动时如果发现数据库需要升级，会先自动备份再迁移。
+- **切换数据目录**：可在设置页将配置、数据库、本地 PDF 与日志迁移到自定义绝对目录（写入 `data-dir.json` 指针，重启生效）；外壳浏览器状态仍独立保留在应用数据目录下。GitHub Actions 另提供无签名 macOS / Windows 打包工作流（`package.yml`，设置 `CSC_IDENTITY_AUTO_DISCOVERY=false`）。
 
 ### 启动失败
 

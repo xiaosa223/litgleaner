@@ -4,6 +4,10 @@ blob_root: data/blobs
 archive_dir: data/archive
 prompts_dir: prompts
 timezone: Asia/Shanghai
+storage:
+  backend: local
+principle:
+  enabled: false
 language:
   ui: zh-CN         # 省略时跟随系统；首发支持 zh-CN / en
   reading: zh-CN    # 译文、讲解、卡片等的输出语言；省略时跟随 ui

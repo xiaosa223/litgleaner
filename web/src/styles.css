@@ -370,3 +370,8 @@ main.doc.pdf-mode .parse-note { flex: none; margin: 0 auto 4px; max-width: min(7
 .pending-bulk-list { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 10px 0; }
 .pending-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .work-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.principle-svg { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.principle-player.zoomed .principle-svg { transform: scale(1.12); transform-origin: top center; margin: 10px 0 18px; }
+.principle-warn { padding: 6px 10px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); font-size: 12px; font-weight: 600; margin-top: 6px; }
+.audit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+.audit-grid > div { display: flex; flex-direction: column; gap: 2px; }

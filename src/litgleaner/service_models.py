@@ -7,6 +7,7 @@ from typing import Any
 from litgleaner.adapters.llm.local_agent import discover_agents
 from litgleaner.application import embeddings
 from litgleaner.application.context import AppContext
+from litgleaner.application.library_sync import with_current_library
 from litgleaner.application.llm_gateway import LLMGateway
 from litgleaner.application.topic_setup import define_topic, revise_topic, with_confirmed_query
 from litgleaner.application.topics import ACTIVE, activate_topic, pause_topic
@@ -100,7 +101,7 @@ class ModelRuntime:
 
     def snapshot(self) -> AppContext:
         with self._lock:
-            return self._ctx
+            return with_current_library(self._ctx)
 
     def view(self) -> ModelSettingsView:
         local_gateway = detect_local_gateway()

@@ -27,7 +27,9 @@ from litgleaner.ports.blobstore import BlobStore
 from litgleaner.ports.browser_bridge import AcademicBrowser, BrowserBridge
 from litgleaner.ports.document_text import DocumentText
 from litgleaner.ports.embedder import Embedder
+from litgleaner.ports.extensions import LocalSettings
 from litgleaner.ports.fulltext import FullTextProvider, StructuredFormat
+from litgleaner.ports.images import AnimationEncoder, ImageGenerator
 from litgleaner.ports.library import ReferenceLibrary
 from litgleaner.ports.parser import Parser, StructuredParser
 from litgleaner.ports.publisher import Publisher, Renderer
@@ -88,6 +90,9 @@ class AppContext:
     browser_bridge: BrowserBridge | None = None
     academic_browser: AcademicBrowser | None = None
     library: ReferenceLibrary | None = None
+    local_settings: LocalSettings | None = None
+    images: ImageGenerator | None = None
+    animation_encoder: AnimationEncoder | None = None
     seed_reader: SeedCollectionReader | None = None
     embedder: Embedder | None = None
     documents: DocumentText | None = None  # 上传文档的文字抽取（ADR 0012）

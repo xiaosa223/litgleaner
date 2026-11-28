@@ -45,6 +45,7 @@ from litgleaner.server.canvases import install_canvas_routes
 from litgleaner.server.citations import install_citation_routes
 from litgleaner.server.codex_workspace import install_codex_workspace
 from litgleaner.server.exports import install_export_routes
+from litgleaner.server.extensions import install_extension_routes
 from litgleaner.server.fonts import install_font_routes
 from litgleaner.server.instance import install_instance_routes
 from litgleaner.server.knowledge import install_knowledge_routes
@@ -349,6 +350,7 @@ def _install_routes(
     install_translated_pdf_routes(app)
     install_outline_routes(app)
     install_preference_routes(app)
+    install_extension_routes(app)
 
 
 def create_app(

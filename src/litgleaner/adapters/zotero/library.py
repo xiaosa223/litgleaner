@@ -112,6 +112,20 @@ class LocalLibrary:
     def __init__(self, data_dir: Path | None) -> None:
         self._data_dir = data_dir
 
+    def read_identifiers(self) -> tuple[str, ...]:
+        with snapshot(self.data_dir) as connection:
+            rows = connection.execute(
+                "SELECT i.itemID,i.key,i.libraryID,i.dateAdded,t.typeName FROM items i "
+                "JOIN itemTypesCombined t ON t.itemTypeID=i.itemTypeID "
+                "JOIN itemTags it ON it.itemID=i.itemID JOIN tags g ON g.tagID=it.tagID "
+                f"WHERE g.name=? AND {_REGULAR}",
+                ("已读",),
+            ).fetchall()
+            items = _load_items(connection, rows)
+        return tuple(
+            str(item.get("DOI") or item.get("url") or item.get("title") or "") for item in items
+        )
+
     @property
     def data_dir(self) -> Path:
         if self._data_dir is None or replay_input() is not None:

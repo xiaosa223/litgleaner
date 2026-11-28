@@ -372,6 +372,20 @@ export const api = {
   dataDir: () => get<DataDirView>("/api/settings/data-dir"),
   saveDataDir: (body: { path: string; copy_existing: boolean }) =>
     send<DataDirView>("PUT", "/api/settings/data-dir", body),
+  principle: (paperId: string) => get<PrinciplePageView>(`${paperPath(paperId)}/principle`),
+  generatePrinciple: (paperId: string, body: { plan_hash: string; mode: "code" | "image_gif" }) =>
+    send<PrinciplePageView>("POST", `${paperPath(paperId)}/principle`, body),
+  savePrincipleSetting: (enabled: boolean) => send<{ enabled: boolean }>("PUT", "/api/settings/principle", { enabled }),
+  zoteroStatus: () => get<ZoteroStatusView>("/api/settings/zotero"),
+  saveZotero: (body: { enabled: boolean; collection?: string | null }) =>
+    send<ZoteroStatusView>("PUT", "/api/settings/zotero", body),
+  authorizeZotero: () => send<ZoteroStatusView>("POST", "/api/settings/zotero/authorize", {}),
+  publicReviews: (status: "pending" | "all" = "pending") =>
+    get<PublicReviewItem[]>(`/api/public-reviews?${new URLSearchParams({ status })}`),
+  approvePublicReview: (id: string) =>
+    send<PublicReviewItem>("POST", `/api/public-reviews/${encodeURIComponent(id)}/approve`, {}),
+  rejectPublicReview: (id: string) =>
+    send<PublicReviewItem>("POST", `/api/public-reviews/${encodeURIComponent(id)}/reject`, {}),
   reembed: () => send<{ created: number; reused: number; skipped: number }>("POST", "/api/settings/embeddings/reembed", {}),
   venues: () => get<VenueCatalogView>("/api/settings/venues"),
   venueSync: () => get<VenueSyncStatus>("/api/venues/sync"),
@@ -427,6 +441,84 @@ export interface DataDirView {
   configured_path: string | null;
   default_path: string;
   restart_required: boolean;
+}
+
+export interface PrincipleStepView {
+  step_index: number;
+  title: string;
+  caption: string;
+  formula: string | null;
+  values: { label: string; value: string }[];
+  quote: string;
+  verified: boolean;
+  page: number | null;
+}
+
+export interface PrincipleStoryboardView {
+  id: string;
+  title: string;
+  summary: string;
+  mode: "code" | "image_gif";
+  steps: PrincipleStepView[];
+  gif_url: string | null;
+}
+
+export interface PrinciplePageView {
+  enabled: boolean;
+  plan_hash: string;
+  estimated_cost_usd: number | null;
+  cached: PrincipleStoryboardView | null;
+}
+
+export interface ZoteroStatusView {
+  configured: boolean;
+  enabled: boolean;
+  running: boolean;
+  authorized: boolean;
+  collection: string;
+  attach_pdf: boolean;
+  detail: string | null;
+}
+
+export interface PublicReviewItem {
+  id: string;
+  digest_id: string;
+  channel: string;
+  topic_id: string;
+  rendered_title: string;
+  rendered_body: string;
+  status: string;
+  created_at: string;
+  decided_at: string | null;
+}
+
+export interface TopicAuditView {
+  topic_id: string;
+  coverage: {
+    surveyed: number;
+    discovered: number;
+    triaged_in: number;
+    extracted: number;
+    assessed: number;
+    recommended: number;
+    seed_total: number;
+    seed_hits: number;
+    missed_seeds: string[];
+  };
+  gate_drops: {
+    paper_id: string;
+    title: string;
+    doi: string | null;
+    score: number | null;
+    undetermined: string[];
+  }[];
+  miss_logs: {
+    id: string;
+    identifier: string;
+    reason: string;
+    detail: string;
+    created_at: string;
+  }[];
 }
 
 export interface AcademicSchoolEntry {
@@ -522,6 +614,9 @@ export const topicApi = {
   previewRubric: (id: string, body: RubricUpdateBody) => send<RankingPreview>("POST", `${topicPath(id)}/rubric/preview`, body),
   saveRubric: (id: string, body: RubricUpdateBody) => send<SavedTopicRubric>("PUT", `${topicPath(id)}/rubric`, body),
   reassessRubric: (id: string) => send<{ queued: number }>("POST", `${topicPath(id)}/rubric/reassess`, {}),
+  audit: (id: string) => get<TopicAuditView>(`${topicPath(id)}/audit`),
+  diagnoseMiss: (id: string, identifier: string) =>
+    send<TopicAuditView["miss_logs"][number]>("POST", `${topicPath(id)}/audit/miss`, { identifier }),
 };
 
 const canvasPath = (id: string) => `/api/canvases/${encodeURIComponent(id)}`;

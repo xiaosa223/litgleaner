@@ -25,9 +25,10 @@ from litgleaner.adapters.zotero.local_api import (
     parse_json,
 )
 from litgleaner.adapters.zotero.mapping import is_regular, item_arxiv, item_doi
+from litgleaner.adapters.zotero.sync import read_identifiers, sync_note
 from litgleaner.domain.errors import AuthFailed, SchemaChanged, TransientError
 from litgleaner.domain.identity import normalize_arxiv_id, normalize_doi, title_key
-from litgleaner.domain.library import LibraryEntry, note_marker
+from litgleaner.domain.library import LibraryEntry
 from litgleaner.ports.library import LibraryReceipt
 
 logger = logging.getLogger(__name__)
@@ -125,6 +126,9 @@ class ZoteroLocalLibrary:
     def authorize(self) -> str:
         return self._api.authorize()
 
+    def read_identifiers(self) -> tuple[str, ...]:
+        return read_identifiers(self._api)
+
     def save(self, entry: LibraryEntry) -> LibraryReceipt:
         if not self._api.has_key:
             raise AuthFailed(f"没有 Zotero 本地 key：{AUTHORIZE_HINT}")
@@ -145,13 +149,16 @@ class ZoteroLocalLibrary:
             children = self._api.objects(f"{USER_PREFIX}/items/{key}/children")
         else:
             key = self._create(entry, collection, tags)
-        if not any(_is_note_for(child, entry.key) for child in children):
-            # 返回 None 说明 Zotero 没重启、上一次已经写过，正好不用再写。
-            note = {"itemType": "note", "parentItem": key, "note": entry.note_html, "tags": []}
-            self._api.post_one("/items", note, write_token("note", entry.key))
+        sync_note(self._api, key, entry, children, write_token("note", entry.key))
         warnings: tuple[str, ...] = ()
-        if not any(_is_pdf(child) for child in children):
+        if not any(
+            _is_pdf(child) and child["data"].get("title") != "Translated PDF" for child in children
+        ):
             warnings = self._attach(key, entry)
+        if entry.translated_pdf is not None and not any(
+            _is_pdf(child) and child["data"].get("title") == "Translated PDF" for child in children
+        ):
+            warnings += self._attach(key, entry, translated=True)
         return LibraryReceipt(item_key=key, created=existing is None, warnings=warnings)
 
     def collection_key(self) -> str:
@@ -199,17 +206,27 @@ class ZoteroLocalLibrary:
             headers={"If-Unmodified-Since-Version": version},
         )
 
-    def _attach(self, parent: str, entry: LibraryEntry) -> tuple[str, ...]:
+    def _attach(
+        self, parent: str, entry: LibraryEntry, *, translated: bool = False
+    ) -> tuple[str, ...]:
         """PDF 放不进去不影响条目本身：删掉没有文件的空附件，只返回警告。"""
-        if not self._attach_pdf or entry.pdf is None:
+        content = entry.translated_pdf if translated else entry.pdf
+        filename = (
+            (entry.translated_pdf_filename or f"translated-{entry.pdf_filename}")
+            if translated
+            else entry.pdf_filename
+        )
+        if not self._attach_pdf or content is None:
             return ()
-        token = write_token("pdf", entry.key)
-        written = self._api.post_one("/items", _attachment(parent, entry), token)
+        token = write_token("translated_pdf" if translated else "pdf", entry.key)
+        body = _attachment(parent, entry)
+        body.update(title="Translated PDF" if translated else "Full Text PDF", filename=filename)
+        written = self._api.post_one("/items", body, token)
         if written is None:  # 上一次尝试已经建过附件
             return ()
         key, version = written
         try:
-            self._upload_pdf(key, entry)
+            self._upload_pdf(key, content, filename)
         except (TransientError, SchemaChanged) as error:
             logger.warning("Zotero 附件 %s 上传失败：%s", key, error)
             self._discard(key, version)
@@ -223,9 +240,7 @@ class ZoteroLocalLibrary:
         except (TransientError, SchemaChanged, AuthFailed) as error:
             logger.warning("删除空附件 %s 失败，请在 Zotero 里手动删除：%s", key, error)
 
-    def _upload_pdf(self, key: str, entry: LibraryEntry) -> None:
-        pdf = entry.pdf or b""
-        filename = entry.pdf_filename
+    def _upload_pdf(self, key: str, pdf: bytes, filename: str) -> None:
         path = f"{USER_PREFIX}/items/{key}/file"
         form = {
             "md5": hashlib.md5(pdf, usedforsecurity=False).hexdigest(),
@@ -274,10 +289,3 @@ def _is_pdf(child: Mapping[str, Any]) -> bool:
     return bool(
         data.get("itemType") == "attachment" and data.get("contentType") == "application/pdf"
     )
-
-
-def _is_note_for(child: Mapping[str, Any], paper_id: str) -> bool:
-    data = child["data"]
-    note = data.get("note")
-    is_note = data.get("itemType") == "note" and isinstance(note, str)
-    return is_note and note_marker(paper_id) in str(note)
