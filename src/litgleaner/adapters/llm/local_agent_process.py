@@ -5,6 +5,7 @@ import os
 import queue
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Generator, Iterator
@@ -16,7 +17,7 @@ from litgleaner.domain.errors import PermanentError, TransientError
 
 
 def _kill_tree(process: subprocess.Popen[bytes]) -> None:
-    if os.name == "nt":
+    if sys.platform == "win32":
         subprocess.run(
             ["taskkill", "/PID", str(process.pid), "/T", "/F"],
             stdin=subprocess.DEVNULL,
@@ -37,7 +38,7 @@ def spawn(
     env.pop("CLAUDECODE", None)
     env.update(extra_env or {})
     kwargs: dict[str, Any] = (
-        {"creationflags": 0x00000200} if os.name == "nt" else {"start_new_session": True}
+        {"creationflags": 0x00000200} if sys.platform == "win32" else {"start_new_session": True}
     )
     return subprocess.Popen(
         args,

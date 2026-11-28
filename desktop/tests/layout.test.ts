@@ -8,19 +8,19 @@ import { dataLayout, packagedRuntime, serveArguments } from "../src/layout.ts";
 
 test("data lives in the system app data directory, shell profile kept apart", () => {
   const data = dataLayout("/Users/x/Library/Application Support");
-  assert.equal(data.root, "/Users/x/Library/Application Support/litgleaner");
+  assert.equal(data.root, join("/Users/x/Library/Application Support", "litgleaner"));
   assert.equal(data.config, join(data.root, "config"));
   assert.notEqual(data.shellProfile, data.config);
 });
 
 test("serve gets the data config and the read-only bundle, never opens a browser", () => {
   const runtime = packagedRuntime("/App/Contents/Resources", "darwin");
-  assert.equal(runtime.python, "/App/Contents/Resources/python/bin/python3");
+  assert.equal(runtime.python, join("/App/Contents/Resources", "python", "bin", "python3"));
   const args = serveArguments(runtime, dataLayout("/AppData"));
   assert.deepEqual(args.slice(0, 4), ["-m", "litgleaner.cli", "serve", "--no-open"]);
   assert.ok(args.includes("--exit-on-stdin-close"), "外壳崩溃时服务要随标准输入关闭而停止（ADR 0036）");
-  assert.equal(args[args.indexOf("--config") + 1], "/AppData/litgleaner/config");
-  assert.equal(args[args.indexOf("--bundle") + 1], "/App/Contents/Resources/bundle");
+  assert.equal(args[args.indexOf("--config") + 1], join("/AppData", "litgleaner", "config"));
+  assert.equal(args[args.indexOf("--bundle") + 1], join("/App/Contents/Resources", "bundle"));
 });
 
 test("windows runtime uses python.exe at the runtime root", () => {

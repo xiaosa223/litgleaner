@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ def test_checked_in_paper_qa_leaves_local_agent_opt_in(tmp_path):
     assert "ask" in llm.tasks
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="start.sh is the POSIX launcher")
 @pytest.mark.parametrize(
     ("environment", "dotenv", "legacy_found", "expected"),
     [

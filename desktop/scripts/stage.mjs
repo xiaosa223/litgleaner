@@ -50,7 +50,12 @@ function capture(command, args) {
 
 function buildWeb() {
   if (!values["skip-web"]) {
-    run("pnpm", ["--dir", "web", "build"]);
+    const cli = process.env.npm_execpath;
+    if (cli) {
+      run(process.execPath, [cli, "--dir", "web", "build"]);
+    } else {
+      run("pnpm", ["--dir", "web", "build"]);
+    }
   }
   if (!existsSync(join(repo, "src/litgleaner/server/static/index.html"))) {
     throw new Error("没有领读器前端构建产物：先执行 (cd web && pnpm build)，或去掉 --skip-web");
