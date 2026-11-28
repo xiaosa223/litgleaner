@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from datetime import date
 
 import httpx
@@ -193,7 +194,7 @@ def test_local_zotero_replay_keeps_original_sql_page_boundary(harness, monkeypat
     directory = harness.root / "local-zotero"
     directory.mkdir()
     local_db = directory / "zotero.sqlite"
-    with sqlite3.connect(local_db) as db:
+    with closing(sqlite3.connect(local_db)) as db, db:
         db.executescript((FIXTURES / "zotero/schema.sql").read_text())
         for item_id, timestamp in ((1, "08:00:00"), (2, "09:00:00"), (3, "09:00:00")):
             db.execute(

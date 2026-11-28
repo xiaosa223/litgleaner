@@ -265,7 +265,8 @@ def test_cli_refuses_existing_destination_and_preserves_it(export_ui, kind):
     elif kind == "file":
         assert out.read_bytes() == b"keep-file"
     else:
-        assert out.is_symlink() and out.readlink() == target
+        link_target = Path(str(out.readlink()).removeprefix("\\\\?\\"))
+        assert out.is_symlink() and link_target == target
         if kind == "symlink":
             assert (target / "keep.txt").read_bytes() == b"keep-target"
         else:

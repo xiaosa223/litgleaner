@@ -1,3 +1,4 @@
+import re
 import shutil
 from pathlib import Path
 
@@ -59,7 +60,7 @@ def test_seed_requires_bundle_app_template(tmp_path: Path):
     bundle = _bundle(tmp_path)
     (bundle / "config/app.yaml").unlink()
 
-    with pytest.raises(ConfigError, match=str(bundle)):
+    with pytest.raises(ConfigError, match=re.escape(str(bundle))):
         seed_config(bundle, tmp_path / "config")
 
 

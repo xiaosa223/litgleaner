@@ -88,38 +88,45 @@ def _seed_cached_paper(harness: Harness) -> str:
     return str(paper_id)
 
 
-def _launch_headless(binary: BrowserBinary, tmp_path: Path) -> tuple[CdpBrowser, CdpSession]:
-    profile_dir = tmp_path / "chrome-profile"
-    download_dir = tmp_path / "chrome-downloads"
+def _launch_headless_once(
+    binary: BrowserBinary, tmp_path: Path, attempt: int
+) -> tuple[CdpBrowser, CdpSession]:
+    profile_dir = tmp_path / f"chrome-profile-{attempt}"
+    download_dir = tmp_path / f"chrome-downloads-{attempt}"
+    stderr_log = tmp_path / f"chrome-stderr-{attempt}.log"
     profile_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
     download_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
     extra = (
-        ("--no-sandbox",)
+        ("--no-sandbox", "--no-zygote")
         if sys.platform == "linux" and os.environ.get("GITHUB_ACTIONS") == "true"
         else ()
     )
-    proc = subprocess.Popen(
-        [
-            str(binary.path),
-            "--headless=new",
-            "--disable-gpu",
-            "--disable-dev-shm-usage",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--window-size=1280,900",
-            "--remote-debugging-port=0",
-            f"--user-data-dir={profile_dir}",
-            *extra,
-            "about:blank",
-        ],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    args = [
+        str(binary.path),
+        "--headless=new",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "--password-store=basic",
+        "--use-mock-keychain",
+        "--disable-background-networking",
+        "--disable-extensions",
+        "--disable-sync",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--window-size=1280,900",
+        "--remote-debugging-port=0",
+        f"--user-data-dir={profile_dir}",
+        *extra,
+        "about:blank",
+    ]
+    with stderr_log.open("wb") as err_stream:
+        proc = subprocess.Popen(
+            args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err_stream
+        )
     browser = CdpBrowser(binary, profile_dir, download_dir)
     browser._process = proc
     try:
-        port, endpoint = _debug_endpoint(profile_dir / "DevToolsActivePort", proc, 15.0, None)
+        port, endpoint = _debug_endpoint(profile_dir / "DevToolsActivePort", proc, 30.0, None)
         browser._ws = LoopbackWebSocket.connect(port, endpoint)
         target_id = browser.create_target()
         browser.activate_target(target_id)
@@ -131,10 +138,22 @@ def _launch_headless(binary: BrowserBinary, tmp_path: Path) -> tuple[CdpBrowser,
         )
         session.call("Page.addScriptToEvaluateOnNewDocument", {"source": _ERROR_HOOK})
         return browser, session
-    except Exception:
+    except Exception as error:
         with suppress(Exception):
             browser.close()
-        raise
+        detail = stderr_log.read_text(encoding="utf-8", errors="replace").strip()[-400:]
+        raise AssertionError(f"{error} (stderr: {detail})") from error
+
+
+def _launch_headless(binary: BrowserBinary, tmp_path: Path) -> tuple[CdpBrowser, CdpSession]:
+    last_error: Exception | None = None
+    for attempt in range(2):
+        try:
+            return _launch_headless_once(binary, tmp_path, attempt)
+        except Exception as error:
+            last_error = error
+    assert last_error is not None
+    raise last_error
 
 
 def _wait_until(timeout: float, check: Callable[[], Any], message: str) -> Any:

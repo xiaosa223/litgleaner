@@ -178,10 +178,10 @@ def process_lines(process: ProcessIO, timeout: float) -> Generator[str]:
             pending += decoder.decode(chunk)
             while "\n" in pending:
                 line, pending = pending.split("\n", 1)
-                yield line
+                yield line.rstrip("\r")
         pending += decoder.decode(b"", final=True)
-        if pending:
-            yield pending
+        if stripped := pending.rstrip("\r"):
+            yield stripped
     finally:
         process.close()
     process.check()

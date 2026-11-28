@@ -2,7 +2,7 @@
 
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -228,16 +228,28 @@ def _write_config(root: Path) -> None:
     (config / "demo" / "papers.json").write_text("[]", encoding="utf-8")
 
 
+@pytest.fixture(scope="session")
+def migrated_empty_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    template = tmp_path_factory.mktemp("db-template") / "template.db"
+    upgrade_database(f"sqlite:///{template}")
+    return template
+
+
 @pytest.fixture
-def harness(tmp_path: Path) -> Harness:
+def harness(tmp_path: Path, migrated_empty_db: Path) -> Iterator[Harness]:
     _write_config(tmp_path)
     (tmp_path / "config" / "llm.local.yaml").write_text(LOCAL_SEED, encoding="utf-8")
     clock = Clock()
     config = load_config(tmp_path / "config")
-    upgrade_database(config.database_url)
+    config.database_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(migrated_empty_db, config.database_path)
     ctx = build_context(config, clock=clock)
     activate_topic(ctx, "alpha-topic")
-    return Harness(tmp_path, clock, ctx)
+    instance = Harness(tmp_path, clock, ctx)
+    try:
+        yield instance
+    finally:
+        instance.ctx.store.dispose()
 
 
 __all__ = ["Harness", "paper"]
