@@ -39,7 +39,9 @@ def _paper(harness: Harness, title: str = "Alpha evidence") -> str:
 
 
 def _cache(harness: Harness, paper_id: str):
-    paragraph = translation.paper_paragraphs(harness.ctx, paper_id)[0]
+    paragraph = next(
+        item for item in translation.paper_paragraphs(harness.ctx, paper_id) if 1 in item.indices
+    )
     key = translation.cache_key(
         harness.ctx, paragraph, translation.paper_glossary(harness.ctx, paper_id)
     )

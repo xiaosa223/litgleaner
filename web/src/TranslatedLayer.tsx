@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fitFontSize, overlayBaseSize, pageFontSize } from "./fit";
 import type { FlowTranslation } from "./FlowView";
 import { rich } from "./text";
-import { columnRights, layoutTranslated, type LayoutItem } from "./transLayout";
+import { columnRights, layoutTranslated, overlayLineHeight, type LayoutItem } from "./transLayout";
 import type { BBox, Block } from "./types";
 import { Wait } from "./Wait";
 
@@ -45,9 +45,14 @@ function arrange(root: HTMLElement, pageWidth: number, pageHeight: number, obsta
   const base = overlayBaseSize(pageWidth);
   const size = pageFontSize(fittedSizes(elements, base), base);
   const items: LayoutItem[] = elements.map((element) => {
+    const bbox = bboxOf(element);
     element.style.fontSize = `${size}px`;
+    element.style.lineHeight = "1.35";
     element.style.height = "auto";
-    return { index: Number(element.dataset.i), bbox: bboxOf(element), need: (element.scrollHeight / pageHeight) * 1000 };
+    const lines = Math.max(1, Math.round(element.scrollHeight / (size * 1.35)));
+    const ownPx = ((bbox[3] - bbox[1]) / 1000) * pageHeight;
+    element.style.lineHeight = String(overlayLineHeight(ownPx, size, lines));
+    return { index: Number(element.dataset.i), bbox, need: (element.scrollHeight / pageHeight) * 1000 };
   });
   const byIndex = new Map(elements.map((element) => [Number(element.dataset.i), element]));
   for (const [index, placed] of layoutTranslated(items, obstacles)) {

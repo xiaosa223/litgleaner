@@ -149,6 +149,41 @@ def test_default_preview_and_stats_do_not_create_or_change_storage(settings):
     } == before
 
 
+@pytest.mark.parametrize("protected", [False, True])
+def test_translated_pdf_artifacts_follow_source_retention_and_protection(settings, protected):
+    add_paper(settings, tier="must_read" if protected else None)
+    key = f"translated/fingerprint/{PDF}.bilingual.pdf"
+    path = add_blob(settings, key, "translated_pdf", digest=hashlib.sha256(b"export").hexdigest())
+    assert storage_stats(settings)["artifact_translated_pdf"] == 1
+    report = run_gc(settings, now=NOW)
+    assert (key in keys(report.candidates)) is not protected
+    applied = run_gc(settings, dry_run=False, now=NOW)
+    assert (key in keys(applied.deleted)) is not protected
+    assert path.exists() is protected
+
+
+@pytest.mark.parametrize("pinned", [False, True])
+def test_kept_translated_pdf_keeps_old_source_downloadable(settings, pinned):
+    add_paper(settings)
+    source = add_blob(settings, pdf_key(PDF), "pdf")
+    document = add_blob(settings, DOC_KEY, "doc")
+    key = f"translated/fingerprint/{PDF}.translated.pdf"
+    translated = add_blob(
+        settings,
+        key,
+        "translated_pdf",
+        digest=hashlib.sha256(b"export").hexdigest(),
+        pinned=pinned,
+        at=OLD if pinned else NOW.isoformat(),
+    )
+    assert pdf_key(PDF) not in keys(run_gc(settings, now=NOW).candidates)
+    assert DOC_KEY not in keys(run_gc(settings, now=NOW).candidates)
+    applied = run_gc(settings, dry_run=False, now=NOW)
+    assert pdf_key(PDF) not in keys(applied.deleted)
+    assert source.read_bytes() == b"stored" and translated.read_bytes() == b"stored"
+    assert document.read_bytes() == b"stored"
+
+
 def test_execute_clears_expired_refs_without_deleting_research_facts(settings):
     add_paper(settings)
     pdf = add_blob(settings, pdf_key(PDF), "pdf")

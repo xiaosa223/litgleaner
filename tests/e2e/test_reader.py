@@ -78,7 +78,7 @@ def test_document_view_keeps_page_and_block_order(pushed: Harness):
     assert document.quality == "ok"
     assert [block.index for block in document.blocks] == list(range(len(document.blocks)))
     assert document.blocks[1].kind == "heading"
-    assert [b.translatable for b in document.blocks] == [True, False, True, False, True]
+    assert [b.translatable for b in document.blocks] == [True, True, True, True, True]
     assert reader.pdf_content(pushed.ctx, paper_id).startswith(b"%PDF")
 
 

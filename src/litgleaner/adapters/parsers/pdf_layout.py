@@ -1,7 +1,7 @@
 """从 PDF 文字层估算每行、每段在页面上的位置，供原版视图放按钮和覆盖译文。
 
 左、上、下边来自文字矩阵，是准确的；右边按字体的字宽表累加，查不到时按平均字宽估计。
-只用来定位，不影响文字和切分。旋转页、竖排文字不给坐标，宁缺勿错。
+空间不连续的文字片段分行，保留全部文字。旋转页、竖排文字不给坐标，宁缺勿错。
 """
 
 import math
@@ -12,6 +12,8 @@ from itertools import pairwise
 from typing import Any
 
 from pypdf import PageObject
+from pypdf._cmap import get_encoding
+from pypdf.generic._font import Font
 
 _ASCENT = 0.8  # 基线以上占字号的比例
 _DESCENT = 0.2
@@ -30,24 +32,50 @@ def _guess(char: str) -> float:
     return 1.0 if unicodedata.east_asian_width(char) in "WF" else _NARROW
 
 
+def _resource_widths(font: Any) -> Widths:
+    try:
+        metrics = Font.from_font_resource(font)
+        widths = {
+            char: value / 1000
+            for char, value in metrics.character_widths.items()
+            if char != "default" and math.isfinite(value) and value >= 0
+        }
+    except Exception:
+        return _guess
+    return lambda char: widths.get(char, _guess(char))
+
+
+def _encoded_widths(font: Any, table: Sequence[float], first: int, average: float) -> Widths:
+    try:
+        encoding, character_map = get_encoding(font)
+        if not isinstance(encoding, dict):
+            return lambda char: math.nan
+        widths: dict[str, float] = {}
+        for code, value in enumerate(table, first):
+            raw = encoding.get(code, chr(code))
+            decoded = "".join(character_map.get(char, char) for char in raw)
+            if len(decoded) != 1:
+                return lambda char: math.nan
+            if math.isfinite(value) and value > 0:
+                conflicting = decoded in widths and widths[decoded] != value
+                widths[decoded] = math.nan if conflicting else value
+    except Exception:
+        return lambda char: math.nan
+    fallback = math.nan if "/Encoding" in font or "/ToUnicode" in font else average
+    return lambda char: widths.get(char, fallback)
+
+
 def _font_widths(font: Any) -> Widths:
-    """简单字体（Type1、TrueType）带 /Widths 表；复合字体、表损坏时退回估计值。"""
+    """优先用显式字宽表，再读取字体资源度量（含核心字体 AFM），最后估计。"""
     try:
         table = [float(w) / 1000 for w in font["/Widths"]]
         first = int(font.get("/FirstChar", 0))
-    except Exception:  # 字体字典来自不可信的 PDF，结构不对就不用
-        return _guess
-    known = [w for w in table if w > 0]
+    except Exception:
+        return _resource_widths(font)
+    known = [w for w in table if math.isfinite(w) and w > 0]
     if not known:
         return _guess
-    average = sum(known) / len(known)
-
-    def width(char: str) -> float:
-        # 回调给的是解码后的字符，不是字体编码；自定义编码、连字时查到的宽度只是近似，只影响右边
-        code = ord(char) - first
-        return table[code] if 0 <= code < len(table) and table[code] > 0 else average
-
-    return width
+    return _encoded_widths(font, table, first, sum(known) / len(known))
 
 
 # 片段起点：x, 下边, 上边, 每单位字宽对应的横向长度
@@ -92,9 +120,13 @@ def _char_boxes(fragments: Sequence[_Fragment]) -> list[Box | None]:
             chars.extend([None] * len(fragment.text))
             continue
         x, bottom, top, unit = fragment.origin
+        positioned = True
         for char in fragment.text:
-            end = x + fragment.widths(char) * unit
-            chars.append(None if char.isspace() else (x, bottom, end, top))
+            advance = fragment.widths(char) * unit
+            valid = math.isfinite(advance) and advance >= 0
+            end = x + advance if valid else x
+            positioned = positioned and valid and char not in "\r\n"
+            chars.append(None if char.isspace() or not positioned else (x, bottom, end, top))
             x = end
     return chars
 
@@ -120,7 +152,7 @@ def _normalize(box: Box, page: PageObject) -> Box | None:
 
 
 def page_lines(page: PageObject) -> list[tuple[str, Box | None]]:
-    """按 extract_text 的原样分行；每行带千分比位置，算不出时为 None。"""
+    """按提取结果和片段空间分行；每行带千分比位置，算不出时为 None。"""
     fragments: list[_Fragment] = []
     fonts: dict[int, Widths] = {}
 
@@ -141,33 +173,54 @@ def page_lines(page: PageObject) -> list[tuple[str, Box | None]]:
     lines: list[tuple[str, Box | None]] = []
     offset = 0
     for raw in text.splitlines(keepends=True):
-        boxes = [b for b in chars[offset : offset + len(raw)] if b] if usable else []
+        aligned = chars[offset : offset + len(raw)] if usable else [None] * len(raw)
         offset += len(raw)
-        if raw.strip():
-            lines.append((raw.strip(), _normalize(_union(boxes), page) if boxes else None))
+        lines.extend(_spatial_lines(raw, aligned, page))
     return lines
 
 
-def _main_column(boxes: Sequence[Box]) -> list[Box]:
-    """段落跨栏续写时按“下一行整个跑到上一行上方”切成几段，取行数最多的一段。"""
-    runs: list[list[Box]] = [[boxes[0]]]
-    for previous, box in pairwise(boxes):
-        if box[3] < previous[1]:
-            runs.append([box])
-        else:
-            runs[-1].append(box)
-    return max(runs, key=len)
+def _spatial_lines(
+    raw: str, chars: Sequence[Box | None], page: PageObject
+) -> list[tuple[str, Box | None]]:
+    cuts = [0]
+    previous: Box | None = None
+    for index, box in enumerate(chars):
+        if box is None:
+            continue
+        if previous is not None:
+            height = max(previous[3] - previous[1], box[3] - box[1])
+            separate = box[1] >= previous[3] or box[3] <= previous[1]
+            gap = box[0] - previous[2]
+            if separate or gap > 2 * height or gap < -height:
+                cuts.append(index)
+        previous = box
+    cuts.append(len(raw))
+    lines: list[tuple[str, Box | None]] = []
+    for start, end in pairwise(cuts):
+        text = raw[start:end].strip()
+        boxes = [box for box in chars[start:end] if box is not None]
+        complete = all(
+            char.isspace() or box is not None
+            for char, box in zip(raw[start:end], chars[start:end], strict=True)
+        )
+        if text:
+            bbox = _normalize(_union(boxes), page) if boxes and complete else None
+            lines.append((text, bbox))
+    return lines
 
 
 def _rounded(box: Box) -> tuple[int, int, int, int] | None:
-    x0, y0, x1, y1 = (min(_SCALE, max(0, round(v))) for v in box)
+    x0, y0, x1, y1 = (
+        min(_SCALE, max(0, rounding(value)))
+        for value, rounding in zip(box, (math.floor, math.floor, math.ceil, math.ceil), strict=True)
+    )
     return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
 
 
 def block_bbox(boxes: Sequence[Box | None]) -> tuple[int, int, int, int] | None:
     """若干行的千分比位置合成块坐标，取整并限制在页面内。"""
     known = [b for b in boxes if b is not None]
-    return _rounded(_union(_main_column(known))) if known else None
+    return _rounded(_union(known)) if known and len(known) == len(boxes) else None
 
 
 def region_bbox(boxes: Sequence[Box | None]) -> tuple[int, int, int, int] | None:

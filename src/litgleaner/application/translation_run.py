@@ -25,6 +25,7 @@ _MAX_LINE = 2000
 # 模型完全没写 [[n]] 时可能自己加了 [1]、“1.” 这样的序号。
 # 只在按位置对齐时去掉，且要求序号后有空白，免得删掉译文开头的“2.5 倍”。
 _NUMBERING = re.compile(r"^\s*(?:\[\d+\]|\d+[.、)）])\s+")
+_SECTION_NUMBER = re.compile(r"^(?:\d+(?:\.\d+)*\.?|[IVXLCDM]+\.|[A-Z]\.)\s+")
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,15 @@ def _jobs(paragraphs: Sequence[Paragraph]) -> list[_Job]:
     return jobs
 
 
+def _heading_text(job: _Job, text: str) -> str:
+    if not job.paragraph.heading:
+        return text
+    prefix = _SECTION_NUMBER.match(job.paragraph.text)
+    if prefix is None:
+        return text
+    return prefix.group() + _SECTION_NUMBER.sub("", text, count=1)
+
+
 def _clean(line: str, masked: Masked) -> tuple[str, tuple[str, ...]]:
     """去掉模型自己写的链接，再还原占位符（原文里的链接由占位符带回）。"""
     if len(line) > _MAX_LINE:
@@ -132,6 +142,7 @@ def _check(job: _Job, lines: Mapping[int, Sequence[str]], glossary: Glossary) ->
     problems: list[str] = []
     for position, (number, masked) in enumerate(zip(numbers, job.masked, strict=True), 1):
         text, issues = _clean(lines[number][0], masked)
+        text = _heading_text(job, text)
         sentences.append(text)
         problems += [f"第 {position} 句{issue}" for issue in issues]
     if problems:
@@ -144,7 +155,7 @@ def _positional(job: _Job, stray: Sequence[str]) -> dict[int, list[str]]:
     """单段且模型完全没写编号时，按行的位置对齐；行数不对就不对齐。"""
     if len(stray) != len(job.masked):
         return {}
-    stray = [_NUMBERING.sub("", line) for line in stray]
+    stray = [line if job.paragraph.heading else _NUMBERING.sub("", line) for line in stray]
     return {job.first + i: [line] for i, line in enumerate(stray)}
 
 
@@ -161,6 +172,7 @@ def _live(jobs: Sequence[_Job], number: int, text: str) -> list[TranslationDelta
         if job.first <= number <= job.last:
             position = number - job.first
             cleaned, _ = _clean(text, job.masked[position])
+            cleaned = _heading_text(job, cleaned) if cleaned else ""
             start = job.paragraph.spans[position][0]
             index = next(f.index for f in reversed(job.paragraph.fragments) if f.start <= start)
             return [TranslationDelta(index, cleaned)] if cleaned else []

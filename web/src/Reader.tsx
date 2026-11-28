@@ -11,6 +11,7 @@ import { selectForQa, type QaSelection } from "./qa";
 import { AttachPdf } from "./AddPaper";
 import { CanvasPickerModal, placeExcerptOnCanvas } from "./CanvasPickerModal";
 import { usePdf } from "./pdf";
+import { useI18n } from "./i18n";
 import { MOD } from "./platform";
 import { PdfView, type BlockAction, type Focus, type PdfZoom } from "./PdfView";
 import { useMedia, usePref, useTranslateMode, type TranslateMode } from "./prefs";
@@ -36,7 +37,8 @@ const KEYS: [string, string][] = [
   ["1 / 2", "原版视图 / 段落视图"],
   ["+ / - / 0", "原版视图放大 / 缩小 / 适宽"],
   ["[ / ]", "收起或展开目录 / 侧栏"],
-  [`${MOD} K`, "搜索"],
+  [`${MOD} F`, "原版 PDF 页内查找"],
+  [`${MOD} K`, "全库搜索"],
   ["Esc", "关闭浮层；再按一次回到纯原文"],
   ["?", "显示这张表"],
 ];
@@ -49,6 +51,7 @@ function locate(blocks: Block[], note: Annotation): Block | null {
 
 export function Reader({ paperId }: { paperId: string }) {
   const toast = useToast();
+  const { msg } = useI18n();
   const [paperState, reload] = useAsync(() => api.paper(paperId), [paperId]);
   const paper = paperState.state === "ready" ? paperState.data : null;
   // 明确登记首次打开，不依赖翻页或滚动；失败保留提示，再次打开时可重试。
@@ -99,6 +102,8 @@ export function Reader({ paperId }: { paperId: string }) {
   const [autoHl, setAutoHl] = useState(false);
   const [help, setHelp] = useState(false);
   const [wholeOpen, setWholeOpen] = useState(false);
+  const [pdfSearch, setPdfSearch] = useState({ open: false, nonce: 0 });
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [activeHeading, setActiveHeading] = useState<number | null>(null);
   const [zoom, setZoom] = useState<PdfZoom | null>(null);
   const [restored, setRestored] = useState(false);
@@ -265,6 +270,11 @@ export function Reader({ paperId }: { paperId: string }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f" && view === "pdf" && pdf) {
+        event.preventDefault();
+        setPdfSearch((current) => ({ open: true, nonce: current.nonce + 1 }));
+        return;
+      }
       // 输入框里打字、按着修饰键（如搜索的快捷键）、或有弹窗和菜单时，不触发阅读页的快捷键；它们自己处理 Esc
       if ((event.target as HTMLElement).matches("textarea, input, select")) return;
       if (event.metaKey || event.ctrlKey || event.altKey || document.querySelector(".modal, .menu")) return;
@@ -281,6 +291,7 @@ export function Reader({ paperId }: { paperId: string }) {
       if (event.key === "]") panel.toggle();
       if (event.key === "?") setHelp(true);
       if (event.key === "Escape") {
+        if (pdfSearch.open) { setPdfSearch((current) => ({ ...current, open: false })); return; }
         if (selection || popup) { setSelection(null); setPopup(null); return; }
         if (autoHl) { setAutoHl(false); toast("已关闭连续高亮"); return; }
         pure();
@@ -316,6 +327,25 @@ export function Reader({ paperId }: { paperId: string }) {
     }
   };
 
+  const exportPdf = async (exportMode: "translated" | "bilingual") => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    toast(msg.reader.exportPdfBusy);
+    try {
+      const blob = await api.downloadTranslatedPdf(paperId, exportMode);
+      const url = URL.createObjectURL(blob);
+      const cleanName = data.title.slice(0, 60).replace(/[/\\?%*:|"<>]/g, "_").trim() || "paper";
+      const link = Object.assign(document.createElement("a"), { href: url, download: `${cleanName}-${exportMode}.pdf` });
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast(msg.reader.exportPdfDone);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : msg.common.unknownError);
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   return (
     <div className="app">
       <ReaderHeader paper={data} view={view} canPdf={canPdf} canFlow={canFlow}
@@ -325,6 +355,8 @@ export function Reader({ paperId }: { paperId: string }) {
         facets={{ available: facetItems.length > 0, on: facets, toggle: () => setFacets(!facets) }}
         onView={setPreferred} onStatus={changeStatus} onPure={pure} onHelp={() => setHelp(true)}
         onTranslateAll={() => { setWholeOpen(true); void whole.refresh(); }}
+        onExportPdf={data.has_pdf && canTranslate ? (m) => void exportPdf(m) : null}
+        onSearchPdf={view === "pdf" && pdf ? () => setPdfSearch((current) => ({ open: true, nonce: current.nonce + 1 })) : null}
         onReparse={data.has_pdf ? () => void reparse() : null}
         progress={whole.running && whole.plan ? `全文翻译中 · 剩 ${whole.plan.pending} 段` : null}
         zoom={view === "pdf" ? zoom : null} />
@@ -350,7 +382,8 @@ export function Reader({ paperId }: { paperId: string }) {
           {view === "pdf" && pdfError && <div className="view-msg">{pdfError}</div>}
           {view === "pdf" && canPdf && !pdf && <div className="view-msg"><Wait>正在打开 PDF…</Wait></div>}
           {view === "pdf" && pdf && <PdfView pdf={pdf} blocks={blocks} annotations={data.annotations} facets={facets ? facetItems : []}
-            focus={focus} onAction={onBlockAction} translation={translation} onPage={onPdfPage} onSelect={onSelected} canAsk={canAsk} onZoom={setZoom} />}
+            focus={focus} onAction={onBlockAction} translation={translation} onPage={onPdfPage} onSelect={onSelected} canAsk={canAsk} onZoom={setZoom}
+            search={{ open: pdfSearch.open, nonce: pdfSearch.nonce, onClose: () => setPdfSearch((current) => ({ ...current, open: false })) }} />}
           {view === "flow" && doc && <FlowView paper={data} document={doc} pdf={pdf} annotations={data.annotations} facets={facets ? facetItems : []}
             guide={guide.page?.view.guide ?? null}
             focus={focus} scroller={scroller} onAction={onBlockAction} onToPdf={(b) => { setPreferred("pdf"); window.setTimeout(() => jumpTo(b, b.page), 60); }}

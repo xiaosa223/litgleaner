@@ -13,6 +13,8 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+from litgleaner.server.fonts import CJK_FONT_PATH, FONT_CACHE_CONTROL
+
 SESSION_COOKIE = "litgleaner_session"
 CSRF_HEADER = "x-csrf-token"
 LAUNCH_PATH = "/launch"
@@ -189,11 +191,21 @@ def install_guard(app: FastAPI, security: LocalSecurity) -> None:
     async def guard(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        response = _check(security, request) or await call_next(request)
+        problem = _check(security, request)
+        response = problem if problem is not None else await call_next(request)
         # 个别接口（如 PDF）设置了更严格的策略时保留
         response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"  # 启动链接里的令牌不能通过 Referer 外泄
-        if request.url.path.startswith("/api/") or request.url.path == LAUNCH_PATH:
+        cached_font = (
+            problem is None
+            and request.method == "GET"
+            and request.url.path == CJK_FONT_PATH
+            and response.status_code == 200
+            and response.headers.get("Cache-Control") == FONT_CACHE_CONTROL
+        )
+        if not cached_font and (
+            request.url.path.startswith("/api/") or request.url.path == LAUNCH_PATH
+        ):
             response.headers["Cache-Control"] = "no-store"
         return response

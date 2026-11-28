@@ -285,15 +285,27 @@ def test_translate_many_streams_each_block(client: TestClient):
 
 def test_translate_errors_arrive_as_error_event(client: TestClient):
     csrf = {"X-CSRF-Token": _login(client)}
-    url = f"/api/papers/{_paper_id(client)}/blocks/1/translate"
+    url = f"/api/papers/{_paper_id(client)}/blocks/99/translate"
     with client.stream("POST", url, headers=csrf) as response:
         events = _events(response)
     assert events == [
         (
             "error",
             {
-                "message": "这一块不需要翻译（标题、公式、表格或与阅读语言相同的段落）",
+                "message": "这一块不需要翻译（公式、表格或与阅读语言相同的段落）",
                 "code": "translation_error",
             },
         )
     ]
+
+
+@pytest.mark.parametrize("index", [1, 3])
+def test_translate_heading_streams_successfully(client: TestClient, index: int):
+    csrf = {"X-CSRF-Token": _login(client)}
+    url = f"/api/papers/{_paper_id(client)}/blocks/{index}/translate"
+    with client.stream("POST", url, headers=csrf) as response:
+        events = _events(response)
+    assert [name for name, _ in events] == ["delta", "block", "end"]
+    result = events[1][1]
+    assert result["index"] == index
+    assert result["verified"] and result["sentences"]

@@ -39,7 +39,7 @@ def test_extracts_headings_paragraphs_and_pages():
     headings = [b.text for b in document.blocks if b.kind == "heading"]
     assert headings == ["I. INTRODUCTION", "II. CONCLUSION", "REFERENCES"]
     assert {b.page for b in document.blocks} == {0, 1}
-    assert document.parser_id == "pdf_text@pypdf-layout"
+    assert document.parser_id == "pdf_text@pypdf-layout-2"
     result = chunk_document(document, ChunkerConfig())
     types = {c.section_type for c in result.chunks}
     assert {"abstract", "introduction", "conclusion"} <= types

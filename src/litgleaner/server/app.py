@@ -44,6 +44,7 @@ from litgleaner.server.canvases import install_canvas_routes
 from litgleaner.server.citations import install_citation_routes
 from litgleaner.server.codex_workspace import install_codex_workspace
 from litgleaner.server.exports import install_export_routes
+from litgleaner.server.fonts import install_font_routes
 from litgleaner.server.instance import install_instance_routes
 from litgleaner.server.knowledge import install_knowledge_routes
 from litgleaner.server.learning import install_learning_routes
@@ -73,6 +74,7 @@ from litgleaner.server.security import (
 from litgleaner.server.streaming import sse_response
 from litgleaner.server.system_settings import install_system_settings_routes
 from litgleaner.server.topics import install_topic_routes
+from litgleaner.server.translated_pdf import install_translated_pdf_routes
 
 NOT_BUILT = "前端还没有构建：在 web/ 目录执行 pnpm install && pnpm build。接口照常可用。"
 
@@ -342,6 +344,8 @@ def _install_routes(
     install_topic_routes(app)
     install_rubric_routes(app)
     install_export_routes(app)
+    install_font_routes(app)
+    install_translated_pdf_routes(app)
     install_outline_routes(app)
     install_preference_routes(app)
 

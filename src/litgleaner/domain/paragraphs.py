@@ -5,6 +5,7 @@
 译文按各块原文所占的长度切回各块，供按块叠加和段落视图显示。
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -17,6 +18,38 @@ _CLOSERS = "\"'”’)]）】"
 _TRANSPARENT = frozenset({"figure", "table"})  # 图表夹在段落中间，不打断
 _CUT_MARKS = "，。、；：！？,;: "
 _CUT_WINDOW = 3
+_HYPHEN_BREAK = re.compile(r"([A-Za-z]+(?:-[A-Za-z]+)*)([-\u00ad])\s+(?=[a-z])")
+_HYPHEN_PREFIXES = frozenset(
+    {
+        "anti",
+        "co",
+        "cross",
+        "inter",
+        "intra",
+        "meta",
+        "multi",
+        "non",
+        "post",
+        "pre",
+        "re",
+        "self",
+        "semi",
+        "sub",
+        "few",
+        "one",
+        "two",
+        "zero",
+    }
+)
+
+
+def rejoin_hyphenated(text: str) -> str:
+    def replace(match: re.Match[str]) -> str:
+        word, mark = match.groups()
+        keep = mark == "-" and (word.lower() in _HYPHEN_PREFIXES or "-" in word)
+        return word + ("-" if keep else "")
+
+    return _HYPHEN_BREAK.sub(replace, text)
 
 
 @dataclass(frozen=True)
@@ -32,6 +65,7 @@ class Paragraph:
     text: str
     sentences: tuple[str, ...]
     spans: tuple[tuple[int, int], ...]  # 每句在段落文字中的位置
+    heading: bool = False
 
     @property
     def indices(self) -> tuple[int, ...]:
@@ -66,6 +100,7 @@ def _chains(
         current = chains[-1] if chains else []
         joinable = (
             open_chain
+            and block.kind == blocks[current[-1]].kind == "text"
             and len(current) < max_parts
             and sum(len(blocks[i].text) for i in current) + len(block.text) <= max_chars
             and _continues(blocks[current[-1]].text, block.text)
@@ -91,16 +126,20 @@ def _locate(text: str, sentences: Sequence[str]) -> tuple[tuple[int, int], ...]:
 
 def _paragraph(blocks: Sequence[Block], chain: Sequence[int]) -> Paragraph:
     fragments: list[Fragment] = []
-    parts: list[str] = []
-    cursor = 0
+    text = ""
     for index in chain:
-        piece = " ".join(blocks[index].text.split())  # 换行会破坏逐行编号协议
-        fragments.append(Fragment(index, cursor, cursor + len(piece)))
-        parts.append(piece)
-        cursor += len(piece) + 1  # 块之间用一个空格连接
-    text = " ".join(parts)
-    sentences = tuple(split_sentences(text))
-    return Paragraph(tuple(fragments), text, sentences, _locate(text, sentences))
+        piece = " ".join(rejoin_hyphenated(blocks[index].text).split())
+        joined = " ".join(rejoin_hyphenated(text + "\n" + piece).split()) if text else piece
+        start = len(joined) - len(piece)
+        fragments = [
+            Fragment(fragment.index, fragment.start, min(fragment.end, start))
+            for fragment in fragments
+        ]
+        fragments.append(Fragment(index, start, len(joined)))
+        text = joined
+    heading = blocks[chain[0]].kind == "heading"
+    sentences = (text,) if heading and text else tuple(split_sentences(text))
+    return Paragraph(tuple(fragments), text, sentences, _locate(text, sentences), heading)
 
 
 def paragraphs(

@@ -1,7 +1,7 @@
 """直接读取 PDF 文字层。不需要网络和额度，用作对照组和降级方案。
 
 拿不到表格、公式结构和图片位置，扫描件没有文字层时会被标记为低质量。
-段落坐标按文字层估算（见 pdf_layout），只用于原版视图定位，不改变文字和切分。
+段落坐标按文字层估算（见 pdf_layout），用于空间切分和原版视图定位。
 """
 
 import io
@@ -24,6 +24,7 @@ from litgleaner.adapters.parsers.pdf_segment import (
 )
 from litgleaner.domain.document import DOCUMENT_SCHEMA_VERSION, Block, BlockKind, NormalizedDocument
 from litgleaner.domain.errors import PermanentError
+from litgleaner.domain.paragraphs import rejoin_hyphenated
 from litgleaner.ports.parser import ParseResult
 
 _NUMBERED = re.compile(r"^(?:[IVX]+\.|[A-Z]\.|\d+(?:\.\d+)*\.?)\s+\S")
@@ -95,13 +96,7 @@ def _is_heading(line: str) -> bool:
 
 
 def _join(lines: list[str]) -> str:
-    text = ""
-    for line in lines:
-        if text.endswith("-") and line[:1].islower():
-            text = text[:-1] + line
-        else:
-            text = f"{text} {line}" if text else line
-    return text
+    return " ".join(rejoin_hyphenated("\n".join(lines)).split())
 
 
 def _line_kind(current: list[Line], kind: str, line: Line) -> str:
@@ -184,7 +179,7 @@ def _title(lines: list[tuple[str, Box | None]]) -> str | None:
 
 
 class PdfTextParser:
-    parser_id = "pdf_text@pypdf-layout"
+    parser_id = "pdf_text@pypdf-layout-2"
 
     def __init__(self, max_pages: int = DEFAULT_MAX_PAGES) -> None:
         self._max_pages = max_pages

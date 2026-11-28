@@ -19,6 +19,7 @@ _NAMESPACES = {
     "raw": {"raw", "survey_raw"},
     "parser_raw": {"parser_raw"},
     "translated": {"translated"},
+    "translated_pdf": {"translated"},
 }
 
 
@@ -85,7 +86,7 @@ def _owners(
 
 
 def _pdf_digest(item: StoredArtifact) -> str:
-    if item.kind == "translated":
+    if item.kind in {"translated", "translated_pdf"}:
         return item.key.rsplit("/", 1)[-1].split(".", 1)[0]
     return item.sha256
 
@@ -111,6 +112,7 @@ def _eligible(
         "parser_raw": policy.parser_raw_days,
         "pdf": policy.pdf_days,
         "translated": policy.pdf_days,
+        "translated_pdf": policy.pdf_days,
         "doc": policy.doc_days,
     }[item.kind]
     if not _old_enough(item.created_at, days, now):
@@ -163,6 +165,22 @@ def _removal(
     return _Removal(tuple(records), frozenset(owner_ids), frozenset(tokens))
 
 
+def _keep_translation_inputs(
+    removals: dict[str, _Removal],
+    artifacts: tuple[StoredArtifact, ...],
+    by_pdf: dict[str, list[StoredFulltext]],
+) -> None:
+    for artifact in artifacts:
+        if artifact.kind not in {"translated", "translated_pdf"} or artifact.key in removals:
+            continue
+        digest = _pdf_digest(artifact)
+        removals.pop(pdf_key(digest), None)
+        if artifact.kind == "translated_pdf":
+            for owner in by_pdf.get(digest, ()):
+                if owner.doc_key:
+                    removals.pop(owner.doc_key, None)
+
+
 def _removals(
     snapshot: RetentionSnapshot,
     policy: RetentionPolicy,
@@ -207,9 +225,7 @@ def _removals(
             ):
                 continue
             removals[key] = removal
-    for artifact in snapshot.artifacts:
-        if artifact.kind == "translated" and artifact.key not in removals:
-            removals.pop(pdf_key(_pdf_digest(artifact)), None)
+    _keep_translation_inputs(removals, snapshot.artifacts, by_pdf)
     return removals
 
 

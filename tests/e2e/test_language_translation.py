@@ -43,10 +43,10 @@ def _reading(h: Harness, language: str) -> None:
 
 def test_reader_flags_and_translator_agree_on_the_target_language(harness: Harness, paper_id: str):
     view = reader.document_view(harness.ctx, paper_id)
-    assert [b.index for b in view.blocks if b.translatable] == [1, 3]
+    assert [b.index for b in view.blocks if b.translatable] == [0, 1, 3]
     _reading(harness, "en")
     view = reader.document_view(harness.ctx, paper_id)
-    assert [b.index for b in view.blocks if b.translatable] == [2, 3]
+    assert [b.index for b in view.blocks if b.translatable] == [0, 2, 3]
     assert [p.indices for p in translation.paper_paragraphs(harness.ctx, paper_id)]
     with pytest.raises(Exception, match="不需要翻译"):
         list(translation.translate_block(harness.ctx, paper_id, 1))

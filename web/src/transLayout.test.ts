@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { columnRights, columnsOf, layoutTranslated, type LayoutItem } from "./transLayout.ts";
+import { columnRights, columnsOf, layoutTranslated, overlayLineHeight, type LayoutItem } from "./transLayout.ts";
 
 const item = (index: number, bbox: [number, number, number, number], need?: number): LayoutItem =>
   ({ index, bbox, need: need ?? bbox[3] - bbox[1] });
@@ -92,4 +92,11 @@ test("同栏里横跨两栏的宽块（版权说明）不把栏右缘撑宽", ()
   const items = [item(0, [80, 240, 498, 541]), item(1, [80, 549, 467, 586]), item(2, [154, 928, 827, 949]),
     item(3, [294, 950, 702, 960])];
   assert.equal(columnRights(items).get(1), 498);
+});
+
+test("overlayLineHeight 按原块高度微调行高并限制在合理区间", () => {
+  assert.equal(overlayLineHeight(100, 14, 1), 1.35);
+  assert.equal(overlayLineHeight(84, 14, 4), 1.48);
+  assert.equal(overlayLineHeight(40, 14, 4), 1.2);
+  assert.equal(overlayLineHeight(74, 14, 4), 1.32);
 });

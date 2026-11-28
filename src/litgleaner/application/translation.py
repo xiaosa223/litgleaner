@@ -5,7 +5,7 @@
 - 公式、引用、链接等先换成占位符；逐段校验句数、占位符和术语表译名，通过才写缓存。
 - 译文指纹：段落原文、目标语言、术语表、译者版本（提示词、模型、规则版本）。
   术语表或模型变了，旧译文仍显示，标为旧版本，不自动重译。
-- 中文段落、标题等不翻译。
+- 与目标语言相同的段落不翻译。
 """
 
 import logging
@@ -38,6 +38,7 @@ __all__ = [
     "TranslateEvent",
     "TranslationDelta",
     "TranslationStatus",
+    "cached_paragraphs",
     "cached_translations",
     "translate_block",
     "translate_blocks",
@@ -45,7 +46,7 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 UNIT = "block"  # 单块段落的指纹与旧的按块缓存相同，旧译文仍能作为旧版本显示
-RULES_VERSION = "paragraph-numbered-masked-1"  # 段落合并、编号、占位符规则变了就改
+RULES_VERSION = "paragraph-numbered-masked-2"
 
 
 def translatable_indices(
@@ -58,7 +59,7 @@ def translatable_indices(
 
 def translatable(block: Block, target_lang: LanguageCode = "zh-CN") -> bool:
     text = block.text.strip()
-    if block.kind != "text" or not text:
+    if block.kind not in {"text", "heading"} or not text:
         return False
     return needs_translation(text, target_lang)
 
@@ -139,7 +140,13 @@ def choose_cached(
 
 def cached_translations(ctx: AppContext, paper_id: str) -> dict[int, BlockTranslation]:
     """已有的译文，按块给出。当前指纹的优先；没有时用最新的旧译文并标记 stale。不调用模型。"""
-    found_paragraphs = paper_paragraphs(ctx, paper_id)
+    return cached_paragraphs(ctx, paper_id, paper_paragraphs(ctx, paper_id))
+
+
+def cached_paragraphs(
+    ctx: AppContext, paper_id: str, found_paragraphs: Sequence[Paragraph]
+) -> dict[int, BlockTranslation]:
+    """按调用方持有的文档快照读取译文，不重新读取全文版本。"""
     if not found_paragraphs:
         return {}
     glossary = paper_glossary(ctx, paper_id)
@@ -163,7 +170,7 @@ def translate_block(ctx: AppContext, paper_id: str, index: int) -> Iterator[Tran
     found = paper_paragraphs(ctx, paper_id)
     target = next((p for p in found if index in p.indices), None)
     if target is None:
-        raise InvalidRequest("这一块不需要翻译（标题、公式、表格或与阅读语言相同的段落）")
+        raise InvalidRequest("这一块不需要翻译（公式、表格或与阅读语言相同的段落）")
     yield from _translate(ctx, paper_id, [target], retry=False)
 
 

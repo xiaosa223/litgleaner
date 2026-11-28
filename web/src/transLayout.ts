@@ -62,6 +62,12 @@ function placeColumn(column: LayoutItem[], obstacles: BBox[], limit: number, gap
   });
 }
 
+export function overlayLineHeight(ownHeightPx: number, fontSizePx: number, lineCount: number): number {
+  if (ownHeightPx <= 0 || fontSizePx <= 0 || lineCount <= 1) return 1.35;
+  const raw = ownHeightPx / (lineCount * fontSizePx);
+  return Math.round(Math.min(1.48, Math.max(1.2, raw)) * 100) / 100;
+}
+
 export function layoutTranslated(items: LayoutItem[], obstacles: BBox[], limit = 1000, gap = 4): Map<number, Placed> {
   return new Map(columnsOf(items).flatMap((column) => placeColumn(column, obstacles, limit, gap)));
 }

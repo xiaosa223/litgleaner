@@ -6,12 +6,15 @@ import { DocumentContent, DocumentManagerPluginPackage } from "@embedpdf/plugin-
 import { GlobalPointerProvider, InteractionManagerPluginPackage } from "@embedpdf/plugin-interaction-manager/react";
 import { RenderPluginPackage } from "@embedpdf/plugin-render/react";
 import { ScrollPluginPackage, Scroller, useScroll, useScrollCapability } from "@embedpdf/plugin-scroll/react";
+import { SearchPluginPackage, useSearch } from "@embedpdf/plugin-search/react";
 import { SelectionPluginPackage, useSelectionCapability } from "@embedpdf/plugin-selection/react";
 import { TilingPluginPackage } from "@embedpdf/plugin-tiling/react";
 import { Viewport, ViewportPluginPackage } from "@embedpdf/plugin-viewport/react";
 import { ZoomMode, ZoomPluginPackage, useZoom } from "@embedpdf/plugin-zoom/react";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject } from "react";
 import type { FlowTranslation } from "./FlowView";
+import { useI18n } from "./i18n";
 import type { PdfState } from "./pdf";
 import { COLUMN_GAP, DOC_ID, PdfPage, hitBlock, type BlockAction, type Focus, type PagePairing } from "./PdfPage";
 import { nextBlock } from "./blockNav";
@@ -35,11 +38,18 @@ export interface PdfZoom {
   fitWidth: () => void;
 }
 
+export interface PdfSearchControl {
+  open: boolean;
+  nonce: number;
+  onClose: () => void;
+}
+
 interface ViewProps {
   pdf: PdfState; blocks: Block[]; annotations: Annotation[]; facets?: FacetHighlight[]; focus: Focus | null;
   onAction: (action: BlockAction, block: Block) => void; translation: FlowTranslation;
   onPage: (page: number) => void; onSelect: (selection: TextSelection | null) => void; canAsk: boolean;
   onZoom?: (zoom: PdfZoom | null) => void;
+  search?: PdfSearchControl;
 }
 
 type PagesProps = ViewProps & {
@@ -78,7 +88,99 @@ function useBlockSelection(blocks: Block[], go: (block: Block) => void, enabled:
   return [selected, setSelected] as const;
 }
 
-function Pages({ blocks, annotations, facets, focus, onAction, translation, onPage, onSelect, page, gutter, hovered, onHover, canAsk, onZoom }: PagesProps) {
+function PdfSearchBar({ open, nonce, onClose, onNavigate }: PdfSearchControl & {
+  onNavigate: (pageIndex: number, yPt?: number) => void;
+}) {
+  const { msg } = useI18n();
+  const { state, provides } = useSearch(DOC_ID);
+  const scopeRef = useRef(provides);
+  scopeRef.current = provides;
+  const navRef = useRef(onNavigate);
+  navRef.current = onNavigate;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const lastNav = useRef<string>("");
+
+  useEffect(() => {
+    const scope = scopeRef.current;
+    if (!scope) return;
+    if (open) {
+      scope.startSearch();
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    } else {
+      scope.stopSearch();
+    }
+  }, [open, nonce, Boolean(provides)]);
+
+  useEffect(() => {
+    if (!open) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      scopeRef.current?.stopSearch();
+      scopeRef.current?.startSearch();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      scopeRef.current?.searchAllPages(trimmed);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [open, query]);
+
+  useEffect(() => {
+    if (!open || !state?.results?.length) return;
+    const active = state.results[state.activeResultIndex];
+    if (!active) return;
+    const key = `${state.query}:${state.activeResultIndex}:${active.pageIndex}`;
+    if (key === lastNav.current) return;
+    lastNav.current = key;
+    navRef.current(active.pageIndex, active.rects[0]?.origin.y);
+  }, [open, state?.activeResultIndex, state?.results, state?.query]);
+
+  if (!open) return null;
+  const total = state?.total ?? 0;
+  const activeIdx = state?.activeResultIndex ?? 0;
+  const countText = state?.loading ? "…" : total > 0 ? `${activeIdx + 1} / ${total}` : query.trim() ? "0 / 0" : "";
+
+  const submit = (reverse: boolean) => {
+    const trimmed = query.trim();
+    if (!trimmed || !scopeRef.current) return;
+    if (state?.query !== trimmed) {
+      scopeRef.current.searchAllPages(trimmed);
+      return;
+    }
+    if (reverse) scopeRef.current.previousResult();
+    else scopeRef.current.nextResult();
+  };
+
+  return (
+    <div className="pdf-findbar" role="search" aria-label={msg.reader.findPlaceholder}>
+      <input
+        ref={inputRef}
+        type="search"
+        value={query}
+        placeholder={msg.reader.findPlaceholder}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") { e.preventDefault(); onClose(); }
+          else if (e.key === "Enter") { e.preventDefault(); submit(e.shiftKey); }
+        }}
+      />
+      <span className="count" aria-live="polite">{countText}</span>
+      <button type="button" className="iconx" disabled={total === 0} title={msg.reader.findPrev} aria-label={msg.reader.findPrev} onClick={() => scopeRef.current?.previousResult()}>
+        <ChevronUp size={15} aria-hidden />
+      </button>
+      <button type="button" className="iconx" disabled={total === 0} title={msg.reader.findNext} aria-label={msg.reader.findNext} onClick={() => scopeRef.current?.nextResult()}>
+        <ChevronDown size={15} aria-hidden />
+      </button>
+      <button type="button" className="iconx" title={msg.reader.findClose} aria-label={msg.reader.findClose} onClick={onClose}>
+        <X size={15} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+function Pages({ blocks, annotations, facets, focus, onAction, translation, onPage, onSelect, page, gutter, hovered, onHover, canAsk, onZoom, search }: PagesProps) {
   // useScroll 每次渲染都返回新的 scope 对象，不能放进 effect 依赖（否则每次重渲染都会重新跳页，
   // 拖选会被打断）。和 Agentero 一样用 ref 持有，effect 只依赖“是否就绪”。
   const { provides: scroll } = useScroll(DOC_ID);
@@ -161,10 +263,20 @@ function Pages({ blocks, annotations, facets, focus, onAction, translation, onPa
     const y = block.bbox ? (block.bbox[1] / 1000) * height : 0;
     scrollRef.current?.scrollToPage({ pageNumber: block.page + 1, pageCoordinates: { x: 0, y: Math.max(0, y - 80) }, behavior: "smooth" });
   };
+  const scrollToMatch = (pageIndex: number, yPt?: number) => {
+    if (!ready || !scrollRef.current) return;
+    scrollRef.current.scrollToPage({
+      pageNumber: pageIndex + 1,
+      pageCoordinates: yPt !== undefined ? { x: 0, y: Math.max(0, yPt - 40) } : undefined,
+      behavior: "smooth",
+    });
+  };
   const [selected, setSelected] = useBlockSelection(blocks, scrollToBlock, translation.parallel);
   const pairing: PagePairing = { hovered, selected, onHover, onSelect: setSelected };
   return (
-    <Viewport documentId={DOC_ID} className="pdf-viewport">
+    <>
+      {search && <PdfSearchBar open={search.open} nonce={search.nonce} onClose={search.onClose} onNavigate={scrollToMatch} />}
+      <Viewport documentId={DOC_ID} className="pdf-viewport">
       {/* 拖选时指针移出页面也不中断 */}
       {/* 缩放按右侧留白算页宽，但滚动内容仍在整个视口里居中；左移半个留白，译文栏和按钮才放得下 */}
       <GlobalPointerProvider documentId={DOC_ID} style={{ position: "relative", left: -gutter / 2 }}>
@@ -174,6 +286,7 @@ function Pages({ blocks, annotations, facets, focus, onAction, translation, onPa
         )} />
       </GlobalPointerProvider>
     </Viewport>
+    </>
   );
 }
 
@@ -211,6 +324,7 @@ export function PdfView(props: ViewProps) {
     createPluginRegistration(TilingPluginPackage, { tileSize: 512 }),
     createPluginRegistration(ZoomPluginPackage, { defaultZoomLevel: ZoomMode.FitWidth, viewportPaddingRight: gutter }),
     createPluginRegistration(InteractionManagerPluginPackage),
+    createPluginRegistration(SearchPluginPackage),
     // 只选文字：框选容易在字形边缘误触，画出大块蓝框
     createPluginRegistration(SelectionPluginPackage, { marquee: { enabled: false } }),
   ], [pdf.bytes, gutter]);

@@ -2,6 +2,7 @@
 // 叠加物都按页面千分比坐标定位，和页面实际尺寸无关。
 import { PagePointerProvider } from "@embedpdf/plugin-interaction-manager/react";
 import { RenderLayer } from "@embedpdf/plugin-render/react";
+import { SearchLayer } from "@embedpdf/plugin-search/react";
 import { SelectionLayer } from "@embedpdf/plugin-selection/react";
 import { TilingLayer } from "@embedpdf/plugin-tiling/react";
 import { X } from "lucide-react";
@@ -71,6 +72,7 @@ export function PdfPage(props: {
         <TilingLayer documentId={DOC_ID} pageIndex={index} style={{ position: "absolute", inset: 0 }} />
         <SelectionLayer documentId={DOC_ID} pageIndex={index} />
       </PagePointerProvider>
+      <SearchLayer documentId={DOC_ID} pageIndex={index} style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 2 }} />
       {rects.map(({ r, key }) => (
         <div key={key} className="uhl" style={{ left: pct(r[0]), top: pct(r[1]), width: pct(r[2]), height: pct(r[3]) }} />
       ))}

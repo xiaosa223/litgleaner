@@ -326,6 +326,17 @@ class SqlPaperRepo:
             .on_conflict_do_nothing()
         )
 
+    def get_artifact(self, sha256: str, kind: str) -> Artifact | None:
+        rows = self._db.fetch(
+            select(artifact).where(artifact.c.sha256 == sha256, artifact.c.kind == kind)
+        )
+        if not rows:
+            return None
+        row = rows[0]
+        return Artifact(
+            row.sha256, row.kind, row.blob_key, row.size, row.producer, row.license_basis
+        )
+
     def get_extraction(self, paper_id: str) -> Extraction | None:
         rows = self._db.fetch(
             select(extraction)

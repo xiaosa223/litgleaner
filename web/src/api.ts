@@ -224,6 +224,12 @@ export const api = {
   translations: (id: string) => get<BlockTranslation[]>(`${paperPath(id)}/translations`),
   translationPlan: (id: string) => get<TranslationPlan>(`${paperPath(id)}/translation-plan`),
   confirmTranslationPlan: (id: string) => send<TranslationPlan>("POST", `${paperPath(id)}/translation-plan`),
+  generateTranslatedPdf: (id: string, mode: "translated" | "bilingual") =>
+    send<{ blob_key: string; mode: string; page_count: number; block_count: number }>(
+      "POST", `${paperPath(id)}/translated-pdf`, { mode },
+    ),
+  downloadTranslatedPdf: (id: string, mode: "translated" | "bilingual") =>
+    downloadGet(`${paperPath(id)}/translated-pdf?${new URLSearchParams({ mode })}`),
   /** 翻译这一块所在的整段；同段的其他块也会收到结果。 */
   translate: (id: string, index: number, handlers: TranslationHandlers) =>
     streamTranslation(`${paperPath(id)}/blocks/${index}/translate`, undefined, handlers),

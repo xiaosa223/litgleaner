@@ -77,11 +77,11 @@ def test_page_translation_batches_paragraphs_into_one_call(harness: Harness, pap
     events = run_many(harness, paper_id, [0, 1, BODY, 3, OTHER])
 
     found = blocks(events)
-    assert sorted(found) == [0, BODY, OTHER]  # 标题不翻译
+    assert sorted(found) == [0, 1, BODY, 3, OTHER]
     assert all(b.verified for b in found.values())
-    assert harness.llm_calls("translate") == calls + 1  # 三段一批
+    assert harness.llm_calls("translate") == calls + 1
     sent = harness.llm.text_calls[-1].user
-    assert "[[2]] We study the problem." in sent and "[[3]] We found it works." in sent
+    assert "[[3]] We study the problem." in sent and "[[5]] We found it works." in sent
 
     again = run_many(harness, paper_id, [BODY, OTHER])
     assert all(b.cached for b in blocks(again).values())
@@ -166,13 +166,12 @@ def test_glossary_change_marks_old_translation_stale_without_retranslating(
     assert harness.llm_calls("translate") == calls  # 不自动重译
 
 
-def test_heading_and_unknown_block_are_rejected(harness: Harness, paper_id: str):
-    with pytest.raises(InvalidRequest):
-        run(harness, paper_id, index=1)
+def test_heading_translates_and_unknown_block_is_rejected(harness: Harness, paper_id: str):
+    _, result = run(harness, paper_id, index=1)
+    assert result.verified and result.sentences
     with pytest.raises(InvalidRequest):
         run(harness, paper_id, index=99)
-    with pytest.raises(InvalidRequest):
-        run_many(harness, paper_id, [1, 3])
+    assert sorted(blocks(run_many(harness, paper_id, [1, 3]))) == [1, 3]
 
 
 def test_without_translate_task_reports_configuration_required(harness: Harness, paper_id: str):
