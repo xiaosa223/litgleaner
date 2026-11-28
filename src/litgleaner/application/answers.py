@@ -21,6 +21,7 @@ from litgleaner.application.guide import (
 from litgleaner.application.guide_input import document
 from litgleaner.application.guide_schema import EVALUATE_SCHEMA
 from litgleaner.application.llm_gateway import LLMOutputInvalid
+from litgleaner.application.paper_mentions import save_card
 from litgleaner.application.qa_context import select_context
 from litgleaner.application.stages.base import Stage
 from litgleaner.domain.errors import InvalidRequest, NotFound, PermanentError
@@ -125,7 +126,8 @@ def submit(
     if latest and latest[-1].text == text:
         card = latest[-1]  # 重复提交同样的文字：不新增修订，也不重复评价
     else:
-        card = ctx.store.learning.add_card(
+        card = save_card(
+            ctx,
             AnswerCard(
                 id=str(ULID()),
                 paper_id=paper_id,
@@ -134,7 +136,7 @@ def submit(
                 revision=1,
                 text=text,
                 created_at=ctx.now_iso(),
-            )
+            ),
         )
     if evaluate and ctx.store.learning.evaluation(card.id) is None:
         queue_evaluation(ctx, card)

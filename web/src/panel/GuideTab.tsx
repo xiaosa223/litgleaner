@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
+import { useI18n } from "../i18n";
 import { doiUrl } from "../identify";
 import { paths } from "../router";
 import { RELATION_KIND_LABELS, relationPhrase, type ReadingMemory, type ReadingRelation, type RelationKind } from "../topicExport";
@@ -101,17 +102,40 @@ function RelationCard({ paperId, item, onJump, onChanged }: {
 }
 
 function ReadingMemoryBox({ paperId, onJump }: { paperId: string; onJump: JumpQuote }) {
+  const { msg } = useI18n();
   const [state, reloadMemory] = useAsync((signal?: AbortSignal) => api.readingMemory(paperId, signal), [paperId]);
   if (state.state !== "ready") return null;
   const memory: ReadingMemory = state.data;
   const cites = memory.citations.filter((item) => item.cites.length > 0);
   const citedBy = memory.citations.filter((item) => item.cited_by.length > 0);
-  if (memory.relations.length === 0 && cites.length === 0 && citedBy.length === 0) return null;
+  const mentions = memory.mentions ?? [];
+  if (memory.relations.length === 0 && cites.length === 0 && citedBy.length === 0 && mentions.length === 0) return null;
 
   return (
     <div className="sec">
       <h4>和你读过的论文</h4>
       {memory.relations.map((item) => <RelationCard key={item.relation.id} paperId={paperId} item={item} onJump={onJump} onChanged={reloadMemory} />)}
+      {mentions.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          <div className="tag">{msg.knowledge.mentionsTitle}（{mentions.length}）：</div>
+          <ul className="list" style={{ marginTop: 4 }}>
+            {mentions.map((item) => {
+              const linkPaperId = item.target_paper_id === paperId ? item.source_paper_id : item.target_paper_id;
+              const linkTitle = item.target_paper_id === paperId ? item.source_paper_title : item.target_paper_title;
+              return (
+                <li key={item.id}>
+                  <SpaLink className="link" href={paths.paper(linkPaperId)}>{linkTitle}</SpaLink>
+                  {READING_BADGE[item.target_reading_status] && item.target_paper_id !== paperId && (
+                    <span className="tag"> · {READING_BADGE[item.target_reading_status]}</span>
+                  )}
+                  <span className="tag"> · “{item.matched_term}”</span>
+                  {item.target_note_excerpt && <div className="tag"><span className="badge b-user">笔记</span> {item.target_note_excerpt}</div>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       {cites.length > 0 && (
         <div style={{ marginTop: 8 }}>
           <div className="tag">本文引用了你文库里的 {cites.length} 篇：</div>

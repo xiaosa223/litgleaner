@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC
 from typing import Any
 
+from litgleaner.application import annotations as annotation_index
 from litgleaner.application import corrections
 from litgleaner.application.cards import card_from_dict, tier_label
 from litgleaner.application.context import AppContext
@@ -385,14 +386,9 @@ def add_annotation(ctx: AppContext, item: NewAnnotation) -> Annotation:
     with ctx.store.atomic():
         result = ctx.store.reader.add_annotation(item, ctx.now_iso())
         register(ctx, item.paper_id)
+        annotation_index.index(ctx, result)
         return result
 
 
-def edit_annotation(ctx: AppContext, annotation_id: str, body: str | None) -> None:
-    if not ctx.store.reader.update_annotation(annotation_id, body, ctx.now_iso()):
-        raise NotFound(f"批注不存在：{annotation_id}")
-
-
-def remove_annotation(ctx: AppContext, annotation_id: str) -> None:
-    if not ctx.store.reader.delete_annotation(annotation_id, ctx.now_iso()):
-        raise NotFound(f"批注不存在：{annotation_id}")
+edit_annotation = annotation_index.edit_annotation
+remove_annotation = annotation_index.remove_annotation

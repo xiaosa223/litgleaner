@@ -15,7 +15,7 @@ export interface AuthorDefinition { quote: string; page: number }
 export interface MyConcept extends Named {
   concept_id: string; status: ConceptStatus; level: Mastery; due_at: string | null; papers: number;
   kind: ConceptKind | null;
-  line: { text: string; authorship: "user" | "author"; paper_id: string; page: number | null } | null;
+  line: { text: string; authorship: "user" | "author"; paper_id: string | null; page: number | null } | null;
   touched_at: string | null;
 }
 export interface MyConceptRow { group: string; group_title: string; concept: MyConcept }
@@ -30,9 +30,11 @@ export interface PendingPaper { paper_id: string; title: string; read_at: string
 export interface PendingPage { items: PendingPaper[]; papers: number; concepts: number; limit: number; offset: number }
 
 export interface ConceptState { concept_id: string; status: ConceptStatus; mastery: MasteryState }
+export interface PaperConceptLink { paper_id: string; title: string }
 export interface PaperConceptState extends Named {
   concept_id: string; root_id: string; role: ConceptRole; definition: AuthorDefinition | null;
   status: ConceptStatus; level: Mastery; kind: ConceptKind | null;
+  other_papers?: PaperConceptLink[];
 }
 
 export interface ReviewSummary {
@@ -66,11 +68,18 @@ export interface Appearance {
   paper_id: string; title: string; page: number; role: ConceptRole; read: boolean;
   definition: string | null; stale: boolean;
 }
+export interface ConceptNoteView {
+  concept_id: string;
+  body: string;
+  revision: number;
+  updated_at: string | null;
+}
 export interface PersonalDetail extends Named {
   concept_id: string; status: ConceptStatus; mastery: MasteryState;
   appearances: Appearance[]; answers: UserAnswer[]; related: RelatedView[];
   merged: { merge_id: string; concept_id: string; name: string }[]; merges: MergeView[];
   reviews: { created_at: string; rating: Rating }[];
+  user_note?: ConceptNoteView | null;
 }
 
 export const STATUS_LABEL: Record<ConceptStatus, string> = {

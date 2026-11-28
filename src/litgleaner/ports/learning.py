@@ -3,6 +3,7 @@
 from collections.abc import Iterable, Mapping
 from typing import Protocol
 
+from litgleaner.domain.concept_note import ConceptNoteView
 from litgleaner.domain.concept_status import ReadOccurrence
 from litgleaner.domain.guidance import AnswerCard, Evaluation, Guide
 from litgleaner.domain.mastery import MasteryEvent
@@ -34,3 +35,5 @@ class LearningRepo(Protocol):
         self, concept_ids: Iterable[str], exclude_paper_id: str | None = None
     ) -> frozenset[str]: ...
     def read_occurrences(self) -> tuple[ReadOccurrence, ...]: ...
+    def concept_notes(self, concept_ids: Iterable[str]) -> Mapping[str, ConceptNoteView]: ...
+    def add_concept_note(self, concept_id: str, body: str, now: str) -> ConceptNoteView: ...

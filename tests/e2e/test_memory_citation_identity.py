@@ -124,7 +124,7 @@ def test_explicit_fact_survives_ambiguous_alias_component_without_dynamic_eviden
 
 @pytest.mark.parametrize(
     "entry,expected",
-    [("facts", 8), ("candidates", 10), ("important", 8), ("reading", 11)],
+    [("facts", 9), ("candidates", 10), ("important", 8), ("reading", 12)],
 )
 def test_shared_identity_projection_preserves_fixed_read_only_query_contract(
     harness, monkeypatch, entry, expected

@@ -13,6 +13,7 @@ from litgleaner.application.context import AppContext
 from litgleaner.application.documents import load_chunks, load_document
 from litgleaner.application.knowledge import PaperConcept, paper_concepts
 from litgleaner.application.qa_context import select_context
+from litgleaner.application.reading_memory import guide_peers
 from litgleaner.application.topics import active_topics
 from litgleaner.domain.document import NormalizedDocument
 from litgleaner.domain.errors import InvalidRequest, NotFound
@@ -177,6 +178,7 @@ def prepare(ctx: AppContext, paper_id: str) -> GuideInput:
         "extraction": _extracted(ctx, paper_id),
         "concepts": concepts,
         "known_concepts": known,
+        "verified_library_peers": guide_peers(ctx, paper_id),
         "knowledge_empty": not known and all(row["level"] <= 1 for row in concepts),
         "research_profile": "\n\n".join(topic.profile_text() for topic in topics)[:1500],
         "profile_match": profile_match,

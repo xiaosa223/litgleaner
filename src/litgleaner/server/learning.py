@@ -10,6 +10,7 @@ from litgleaner.application import (
     answers,
     concept_detail,
     concept_links,
+    concept_notes,
     guide,
     knowledge_pending,
     learning,
@@ -17,6 +18,7 @@ from litgleaner.application import (
     review_recall,
     review_session,
 )
+from litgleaner.domain.concept_note import MAX_NOTE_LENGTH, ConceptNoteView
 from litgleaner.domain.errors import NotFound
 from litgleaner.domain.mastery import MasteryState
 from litgleaner.server.runtime import Context
@@ -58,6 +60,10 @@ class RecallBody(_Body):
 
 class StanceBody(_Body):
     stance: Literal["track", "dismiss"]
+
+
+class ConceptNoteBody(_Body):
+    body: str = Field(max_length=MAX_NOTE_LENGTH)
 
 
 @dataclass(frozen=True)
@@ -120,6 +126,7 @@ def _install_guide(app: FastAPI) -> None:
 
 def _install_knowledge(app: FastAPI) -> None:
     _install_personal(app)
+    _install_notes(app)
 
     @app.post("/api/knowledge/concepts/{concept_id}/level")
     def set_level(ctx: Context, concept_id: str, body: LevelBody) -> MasteryState:
@@ -132,6 +139,10 @@ def _install_knowledge(app: FastAPI) -> None:
     @app.post("/api/knowledge/papers/{paper_id}/dismiss-pending")
     def dismiss_pending(ctx: Context, paper_id: str) -> Dismissed:
         return Dismissed(knowledge_pending.dismiss_pending(ctx, paper_id))
+
+    @app.post("/api/knowledge/pending/dismiss-all")
+    def dismiss_all_pending(ctx: Context) -> Dismissed:
+        return Dismissed(knowledge_pending.dismiss_all_pending(ctx))
 
     @app.post("/api/knowledge/concepts/{concept_id}/review")
     def review(ctx: Context, concept_id: str, body: ReviewBody) -> MasteryState:
@@ -200,3 +211,13 @@ def _install_personal(app: FastAPI) -> None:
         ctx: Context, paper_id: str
     ) -> tuple[knowledge_pending.PaperConceptState, ...]:
         return knowledge_pending.paper_states(ctx, paper_id)
+
+
+def _install_notes(app: FastAPI) -> None:
+    @app.get("/api/knowledge/concepts/{concept_id}/note")
+    def get_note(ctx: Context, concept_id: str) -> ConceptNoteView:
+        return concept_notes.get(ctx, concept_id)
+
+    @app.put("/api/knowledge/concepts/{concept_id}/note")
+    def save_note(ctx: Context, concept_id: str, body: ConceptNoteBody) -> ConceptNoteView:
+        return concept_notes.save(ctx, concept_id, body.body)

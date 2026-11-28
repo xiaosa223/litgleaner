@@ -1,8 +1,9 @@
 from dataclasses import dataclass
 
-from litgleaner.application import concept_links, corrections, knowledge, learning
+from litgleaner.application import concept_links, concept_notes, corrections, knowledge, learning
 from litgleaner.application.context import AppContext
 from litgleaner.application.personal_knowledge import AliasView, aliases, snapshot, status_of
+from litgleaner.domain.concept_note import ConceptNoteView
 from litgleaner.domain.concept_status import PERSONAL_STATUSES, ConceptStatus
 from litgleaner.domain.errors import NotFound
 from litgleaner.domain.knowledge import ConceptRole
@@ -39,6 +40,7 @@ class PersonalDetail:
     merged: tuple[concept_links.MergedName, ...]
     merges: tuple[concept_links.MergeView, ...]
     reviews: tuple[ReviewRecord, ...]
+    user_note: ConceptNoteView | None = None
 
 
 def _appearances(
@@ -99,6 +101,7 @@ def detail(ctx: AppContext, concept_id: str) -> PersonalDetail:
         for view in concept_links.pending_merges(ctx)
         if view.from_id in members or view.into_id in members
     )
+    note = concept_notes.latest(ctx, (root,)).get(root)
     return PersonalDetail(
         root,
         concept.name,
@@ -111,4 +114,5 @@ def detail(ctx: AppContext, concept_id: str) -> PersonalDetail:
         concept_links.merged_into(ctx, root),
         merges,
         _reviews(ctx, members),
+        note if note and note.body.strip() else None,
     )

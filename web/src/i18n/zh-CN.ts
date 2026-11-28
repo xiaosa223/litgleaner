@@ -135,6 +135,15 @@ export const zhCN = {
   knowledge: {
     title: "知识库",
     subtitle: "按阅读中接触与回答沉淀出的个人概念体系",
+    dismissAllPending: "全部不用记",
+    dismissAllDone: "已清空 {n} 个待整理概念",
+    noteTitle: "我的理解笔记",
+    notePlaceholder: "用一两句话记下你对这个概念的理解，会优先显示在概念卡片并参与检索…",
+    noteSave: "保存笔记",
+    noteClear: "清空笔记",
+    noteSaved: "概念笔记已保存",
+    noteCleared: "概念笔记已清空",
+    mentionsTitle: "文中或笔记提及的文库论文",
   },
   reader: {
     backToList: "返回",

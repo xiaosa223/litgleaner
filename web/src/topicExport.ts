@@ -86,6 +86,8 @@ export interface PaperCitationItem {
   citing_title: string;
   cited_paper_id: string | null;
   cited_title: string | null;
+  note_excerpt?: string | null;
+  cited_reading_status?: string | null;
 }
 
 export interface PaperCitationList {
@@ -121,11 +123,26 @@ export interface ReadingCitation {
   note: UserNoteExcerpt | null;
 }
 
+export interface PaperMentionView {
+  id: string;
+  source_kind: "paper_body" | "annotation" | "answer_card";
+  source_paper_id: string;
+  source_paper_title: string;
+  target_paper_id: string;
+  target_paper_title: string;
+  page: number | null;
+  matched_term: string;
+  snippet: string;
+  target_reading_status: string;
+  target_note_excerpt: string | null;
+}
+
 export interface ReadingMemory {
   paper: MemoryPaper;
   relations: ReadingRelation[];
   citations: ReadingCitation[];
   total: number;
+  mentions?: PaperMentionView[];
 }
 
 export interface ExtractionEvidence {

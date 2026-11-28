@@ -60,7 +60,7 @@ EXTRACT_SCHEMA: Mapping[str, Any] = {
                         "page": _PAGE,
                     }
                 ),
-                12,
+                6,
             ),
             "limitations": _array(
                 {

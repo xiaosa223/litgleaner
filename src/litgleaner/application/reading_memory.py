@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 
+from litgleaner.application import paper_mentions
 from litgleaner.application.context import AppContext
 from litgleaner.application.memory import paper_views
 from litgleaner.application.stale_inputs import StaleInputs
@@ -65,11 +66,13 @@ def _candidates(data: ReadingMemorySnapshot, paper_id: str) -> tuple[PaperRelati
 
 
 def _checked_relations(
-    ctx: AppContext, data: ReadingMemorySnapshot, paper_id: str
+    ctx: AppContext, data: ReadingMemorySnapshot, paper_id: str, *, prefer_read: bool = False
 ) -> tuple[tuple[PaperRelation, ...], int, int, tuple[MemoryWarning, ...]]:
     basis, selected, warnings = _basis(ctx, data), [], []
     batches = {batch.id: batch for batch in data.batches}
     candidates = _candidates(data, paper_id)
+    if prefer_read:
+        candidates = tuple(sorted(candidates, key=lambda row: _peer_read_rank(data, row, paper_id)))
     checked = 0
     for relation in candidates[:64]:
         checked += 1
@@ -93,6 +96,30 @@ def _checked_relations(
             MemoryWarning(paper_id, "relations_omitted", "关系只核验前64个候选，最多展示3条")
         )
     return tuple(selected), len(candidates), checked, tuple(warnings)
+
+
+def _peer_read_rank(data: ReadingMemorySnapshot, relation: PaperRelation, paper_id: str) -> int:
+    peer = relation.paper_b if relation.paper_a == paper_id else relation.paper_a
+    state = data.facts.reading.get(peer)
+    return {"read": 0, "reading": 1}.get(state.status, 2) if state else 2
+
+
+def guide_peers(ctx: AppContext, paper_id: str) -> list[dict[str, str | None]]:
+    data = ctx.store.reading_memory_snapshot(paper_id)
+    relations, _, _, _ = _checked_relations(ctx, data, paper_id, prefer_read=True)
+    notes = note_excerpts(data.annotations)
+    cards = relation_cards(paper_id, paper_views(data.facts), relations, notes)
+    return [
+        {
+            "paper_id": card.paper.paper_id,
+            "title": card.paper.title[:200],
+            "reading_status": card.paper.reading_status,
+            "relation": card.relation.kind,
+            "summary": card.relation.explanation[:500],
+            "user_note": card.note.text if card.note else None,
+        }
+        for card in cards
+    ]
 
 
 def _checked_state(
@@ -147,4 +174,5 @@ def view(ctx: AppContext, paper_id: str, *, limit: int = 50, offset: int = 0) ->
         checked,
         candidates > checked,
         warnings,
+        paper_mentions.views(ctx, paper_id, papers=papers, notes=notes),
     )

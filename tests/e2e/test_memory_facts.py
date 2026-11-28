@@ -273,7 +273,7 @@ def test_global_alias_conflicts_block_false_direct_links(harness):
     assert memory.facts(harness.ctx, a).matches[0].paper.paper_id == b
 
 
-def test_query_only_uses_eight_select_snapshot_without_writes_models_or_sources(
+def test_query_uses_eight_fact_selects_and_one_mention_select_without_side_effects(
     harness, monkeypatch
 ):
     a, b = add(harness, "a"), add(harness, "b")
@@ -297,7 +297,7 @@ def test_query_only_uses_eight_select_snapshot_without_writes_models_or_sources(
     for source in harness.ctx.sources.values():
         monkeypatch.setattr(type(source), "fetch", forbidden)
     assert memory.facts(harness.ctx, a).total == 1
-    assert len(queries) == 8 and all(q.is_select for q in queries)
+    assert len(queries) == 9 and all(q.is_select for q in queries)
 
 
 def test_api_has_complete_stable_paging_session_and_validation(harness):

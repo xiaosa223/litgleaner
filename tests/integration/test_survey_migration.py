@@ -25,7 +25,12 @@ from litgleaner.infra.db.schema import metadata
 from litgleaner.infra.db.schema_rules import FTS_TABLES, include_schema_object
 from litgleaner.infra.db.store import SqlStore
 
-MAINTENANCE_TABLES = {"merge_candidate", "source_replay_completion"}
+MAINTENANCE_TABLES = {
+    "merge_candidate",
+    "source_replay_completion",
+    "concept_note",
+    "paper_mention",
+}
 
 
 def _legacy(path):

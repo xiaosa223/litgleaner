@@ -4,7 +4,9 @@ import logging
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from litgleaner.application import paper_mentions
 from litgleaner.application.context import AppContext
+from litgleaner.application.documents import load_chunks
 from litgleaner.application.embeddings import reembed_papers
 from litgleaner.application.memory_admission_facts import prepare_facts
 from litgleaner.application.references import refresh
@@ -60,6 +62,12 @@ class MemoryAdmissionStage(Stage):
         if not any(paper.id == paper_id for paper in ctx.store.embeddings.snapshot().papers):
             logger.info("首次入库论文已退出文库，停止旧事件：%s", paper_id)
             return
+        state = ctx.store.papers.get_fulltext(paper_id)
+        if state is not None and state.doc_key is not None:
+            chunks = load_chunks(ctx, state.doc_key)
+            with ctx.store.atomic():
+                if ctx.store.papers.get_fulltext(paper_id) == state:
+                    paper_mentions.index_body(ctx, paper_id, chunks)
         if stable_hash(event.configuration) != stable_hash(configuration(ctx)):
             logger.info("首次入库配置已变化，停止旧事件：%s", paper_id)
             return

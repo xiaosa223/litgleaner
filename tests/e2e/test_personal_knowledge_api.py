@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, text
 from litgleaner.domain.knowledge import ConceptOccurrence
 from litgleaner.infra.config import load_config
 from tests.e2e.conftest import Harness, extraction_answer, paper
+from tests.e2e.memory_helpers import add
 from tests.e2e.test_guidance_api import _client
 
 _CONCEPTS = [
@@ -43,12 +44,23 @@ def _ids(client, name: str) -> str:
     return next(i["concept"]["id"] for i in items if i["concept"]["name"] == name)
 
 
+def _annotate_works(client, paper_id):
+    response = client.post(
+        f"/api/papers/{paper_id}/annotations",
+        json={"kind": "note", "page": 1, "body": "Revisit this prerequisite."},
+    )
+    assert response.status_code == 201
+
+
 def test_pending_only_lists_core_and_prerequisite_of_read_papers(kb):
     _, client, paper_id = kb
     assert client.get("/api/knowledge/pending").json()["items"] == []
     client.put(f"/api/papers/{paper_id}/reading", json={"status": "queued", "position": None})
     assert client.get("/api/knowledge/pending").json()["items"] == []
     client.put(f"/api/papers/{paper_id}/reading", json={"status": "reading", "position": None})
+    assert client.get("/api/knowledge/pending").json()["items"] == []
+    _annotate_works(client, paper_id)
+    client.put(f"/api/papers/{paper_id}/reading", json={"status": "read", "position": None})
     page = client.get("/api/knowledge/pending").json()
     assert (page["papers"], page["concepts"]) == (1, 2)
     [group] = page["items"]
@@ -57,6 +69,90 @@ def test_pending_only_lists_core_and_prerequisite_of_read_papers(kb):
     assert group["concepts"][1]["definition"] is None
     mine = client.get("/api/knowledge/mine").json()
     assert mine["items"] == [] and mine["counts"]["pending"] == 2
+
+
+def test_pending_recurrence_ranking_dismiss_all_and_historical_noise(kb):
+    harness, client, paper_id = kb
+    ctx = harness.ctx
+    peer = add(harness, "Other Reading Paper")
+    client.put(f"/api/papers/{peer}/reading", json={"status": "reading", "position": None})
+    client.put(f"/api/papers/{paper_id}/reading", json={"status": "read", "position": None})
+    recurring = _ids(client, "works")
+    now = ctx.now_iso()
+    ctx.store.knowledge.add_occurrence(
+        ConceptOccurrence(recurring, peer, "core", None, 0, None, False, "h", "v", now)
+    )
+    for name in ("baseline", *(f"learnable term {index}" for index in range(6))):
+        concept_id = ctx.store.knowledge.register(name, None, now).id
+        ctx.store.knowledge.add_occurrence(
+            ConceptOccurrence(
+                concept_id,
+                paper_id,
+                "core",
+                f"A verified definition of {name}.",
+                0,
+                None,
+                True,
+                "h",
+                "v",
+                now,
+            )
+        )
+    page = client.get("/api/knowledge/pending").json()
+    group = next(group for group in page["items"] if group["paper_id"] == paper_id)
+    assert group["total"] == 8 and len(group["concepts"]) == 5
+    assert group["concepts"][0]["concept_id"] == recurring
+    states = {s["name"]: s for s in client.get(f"/api/papers/{paper_id}/concept-states").json()}
+    assert states["baseline"]["status"] == "index"
+    assert states["works"]["other_papers"] == [{"paper_id": peer, "title": "Other Reading Paper"}]
+    assert client.get("/api/search", params={"q": "baseline"}).json()["hits"]
+    baseline = states["baseline"]["concept_id"]
+    client.post(f"/api/knowledge/concepts/{baseline}/stance", json={"stance": "track"})
+    client.post(f"/api/knowledge/concepts/{_ids(client, 'problem')}/level", json={"level": 2})
+    dismiss = "/api/knowledge/pending/dismiss-all"
+    assert client.post(dismiss).json() == {"dismissed": 7}
+    assert client.post(dismiss).json() == {"dismissed": 0}
+    assert client.get("/api/knowledge/pending").json()["concepts"] == 0
+    mine = client.get("/api/knowledge/mine").json()
+    assert mine["counts"] == {"learning": 1, "mastered": 1, "pending": 0, "dismissed": 7}
+
+
+def test_concept_note_revisions_projection_and_personal_search(kb):
+    _, client, _ = kb
+    concept_id = _ids(client, "problem")
+    base = f"/api/knowledge/concepts/{concept_id}"
+    client.post(f"{base}/stance", json={"stance": "track"})
+    assert client.get(f"{base}/note").json() == {
+        "concept_id": concept_id,
+        "body": "",
+        "revision": 0,
+        "updated_at": None,
+    }
+    assert client.put(f"{base}/note", json={"body": "x" * 4001}).status_code == 422
+    assert client.get("/api/knowledge/concepts/missing/note").status_code == 404
+    assert client.put("/api/knowledge/concepts/missing/note", json={"body": "a"}).status_code == 404
+    text = "My distinctive note about spectral geometry"
+    saved = client.put(f"{base}/note", json={"body": text}).json()
+    assert saved["revision"] == 1 and saved["updated_at"]
+    assert client.get(f"{base}/note").json() == saved
+    assert client.get(f"{base}/personal").json()["user_note"] == saved
+    (row,) = client.get("/api/knowledge/mine", params={"q": "spectral geometry"}).json()["items"]
+    assert row["concept"]["line"] == {
+        "text": text,
+        "authorship": "user",
+        "paper_id": "",
+        "page": None,
+    }
+    cleared = client.put(f"{base}/note", json={"body": ""}).json()
+    assert cleared["body"] == "" and cleared["revision"] == 2
+    assert client.get(f"{base}/personal").json()["user_note"] is None
+    assert (
+        client.get("/api/knowledge/mine", params={"q": "spectral geometry"}).json()["items"] == []
+    )
+    assert (
+        client.get("/api/knowledge/mine").json()["items"][0]["concept"]["line"]["authorship"]
+        == "author"
+    )
 
 
 @pytest.mark.parametrize("status", ["queued", "abandoned", "reading", "read"])
@@ -68,19 +164,35 @@ def test_seen_only_counts_reading_and_read_papers(kb, status):
     assert detail["mastery"]["level"] == (1 if status in {"reading", "read"} else 0)
 
 
+def test_page_annotation_qualifies_mentioned_concept_and_removal_revokes_signal(kb):
+    _, client, paper_id = kb
+    client.post(f"/api/papers/{paper_id}/open")
+    assert client.get("/api/knowledge/pending").json()["concepts"] == 0
+    result = client.post(
+        f"/api/papers/{paper_id}/annotations",
+        json={"kind": "highlight", "page": 0, "quote": "A remembered passage"},
+    )
+    assert result.status_code == 201
+    concepts = client.get("/api/knowledge/pending").json()["items"][0]["concepts"]
+    assert {concept["name"] for concept in concepts} == {"problem", "side note"}
+    assert client.delete(f"/api/annotations/{result.json()['id']}").status_code == 204
+    assert client.get("/api/knowledge/pending").json()["concepts"] == 0
+
+
 def test_opening_queued_paper_starts_reading_without_losing_position(kb):
     _, client, paper_id = kb
     position = {"view": "pdf", "page": 1}
     client.put(f"/api/papers/{paper_id}/reading", json={"status": "queued", "position": position})
     opened = client.post(f"/api/papers/{paper_id}/open").json()
     assert opened["status"] == "reading" and opened["position"] == position
-    assert client.get("/api/knowledge/pending").json()["concepts"] == 2
+    assert client.get("/api/knowledge/pending").json()["concepts"] == 0
     assert client.post(f"/api/papers/{paper_id}/open").json() == opened
 
 
 def test_track_without_answer_is_reviewed_next_day_and_not_repeated(kb):
     harness, client, paper_id = kb
     client.post(f"/api/papers/{paper_id}/open")
+    _annotate_works(client, paper_id)
     concept_id = _ids(client, "problem")
     state = client.post(
         f"/api/knowledge/concepts/{concept_id}/stance", json={"stance": "track"}
@@ -110,6 +222,7 @@ def test_track_without_answer_is_reviewed_next_day_and_not_repeated(kb):
 def test_dismiss_restore_and_dismiss_rest_of_paper(kb):
     _, client, paper_id = kb
     client.post(f"/api/papers/{paper_id}/open")
+    _annotate_works(client, paper_id)
     concept_id = _ids(client, "problem")
     dismissed = client.post(
         f"/api/knowledge/concepts/{concept_id}/stance", json={"stance": "dismiss"}
@@ -130,7 +243,7 @@ def test_dismiss_restore_and_dismiss_rest_of_paper(kb):
 
 def test_known_override_masters_and_shows_in_paper_states(kb):
     _, client, paper_id = kb
-    client.post(f"/api/papers/{paper_id}/open")
+    client.put(f"/api/papers/{paper_id}/reading", json={"status": "read", "position": None})
     concept_id = _ids(client, "works")
     client.post(f"/api/knowledge/concepts/{concept_id}/level", json={"level": 2})
     states = {s["name"]: s for s in client.get(f"/api/papers/{paper_id}/concept-states").json()}
@@ -237,7 +350,7 @@ def test_personal_export_only_writes_personal_concepts(kb):
 
 def test_kind_grouping_shows_unclassified_last_and_pending_rows_carry_kind(kb):
     _, client, paper_id = kb
-    client.put(f"/api/papers/{paper_id}/reading", json={"status": "reading", "position": None})
+    client.put(f"/api/papers/{paper_id}/reading", json={"status": "read", "position": None})
     pending = client.get("/api/knowledge/pending").json()["items"][0]["concepts"]
     assert {c["kind"] for c in pending} == {"method"}
     for name in ("problem", "side note"):

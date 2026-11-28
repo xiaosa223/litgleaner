@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from litgleaner.domain.citation import Citation
 from litgleaner.domain.identity import Alias
 from litgleaner.domain.knowledge import Concept, ConceptOccurrence
+from litgleaner.domain.paper_mention import PaperMentionView
 
 
 @dataclass(frozen=True)
@@ -86,3 +87,4 @@ class MemoryFacts:
     limit: int
     offset: int
     warnings: tuple[MemoryWarning, ...]
+    mentions: tuple[PaperMentionView, ...] = ()

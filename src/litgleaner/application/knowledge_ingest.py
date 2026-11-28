@@ -11,13 +11,13 @@ from litgleaner.application import merge_rules
 from litgleaner.application.context import AppContext
 from litgleaner.application.documents import paper_header
 from litgleaner.domain.chunker import ChunkedDocument, estimate_tokens
+from litgleaner.domain.concept_hygiene import deduplicate_paper_concepts, is_noise_concept_name
 from litgleaner.domain.document import Block, NormalizedDocument
 from litgleaner.domain.evidence import MIN_QUOTE_CHARS, clean_untrusted, select_chunks, verify_quote
 from litgleaner.domain.knowledge import (
     ConceptKind,
     ConceptOccurrence,
     ConceptRole,
-    normalize_concept_name,
 )
 from litgleaner.domain.paper import Paper
 from litgleaner.domain.reading import BBox
@@ -190,22 +190,17 @@ def _checked_concepts(
     source: ExtractionSource,
 ) -> tuple[list[dict[str, Any]], Iterable[tuple[dict[str, Any], SentBlock]]]:
     checked: list[dict[str, Any]] = []
-    chosen: dict[str, tuple[dict[str, Any], SentBlock]] = {}
+    chosen: list[tuple[dict[str, Any], SentBlock]] = []
     for item in items:
+        if is_noise_concept_name(item["name"]):
+            continue
         located = _term_source(item, source)
         verified = located is not None and _verified_definition(item, document, source)
         enriched = {**item, "verified": verified}
         checked.append(enriched)
         if located is not None:
-            name = normalize_concept_name(item["name"])
-            current = chosen.get(name)
-            rank = (_ROLE_PRIORITY[item["role"]], verified)
-            if current is None or rank > (
-                _ROLE_PRIORITY[current[0]["role"]],
-                current[0]["verified"],
-            ):
-                chosen[name] = enriched, located
-    return checked, chosen.values()
+            chosen.append((enriched, located))
+    return checked, chosen
 
 
 def _bbox(item: Mapping[str, Any], located: SentBlock, document: NormalizedDocument) -> BBox | None:
@@ -219,6 +214,23 @@ def _bbox(item: Mapping[str, Any], located: SentBlock, document: NormalizedDocum
         ),
         None,
     )
+
+
+def _rank(item: Mapping[str, Any]) -> tuple[int, bool]:
+    return _ROLE_PRIORITY[item["role"]], item["verified"]
+
+
+def _canonical_name(
+    ctx: AppContext, entries: list[tuple[dict[str, Any], SentBlock]], now: str
+) -> str:
+    names: list[str] = sorted(
+        {item["name"] for item, _ in entries}, key=lambda name: (-len(name), name)
+    )
+    concept = ctx.store.knowledge.register(names[0], None, now)
+    for name in names[1:]:
+        if ctx.store.knowledge.resolve(name) is None:
+            ctx.store.knowledge.add_alias(concept.id, name, None, now)
+    return concept.id
 
 
 def ingest_concepts(
@@ -235,14 +247,20 @@ def ingest_concepts(
     """调用者须和 extraction 在同一事务中执行；历史无概念字段时不回填。"""
     if "key_concepts" not in data:
         return dict(data)
-    checked, chosen = _checked_concepts(data["key_concepts"], document, source)
+    checked, located_items = _checked_concepts(data["key_concepts"], document, source)
+    chosen = list(located_items)
     occurrences: dict[str, ConceptOccurrence] = {}
-    for item, located in chosen:
-        concept = ctx.store.knowledge.register(item["name"], None, now)
+    for group in deduplicate_paper_concepts([item["name"] for item, _ in chosen]):
+        entries = [chosen[index] for index in group]
+        concept_id = _canonical_name(ctx, entries, now)
+        item, located = max(entries, key=lambda entry: (entry[0]["verified"], _rank(entry[0])))
+        role = max((entry for entry, _ in entries), key=_rank)["role"]
+        if item["role"] != role:
+            item["role"] = role
         occurrence = ConceptOccurrence(
-            concept.id,
+            concept_id,
             paper_id,
-            cast(ConceptRole, item["role"]),
+            cast(ConceptRole, role),
             item["definition"] if item["verified"] else None,
             item["page"],
             _bbox(item, located, document),
@@ -252,12 +270,12 @@ def ingest_concepts(
             now,
             cast(ConceptKind | None, item.get("kind")),
         )
-        current = occurrences.get(concept.id)
+        current = occurrences.get(concept_id)
         if current is None or (_ROLE_PRIORITY[occurrence.role], occurrence.verified) > (
             _ROLE_PRIORITY[current.role],
             current.verified,
         ):
-            occurrences[concept.id] = occurrence
+            occurrences[concept_id] = occurrence
     for occurrence in occurrences.values():
         ctx.store.knowledge.add_occurrence(occurrence)
     merge_rules.propose(ctx, occurrences, now)

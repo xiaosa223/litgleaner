@@ -1,7 +1,9 @@
 import { ArrowUpRight } from "lucide-react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { ConceptStance } from "../ConceptStance";
 import { answerNote, dueLabel, RATING_LABEL } from "../guidance";
+import { useI18n } from "../i18n";
 import { ROLE_LABEL, STATUS_LABEL, translation, type Appearance, type PersonalDetail } from "../knowledgeBase";
 import { paperPageLink } from "../pageLink";
 import type { Mastery } from "../types";
@@ -54,6 +56,56 @@ function Level({ detail, onChanged }: { detail: PersonalDetail; onChanged: () =>
   );
 }
 
+function NoteEditor({ detail, onChanged }: { detail: PersonalDetail; onChanged: () => void }) {
+  const toast = useToast();
+  const { msg } = useI18n();
+  const initial = detail.user_note?.body ?? "";
+  const [draft, setDraft] = useState(initial);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDraft(detail.user_note?.body ?? "");
+  }, [detail.concept_id, detail.user_note?.body]);
+
+  const save = async (nextBody: string) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await api.saveConceptNote(detail.concept_id, nextBody);
+      toast(nextBody.trim() ? msg.knowledge.noteSaved : msg.knowledge.noteCleared);
+      onChanged();
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "没能保存笔记，请重试");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="lbl"><span className="badge b-user">你</span>{msg.knowledge.noteTitle}</div>
+      <textarea
+        className="field"
+        rows={3}
+        value={draft}
+        placeholder={msg.knowledge.notePlaceholder}
+        disabled={saving}
+        onChange={(e) => setDraft(e.target.value)}
+      />
+      <div className="row" style={{ marginTop: 6, gap: 6 }}>
+        <button type="button" className="primary sm" disabled={saving || draft === initial} onClick={() => void save(draft)}>
+          {msg.knowledge.noteSave}
+        </button>
+        {initial.trim() && (
+          <button type="button" className="ghost sm" disabled={saving} onClick={() => { setDraft(""); void save(""); }}>
+            {msg.knowledge.noteClear}
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
 function Body({ detail, onSelect, onChanged }: { detail: PersonalDetail; onSelect: (id: string) => void; onChanged: () => void }) {
   const zh = translation(detail);
   return (
@@ -62,6 +114,7 @@ function Body({ detail, onSelect, onChanged }: { detail: PersonalDetail; onSelec
       <div className="z">{zh && `${zh} · `}{STATUS_LABEL[detail.status]}{detail.mastery.due_at && ` · ${dueLabel(detail.mastery.due_at)}`}</div>
       <ConceptStance conceptId={detail.concept_id} status={detail.status} name={detail.name} onChanged={onChanged} />
       <Level detail={detail} onChanged={onChanged} />
+      <NoteEditor detail={detail} onChanged={onChanged} />
       <div className="lbl">各篇论文的定义</div>
       <Definitions items={detail.appearances} />
       <div className="lbl"><span className="badge b-user">你</span>你写过的话</div>

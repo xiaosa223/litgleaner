@@ -135,6 +135,15 @@ export const en: Messages = {
   knowledge: {
     title: "Knowledge",
     subtitle: "Personal concept mastery built from your answers and reading notes",
+    dismissAllPending: "Dismiss All",
+    dismissAllDone: "Dismissed {n} pending concepts",
+    noteTitle: "My Understanding Note",
+    notePlaceholder: "Write your own concise summary for this concept; shown first on cards and indexed for search…",
+    noteSave: "Save Note",
+    noteClear: "Clear Note",
+    noteSaved: "Concept note saved",
+    noteCleared: "Concept note cleared",
+    mentionsTitle: "Unlinked Mentions in Library",
   },
   reader: {
     backToList: "Back",

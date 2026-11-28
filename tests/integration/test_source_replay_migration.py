@@ -20,8 +20,8 @@ def test_replay_migration_keeps_capture_and_roundtrips_receipts(tmp_path):
     try:
         captured = attempt()
         store.source_captures.start(captured)
-        command.upgrade(config, "0039")
-        assert current_revision(url) == "0039"
+        command.upgrade(config, "head")
+        assert current_revision(url) == "0040"
         with store._db._engine.connect() as connection:
             context = MigrationContext.configure(
                 connection, opts={"include_object": include_schema_object}
@@ -33,7 +33,7 @@ def test_replay_migration_keeps_capture_and_roundtrips_receipts(tmp_path):
         command.downgrade(config, "0038")
         assert "source_replay_completion" not in inspect(store._db._engine).get_table_names()
         assert store.source_captures.get(captured.id) == captured
-        command.upgrade(config, "0039")
+        command.upgrade(config, "head")
         assert not store.source_captures.replay_completed(captured.id, "decoder-v1")
         assert store.source_captures.get(captured.id) == captured
     finally:

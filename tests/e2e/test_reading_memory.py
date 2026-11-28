@@ -240,7 +240,7 @@ def test_library_exit_removes_relation_and_citation_peer_on_next_read(harness):
     assert "relation_outside_library" in _codes(result)
 
 
-def test_without_model_routes_citations_remain_and_view_uses_only_eleven_read_queries(
+def test_without_model_routes_citations_remain_and_view_uses_twelve_batched_read_queries(
     harness, monkeypatch
 ):
     a, b = papers(harness)
@@ -260,7 +260,7 @@ def test_without_model_routes_citations_remain_and_view_uses_only_eleven_read_qu
         event.remove(harness.ctx.store._db._engine, "before_cursor_execute", capture)
     assert result.total == 1 and result.relations == ()
     assert "relation_unknown" in _codes(result)
-    assert sum(sql.startswith("SELECT") for sql in statements) == 11
+    assert sum(sql.startswith("SELECT") for sql in statements) == 12
     assert all(sql.startswith(("SELECT", "BEGIN")) for sql in statements)
     assert harness.llm_calls() == 0 and not harness.ctx.store.jobs.list_by_status("pending")
 

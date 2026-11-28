@@ -17,9 +17,9 @@ from litgleaner.domain.knowledge import (
     normalize_concept_name,
 )
 from litgleaner.domain.reading import BBox
-from litgleaner.infra.db.catalog_repo import _topic_links
+from litgleaner.infra.db.catalog_repo import _topic_links, library_scope
 from litgleaner.infra.db.database import Database
-from litgleaner.infra.db.schema import concept, concept_alias, concept_occurrence
+from litgleaner.infra.db.schema import concept, concept_alias, concept_occurrence, paper
 from litgleaner.infra.db.search_repo import _WORDS, _conditions
 
 
@@ -84,6 +84,21 @@ class SqlKnowledgeRepo:
 
     def get(self, concept_id: str) -> Concept | None:
         return self.get_many((concept_id,)).get(concept_id)
+
+    def library_occurrence_papers(self, concept_ids: Iterable[str]) -> dict[str, frozenset[str]]:
+        grouped: dict[str, set[str]] = {}
+        keys = tuple(dict.fromkeys(concept_ids))
+        for start in range(0, len(keys), 500):
+            rows = self._db.fetch(
+                select(concept_occurrence.c.concept_id, concept_occurrence.c.paper_id)
+                .join(paper, paper.c.id == concept_occurrence.c.paper_id)
+                .where(
+                    concept_occurrence.c.concept_id.in_(keys[start : start + 500]), library_scope()
+                )
+            )
+            for row in rows:
+                grouped.setdefault(row.concept_id, set()).add(row.paper_id)
+        return {key: frozenset(value) for key, value in grouped.items()}
 
     def get_many(self, concept_ids: Iterable[str]) -> dict[str, Concept]:
         keys = tuple(dict.fromkeys(concept_ids))

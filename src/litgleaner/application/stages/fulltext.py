@@ -19,6 +19,7 @@ from litgleaner.application.documents import (
     structured_key,
     structured_parser,
 )
+from litgleaner.application.paper_mentions import index_body
 from litgleaner.application.stages.base import Stage
 from litgleaner.application.topics import active_topics
 from litgleaner.domain.errors import LitGleanerError, PermanentError, WaitingForWork
@@ -256,6 +257,8 @@ class ParseStage(Stage):
             )
             ctx.store.search.replace_document(state.paper_id, key, document.blocks)
             ingest_parsed(ctx, state.paper_id, document, chunked.references, now)
+            if ctx.store.mentions.library((state.paper_id,)):
+                index_body(ctx, state.paper_id, chunked)
 
     def on_dead(self, ctx: AppContext, payload: Mapping[str, Any]) -> None:
         paper_id = payload["paper_id"]

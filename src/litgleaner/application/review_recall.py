@@ -5,6 +5,7 @@ from ulid import ULID
 from litgleaner.application import answers, concept_links, learning
 from litgleaner.application.context import AppContext
 from litgleaner.application.guide import JobState
+from litgleaner.application.paper_mentions import save_card
 from litgleaner.domain.errors import InvalidRequest, NotFound
 from litgleaner.domain.guidance import AnswerCard, Evaluation, RecallQuestion
 from litgleaner.domain.hashing import stable_hash
@@ -101,7 +102,8 @@ def save(
         if prompt.form == "reanswer" and prompt.answers
         else source.paper_id
     )
-    card = ctx.store.learning.add_card(
+    card = save_card(
+        ctx,
         AnswerCard(
             id=str(ULID()),
             paper_id=paper_id,
@@ -113,7 +115,7 @@ def save(
             concept_id=concept_id,
             review_key=review_key,
             review_question=recall_question(ctx, concept_id, name, prompt),
-        )
+        ),
     )
     return view(ctx, card)
 

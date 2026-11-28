@@ -20,7 +20,7 @@
   - 不要堆砌术语；第一次出现的专业词用括号给出一句解释。
 - questions：恰好三题，kind 分别为 understand、compare、transfer，各一题。每题一句话，具体、可以用一到三句话回答，不能是“请总结本文”这类空泛问题。
   - understand：考读者能否用自己的话说清本文的核心机制（为什么这样设计能起作用）。
-  - compare：known_concepts 中有与本文机制真正相关的概念时，和它比较异同；没有相关的（包括 knowledge_empty 为 true、或读者掌握的都是其他领域的概念）时，和论文里提到的已有方法比较。不要为了联系读者的知识库而做牵强的跨领域比较。
+  - compare：优先用 verified_library_peers 中已读（read）且与本题直接相关的论文，按给出的已核实关系提出比较。没有合适的论文时，和 known_concepts 中相关的概念比较，再没有就和本文提到的已有方法比较。仅使用输入给出的关系。
   - transfer：这篇和读者的某个研究目标真有关联时，问这个方法能否、以及怎样用到那个目标上，goal_id 填那个目标的 id；goals 为空或这篇和读者课题无关时，问换一个场景这个方法还成立吗、需要改什么，goal_id 填 null。
   - concept_ids 列出这题考查的概念（只能取自 concepts）；section 填最相关的章节标题（取自 sections），没有就填 null。
 - sections：最多五条“先读哪里”的建议，section 取自 sections，why 一句话说明读它能弄懂什么。

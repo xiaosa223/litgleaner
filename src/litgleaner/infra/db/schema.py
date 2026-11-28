@@ -25,6 +25,7 @@ from litgleaner.infra.db.schema_learning import (
     define_correction,
     define_learning,
 )
+from litgleaner.infra.db.schema_mention import define_mentions
 from litgleaner.infra.db.schema_merge import define_merge_candidate
 from litgleaner.infra.db.schema_outline import define_outline
 from litgleaner.infra.db.schema_preferences import define_preferences
@@ -384,6 +385,7 @@ qa_thread = define_thread(metadata)
 qa_message = define_messages(metadata)
 
 concept, concept_alias, concept_occurrence = define_knowledge(metadata)
+concept_note, paper_mention = define_mentions(metadata)
 explanation, answer_card, answer_evaluation, mastery_event = define_learning(metadata)
 paper_correction = define_correction(metadata)
 concept_link, concept_merge_candidate, concept_decision = define_concept_links(metadata)

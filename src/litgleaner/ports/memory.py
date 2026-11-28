@@ -12,6 +12,7 @@ from litgleaner.domain.knowledge import Concept, ConceptOccurrence
 from litgleaner.domain.paper import Paper
 from litgleaner.domain.reading import ReadingState
 from litgleaner.ports.embedding import EmbeddingRepo
+from litgleaner.ports.paper_mentions import PaperMentionRepo
 from litgleaner.ports.relations import AdmissionRepo, RelationRepo
 
 if TYPE_CHECKING:
@@ -34,6 +35,8 @@ class MemorySnapshot:
 
 
 class MemoryStore(Protocol):
+    @property
+    def mentions(self) -> PaperMentionRepo: ...
     def memory_snapshot(self) -> MemorySnapshot: ...
     def reading_memory_snapshot(self, paper_id: str) -> ReadingMemorySnapshot: ...
     def memory_candidates_snapshot(

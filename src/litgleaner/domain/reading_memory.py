@@ -8,6 +8,7 @@ from litgleaner.domain.citation import Citation
 from litgleaner.domain.hashing import stable_hash
 from litgleaner.domain.memory import MemoryPaper, MemoryWarning
 from litgleaner.domain.memory_citations import CitationIndex
+from litgleaner.domain.paper_mention import PaperMentionView
 from litgleaner.domain.paper_relation import SYMMETRIC_KINDS, PaperRelation
 from litgleaner.domain.reading import Annotation
 
@@ -53,6 +54,7 @@ class ReadingMemory:
     relations_checked: int
     relations_truncated: bool
     warnings: tuple[MemoryWarning, ...]
+    mentions: tuple[PaperMentionView, ...] = ()
 
 
 def _excerpt(body: str) -> tuple[str, bool] | None:

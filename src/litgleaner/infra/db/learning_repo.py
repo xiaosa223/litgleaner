@@ -5,7 +5,9 @@ from typing import Any, cast
 
 from sqlalchemy import Row, func, select, true
 from sqlalchemy.dialects.sqlite import insert
+from ulid import ULID
 
+from litgleaner.domain.concept_note import ConceptNoteView
 from litgleaner.domain.concept_status import READ_STATUSES, ReadOccurrence
 from litgleaner.domain.guidance import AnswerCard, Evaluation, Guide, RecallQuestion
 from litgleaner.domain.knowledge import ConceptRole
@@ -19,8 +21,10 @@ from litgleaner.domain.mastery import (
 )
 from litgleaner.infra.db.database import Database
 from litgleaner.infra.db.schema import (
+    annotation,
     answer_card,
     answer_evaluation,
+    concept_note,
     concept_occurrence,
     explanation,
     mastery_event,
@@ -314,12 +318,25 @@ class SqlLearningRepo:
         return frozenset(found)
 
     def read_occurrences(self) -> tuple[ReadOccurrence, ...]:
+        annotated = (
+            select(annotation.c.id)
+            .where(
+                annotation.c.paper_id == concept_occurrence.c.paper_id,
+                annotation.c.page == concept_occurrence.c.page,
+                annotation.c.deleted_at.is_(None),
+            )
+            .exists()
+        )
         rows = self._db.fetch(
             select(
                 concept_occurrence.c.concept_id,
                 concept_occurrence.c.paper_id,
                 concept_occurrence.c.role,
                 reading_state.c.updated_at,
+                reading_state.c.status,
+                concept_occurrence.c.verified,
+                concept_occurrence.c.definition,
+                annotated.label("annotated"),
             )
             .join(reading_state, reading_state.c.paper_id == concept_occurrence.c.paper_id)
             .where(reading_state.c.status.in_(READ_STATUSES))
@@ -327,7 +344,50 @@ class SqlLearningRepo:
         )
         return tuple(
             ReadOccurrence(
-                row.concept_id, row.paper_id, cast(ConceptRole, row.role), row.updated_at
+                row.concept_id,
+                row.paper_id,
+                cast(ConceptRole, row.role),
+                row.updated_at,
+                row.status,
+                bool(row.verified and row.definition and row.definition.strip()),
+                row.annotated,
             )
             for row in rows
         )
+
+    def concept_notes(self, concept_ids: Iterable[str]) -> Mapping[str, ConceptNoteView]:
+        found: dict[str, ConceptNoteView] = {}
+        for chunk in _chunks(concept_ids):
+            latest = (
+                select(concept_note.c.concept_id, func.max(concept_note.c.revision).label("rev"))
+                .where(concept_note.c.concept_id.in_(chunk))
+                .group_by(concept_note.c.concept_id)
+                .subquery()
+            )
+            rows = self._db.fetch(
+                select(concept_note).join(
+                    latest,
+                    (latest.c.concept_id == concept_note.c.concept_id)
+                    & (latest.c.rev == concept_note.c.revision),
+                )
+            )
+            for row in rows:
+                found[row.concept_id] = ConceptNoteView(
+                    row.concept_id, row.body, row.revision, row.created_at
+                )
+        return found
+
+    def add_concept_note(self, concept_id: str, body: str, now: str) -> ConceptNoteView:
+        with self._db.atomic():
+            previous = self.concept_notes((concept_id,)).get(concept_id)
+            revision = previous.revision + 1 if previous else 1
+            self._db.write(
+                insert(concept_note).values(
+                    id=str(ULID()),
+                    concept_id=concept_id,
+                    body=body,
+                    revision=revision,
+                    created_at=now,
+                )
+            )
+        return ConceptNoteView(concept_id, body, revision, now)

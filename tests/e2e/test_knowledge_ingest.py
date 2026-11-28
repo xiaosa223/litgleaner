@@ -107,6 +107,45 @@ def test_bad_definition_is_kept_only_as_unverified_extraction_data(harness: Harn
     assert occurrence.bbox == (10, 20, 200, 50)
 
 
+def test_extraction_filters_noise_and_merges_located_acronym_with_verified_definition(harness):
+    paper_id = _ready(harness)
+    state = harness.ctx.store.papers.get_fulltext(paper_id)
+    document = load_document(harness.ctx, state.doc_key)
+    quote = "DAN is a dual attention network that combines two attention mechanisms."
+    key, _ = save_document(
+        harness.ctx,
+        replace(
+            document,
+            parser_id="concept-hygiene",
+            blocks=(
+                Block("heading", "Abstract", 0),
+                Block("text", "Our Dual Attention Network (DAN) improves retrieval.", 0),
+                Block("text", f"{quote} See the ablation study.", 1),
+            ),
+        ),
+    )
+    harness.ctx.store.papers.save_fulltext(replace(state, doc_key=key), harness.ctx.now_iso())
+    harness.llm.overrides["extract"] = {
+        **extraction_answer(),
+        "key_concepts": [
+            {"name": name, "role": role, "kind": "method", "definition": definition, "page": page}
+            for name, role, definition, page in (
+                ("Dual Attention Network (DAN)", "core", None, 0),
+                ("DAN", "prerequisite", quote, 1),
+                ("ablation study", "core", None, 1),
+            )
+        ],
+    }
+    assert harness.run("extract").ok
+    repo = harness.ctx.store.knowledge
+    concept = repo.resolve("DAN")
+    assert concept.name == "Dual Attention Network (DAN)"
+    assert repo.resolve("ablation study") is None
+    (occurrence,) = repo.for_paper(paper_id)
+    assert occurrence.concept_id == concept.id
+    assert (occurrence.role, occurrence.definition, occurrence.page) == ("core", quote, 1)
+
+
 @pytest.mark.parametrize("failure_at", ["occurrence", "extraction"])
 def test_registration_and_extraction_rollback_together(
     harness: Harness, monkeypatch, failure_at: str

@@ -24,6 +24,7 @@ from litgleaner.infra.db.learning_repo import SqlLearningRepo
 from litgleaner.infra.db.memory_repo import SqlMemoryRepo
 from litgleaner.infra.db.outline_repo import SqlOutlineRepo
 from litgleaner.infra.db.outputs_repo import SqlOutputRepo
+from litgleaner.infra.db.paper_mention_repo import SqlPaperMentionRepo
 from litgleaner.infra.db.papers_repo import SqlPaperRepo
 from litgleaner.infra.db.preferences_repo import SqlPreferenceRepo
 from litgleaner.infra.db.qa_repo import SqlQARepo
@@ -111,6 +112,7 @@ class SqlStore:
         self._qa = SqlQARepo(self._db)
         self._knowledge = SqlKnowledgeRepo(self._db)
         self._learning = SqlLearningRepo(self._db)
+        self._mentions = SqlPaperMentionRepo(self._db)
         self._corrections = SqlCorrectionRepo(self._db)
         self._concept_links = SqlConceptLinkRepo(self._db)
         self._citations = SqlCitationRepo(self._db)
@@ -186,6 +188,10 @@ class SqlStore:
     @property
     def learning(self) -> SqlLearningRepo:
         return self._learning
+
+    @property
+    def mentions(self) -> SqlPaperMentionRepo:
+        return self._mentions
 
     @property
     def corrections(self) -> SqlCorrectionRepo:

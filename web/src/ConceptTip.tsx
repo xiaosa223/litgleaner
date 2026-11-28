@@ -93,6 +93,17 @@ export function ConceptTip({
             <ModelText text={g.explanation.text} kind={g.explanation.inference ? "inferred" : "model"} />
           </div>
         )}
+        {concept.other_papers && concept.other_papers.length > 0 && (
+          <div className="tag" style={{ marginTop: 8 }}>
+            也见于：{" "}
+            {concept.other_papers.map((item, idx) => (
+              <span key={item.paper_id}>
+                {idx > 0 && " · "}
+                <SpaLink className="link" href={paths.paper(item.paper_id)}>{item.title}</SpaLink>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="tip-foot">
           <ConceptStance conceptId={concept.concept_id} status={concept.status} name={concept.name} onChanged={onChanged} />
         </div>
@@ -127,7 +138,17 @@ export function ConceptTip({
         {citation.cited_title ?? citation.citation.cited_title ?? "参考文献"}
       </div>
       <p className="tag" style={{ marginTop: 6, lineHeight: 1.5 }}>{citation.citation.raw_text}</p>
+      {citation.note_excerpt && (
+        <div className="tag" style={{ marginTop: 6 }}>
+          <span className="badge b-user">笔记</span> {citation.note_excerpt}
+        </div>
+      )}
       <div className="tip-foot">
+        {citation.cited_reading_status && (
+          <span className="tag">
+            {citation.cited_reading_status === "read" ? "已读" : citation.cited_reading_status === "reading" ? "在读" : "已在库"}
+          </span>
+        )}
         {citation.cited_paper_id && (
           <SpaLink className="link" href={paths.paper(citation.cited_paper_id)}>
             在文库中打开 <ArrowUpRight size={12} aria-hidden />

@@ -2,6 +2,7 @@ import { ArrowUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { ConceptStance } from "../ConceptStance";
+import { useI18n } from "../i18n";
 import { hasMore, kindLabel, ROLE_LABEL, translation, type PendingPage, type PendingPaper } from "../knowledgeBase";
 import { paperPageLink } from "../pageLink";
 import { SpaLink, useToast } from "../ui";
@@ -52,12 +53,14 @@ function PaperGroup({ paper, onChanged }: { paper: PendingPaper; onChanged: () =
 }
 
 export function KnowledgePending({ version, firstUse = false, onChanged }: { version: number; firstUse?: boolean; onChanged: () => void }) {
+  const { msg, t } = useI18n();
   const [loaded] = useAsync((signal?: AbortSignal) => api.pendingConcepts(0, PAPERS_PER_PAGE, signal), [version]);
   const [extra, setExtra] = useState<PendingPaper[]>([]);
   const [checklistOpen, setChecklistOpen] = useState(false);
   const [autoOpened, setAutoOpened] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [dismissBusy, setDismissBusy] = useState(false);
   const toast = useToast();
   useEffect(() => { setExtra([]); setSelected(new Set()); }, [loaded]);
   useEffect(() => {
@@ -76,6 +79,19 @@ export function KnowledgePending({ version, firstUse = false, onChanged }: { ver
     else next.add(id);
     return next;
   });
+  const dismissAll = async () => {
+    if (dismissBusy) return;
+    setDismissBusy(true);
+    try {
+      const res = await api.dismissAllPending();
+      toast(t(msg.knowledge.dismissAllDone, { n: res.dismissed }));
+      onChanged();
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "操作失败，请重试");
+    } finally {
+      setDismissBusy(false);
+    }
+  };
   const markSelectedKnown = async () => {
     const ids = [...selected];
     if (ids.length === 0 || bulkBusy) return;
@@ -104,11 +120,16 @@ export function KnowledgePending({ version, firstUse = false, onChanged }: { ver
     <div className="kb-block">
       <div className="row" style={{ marginTop: 0, justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
         <h2 className="block-title" style={{ margin: 0 }}>待整理 <span className="block-sub">{page.papers} 篇论文带来 {page.concepts} 个概念</span></h2>
-        <button type="button" className="ghost sm" onClick={() => setChecklistOpen((v) => !v)}>
-          {checklistOpen ? "收起批量勾选" : "批量勾选已懂概念"}
-        </button>
+        <div className="row" style={{ marginTop: 0, gap: 6 }}>
+          <button type="button" className="ghost sm" onClick={() => setChecklistOpen((v) => !v)}>
+            {checklistOpen ? "收起批量勾选" : "批量勾选已懂概念"}
+          </button>
+          <button type="button" className="ghost sm" disabled={dismissBusy} onClick={() => void dismissAll()}>
+            {msg.knowledge.dismissAllPending}
+          </button>
+        </div>
       </div>
-      <p className="tag kb-hint">读过的论文里的核心和前置概念。挑要学的，其余可以不管，不用清空。</p>
+      <p className="tag kb-hint">只筛选已读有定义核心概念、跨论文重复概念或你记过笔记页面的概念，其余单篇术语留在全局检索中。</p>
       {checklistOpen && (
         <div className="pending-bulk" role="region" aria-label="首次使用熟悉概念清单">
           <div className="tag">先勾出你本来就熟悉的概念，导读里会少讲：</div>

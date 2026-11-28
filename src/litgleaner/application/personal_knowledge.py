@@ -2,13 +2,16 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from litgleaner.application import concept_links, corrections, knowledge, learning
+from litgleaner.application import concept_links, concept_notes, corrections, knowledge, learning
 from litgleaner.application.context import AppContext
+from litgleaner.domain.concept_hygiene import is_noise_concept_name
+from litgleaner.domain.concept_note import ConceptNoteView
 from litgleaner.domain.concept_status import (
     PERSONAL_STATUSES,
     ConceptStatus,
     ReadOccurrence,
     concept_status,
+    read_concept_status,
     week_start,
 )
 from litgleaner.domain.errors import InvalidRequest
@@ -106,8 +109,14 @@ def snapshot(ctx: AppContext) -> Personal:
     touched = set(ctx.store.learning.concepts_with_events()) | set(learning.answered_at(ctx))
     roots = {mapping.get(cid, cid) for cid in touched} | set(read)
     states = learning.states(ctx, roots)
+    concepts = ctx.store.knowledge.get_many(read)
     statuses = {
-        root: concept_status(states[root], (o.role for o in read.get(root, ()))) for root in roots
+        root: read_concept_status(
+            states[root],
+            read.get(root, ()),
+            pending_eligible=root in concepts and not is_noise_concept_name(concepts[root].name),
+        )
+        for root in roots
     }
     return Personal(states, statuses, {key: tuple(value) for key, value in read.items()})
 
@@ -146,15 +155,28 @@ def _chosen(
         if wanted
         else {}
     )
+    note_matches = (
+        {
+            root
+            for root, note in concept_notes.latest(ctx, roots).items()
+            if wanted in normalize_concept_name(note.body)
+        }
+        if wanted
+        else set()
+    )
     chosen: dict[str, Concept] = {}
     for root in roots:
         concept = loaded.get(root)
         if concept is None:
             continue
-        if wanted and not any(
-            wanted in alias.normalized_name
-            for member in members[root]
-            for alias in alias_map.get(member, ())
+        if (
+            wanted
+            and root not in note_matches
+            and not any(
+                wanted in alias.normalized_name
+                for member in members[root]
+                for alias in alias_map.get(member, ())
+            )
         ):
             continue
         chosen[root] = concept
@@ -206,8 +228,12 @@ _ROWS: dict[str, Callable[[AppContext, Personal, Mapping[str, Concept]], list[Ro
 
 
 def _line(
-    summary: knowledge.ConceptSummary, answers: tuple[learning.UserAnswer, ...]
+    summary: knowledge.ConceptSummary,
+    answers: tuple[learning.UserAnswer, ...],
+    note: ConceptNoteView | None,
 ) -> OneLine | None:
+    if note is not None and note.body.strip():
+        return OneLine(note.body, "user", "", None)
     mine = next((a for a in answers if a.trustworthy), None)
     if mine is not None:
         return OneLine(mine.text, "user", mine.paper_id, None)
@@ -222,6 +248,7 @@ def my_concept(
     answers: Mapping[str, tuple[learning.UserAnswer, ...]],
     *,
     preloaded: knowledge.ConceptSummary | None = None,
+    note: ConceptNoteView | None = None,
 ) -> MyConcept:
     summary = preloaded or knowledge.summary(ctx, concept)
     state = personal.states[concept.id]
@@ -234,7 +261,7 @@ def my_concept(
         state.due_at,
         summary.papers,
         summary.kind,
-        _line(summary, answers.get(concept.id, ())),
+        _line(summary, answers.get(concept.id, ()), note),
         personal.touched_at(concept.id),
     )
 
@@ -258,11 +285,19 @@ def my_concepts(
     page = rows[offset : offset + limit]
     summaries = knowledge.summaries(ctx, [concept for _, _, concept in page])
     answers = learning.answers_by_concept(ctx)
+    notes = concept_notes.latest(ctx, (concept.id for _, _, concept in page))
     items = tuple(
         MyConceptRow(
             key,
             title,
-            my_concept(ctx, personal, concept, answers, preloaded=summaries[concept.id]),
+            my_concept(
+                ctx,
+                personal,
+                concept,
+                answers,
+                preloaded=summaries[concept.id],
+                note=notes.get(concept.id),
+            ),
         )
         for key, title, concept in page
     )

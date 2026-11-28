@@ -5,7 +5,7 @@ import type {
 } from "./canvas/types";
 import type { GuidePage, MasteryState, MergeView, MetadataField, MetadataView, Rating } from "./guidance";
 import type {
-  ConceptState, Grouping, MyConceptsPage, PaperConceptState, PendingPage, PersonalDetail, RecallView, ReviewSession, ReviewSummary, Stance, StatusFilter,
+  ConceptNoteView, ConceptState, Grouping, MyConceptsPage, PaperConceptState, PendingPage, PersonalDetail, RecallView, ReviewSession, ReviewSummary, Stance, StatusFilter,
 } from "./knowledgeBase";
 import type { Identified } from "./identify";
 import type { InstitutionalPdf } from "./institutionalPdf";
@@ -291,6 +291,12 @@ export const api = {
     send<ConceptState>("POST", `/api/knowledge/concepts/${encodeURIComponent(conceptId)}/stance`, { stance }),
   dismissPending: (paperId: string) =>
     send<{ dismissed: number }>("POST", `/api/knowledge/papers/${encodeURIComponent(paperId)}/dismiss-pending`),
+  dismissAllPending: () =>
+    send<{ dismissed: number }>("POST", "/api/knowledge/pending/dismiss-all", {}),
+  conceptNote: (conceptId: string, signal?: AbortSignal) =>
+    get<ConceptNoteView>(`/api/knowledge/concepts/${encodeURIComponent(conceptId)}/note`, signal),
+  saveConceptNote: (conceptId: string, body: string) =>
+    send<ConceptNoteView>("PUT", `/api/knowledge/concepts/${encodeURIComponent(conceptId)}/note`, { body }),
   setMastery: (conceptId: string, level: number) =>
     send<MasteryState>("POST", `/api/knowledge/concepts/${encodeURIComponent(conceptId)}/level`, { level }),
   /** 个人数据导出：论文、笔记、回答卡片、概念和引用文件打成一个 zip。 */

@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass
 
 from litgleaner.application.context import AppContext
 from litgleaner.application.documents import load_chunks, load_document
+from litgleaner.application.paper_mentions import latest_note_excerpt
 from litgleaner.domain.citation import Citation, ReferenceRecord, SourceCitation, reference_aliases
 from litgleaner.domain.document import NormalizedDocument
 from litgleaner.domain.errors import InvalidRequest, NotFound
@@ -20,6 +21,8 @@ class CitationView:
     citing_title: str
     cited_paper_id: str | None
     cited_title: str | None
+    note_excerpt: str | None = None
+    cited_reading_status: str | None = None
 
 
 @dataclass(frozen=True)
@@ -140,11 +143,14 @@ def _view(ctx: AppContext, item: Citation) -> CitationView:
     citing = ctx.store.papers.get(item.citing_paper_id)
     cited_id = item.cited_paper_id or exact_match(ctx, item.cited_aliases)
     cited = ctx.store.papers.get(cited_id) if cited_id else None
+    library_peer = ctx.store.mentions.library((cited_id,)).get(cited_id) if cited_id else None
     return CitationView(
         item,
         citing.title if citing else item.citing_paper_id,
         cited_id,
         cited.title if cited else item.cited_title,
+        latest_note_excerpt(ctx, library_peer.paper_id) if library_peer else None,
+        library_peer.reading_status if library_peer else None,
     )
 
 

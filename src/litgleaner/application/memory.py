@@ -4,6 +4,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from typing import Any
 
+from litgleaner.application import paper_mentions
 from litgleaner.application.context import AppContext
 from litgleaner.application.stages.extract import (
     extraction_input_hash,
@@ -188,7 +189,13 @@ def facts(ctx: AppContext, paper_id: str, *, limit: int = 50, offset: int = 0) -
     signals, warnings = fact_signals(ctx, data)
     matches = project_facts(paper_id, papers, index, signals)
     return MemoryFacts(
-        papers[paper_id], matches[offset : offset + limit], len(matches), limit, offset, warnings
+        papers[paper_id],
+        matches[offset : offset + limit],
+        len(matches),
+        limit,
+        offset,
+        warnings,
+        paper_mentions.views(ctx, paper_id, papers=papers),
     )
 
 
