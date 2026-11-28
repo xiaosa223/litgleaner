@@ -1,7 +1,9 @@
 """全流程测试环境：真实配置加载、真实数据库和迁移，外部依赖全部是假适配器。"""
 
+import functools
 import json
 import shutil
+import tempfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -228,21 +230,22 @@ def _write_config(root: Path) -> None:
     (config / "demo" / "papers.json").write_text("[]", encoding="utf-8")
 
 
-@pytest.fixture(scope="session")
-def migrated_empty_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    template = tmp_path_factory.mktemp("db-template") / "template.db"
-    upgrade_database(f"sqlite:///{template}")
-    return template
+@functools.lru_cache(maxsize=1)
+def _migrated_template_bytes() -> bytes:
+    with tempfile.TemporaryDirectory(prefix="litgleaner-e2e-template-") as folder:
+        template = Path(folder) / "template.db"
+        upgrade_database(f"sqlite:///{template}")
+        return template.read_bytes()
 
 
 @pytest.fixture
-def harness(tmp_path: Path, migrated_empty_db: Path) -> Iterator[Harness]:
+def harness(tmp_path: Path) -> Iterator[Harness]:
     _write_config(tmp_path)
     (tmp_path / "config" / "llm.local.yaml").write_text(LOCAL_SEED, encoding="utf-8")
     clock = Clock()
     config = load_config(tmp_path / "config")
     config.database_path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(migrated_empty_db, config.database_path)
+    config.database_path.write_bytes(_migrated_template_bytes())
     ctx = build_context(config, clock=clock)
     activate_topic(ctx, "alpha-topic")
     instance = Harness(tmp_path, clock, ctx)
