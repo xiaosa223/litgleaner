@@ -166,7 +166,9 @@ def test_local_raw_sql_survives_failure_before_item_mapping(tmp_path, monkeypatc
         raise ValueError("fixed by future decoder")
 
     monkeypatch.setattr("litgleaner.adapters.zotero.library._load_items", failed_mapping)
-    source = ZoteroSource("local", {"data_dir": str(tmp_path)}, contact_email=None)
+    source = ZoteroSource(
+        "local", {"data_dir": str(tmp_path)}, contact_email=None, today=lambda: TODAY
+    )
     with capture_inputs(sink), pytest.raises(ValueError, match="future decoder"):
         source.fetch(InboxDrain(), None)
     event = next(json.loads(raw) for kind, raw in sink.events if kind == "sql")
@@ -196,7 +198,9 @@ def test_failed_sql_capture_stops_before_item_mapping(tmp_path, monkeypatch):
     mapped = []
     monkeypatch.setattr("litgleaner.adapters.zotero.library._load_items", mapped.append)
     _local_database(tmp_path)
-    source = ZoteroSource("local", {"data_dir": str(tmp_path)}, contact_email=None)
+    source = ZoteroSource(
+        "local", {"data_dir": str(tmp_path)}, contact_email=None, today=lambda: TODAY
+    )
     with capture_inputs(FailedSink()), pytest.raises(OSError, match="archive failed"):
         source.fetch(InboxDrain(), None)
     assert mapped == []
