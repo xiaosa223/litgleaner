@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { shouldReport } from "../browser-extension/attention.mjs";
@@ -201,4 +202,139 @@ test("页面已加载完仍停在注入时的地址才提示用户，加载途�
   assert.equal(shouldReport(false, url, { url, status: "loading" }), true);
   assert.equal(shouldReport(false, url, { url: "https://publisher.example/next", status: "complete" }), false);
   assert.equal(shouldReport(false, url, null), false);
+});
+
+function tokenizeJson(source) {
+  const tokens = [];
+  let index = 0;
+  while (index < source.length) {
+    const ch = source[index];
+    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
+      index += 1;
+      continue;
+    }
+    if (ch === "{" || ch === "}" || ch === "[" || ch === "]" || ch === ":" || ch === ",") {
+      tokens.push({ type: ch });
+      index += 1;
+      continue;
+    }
+    if (ch === "\"") {
+      let end = index + 1;
+      while (end < source.length) {
+        if (source[end] === "\\") {
+          end += 2;
+          continue;
+        }
+        if (source[end] === "\"") {
+          break;
+        }
+        end += 1;
+      }
+      if (end >= source.length) {
+        throw new SyntaxError("Unterminated JSON string");
+      }
+      tokens.push({ type: "string", value: JSON.parse(source.slice(index, end + 1)) });
+      index = end + 1;
+      continue;
+    }
+    const match = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(source.slice(index));
+    if (!match) {
+      throw new SyntaxError(`Unexpected JSON token at offset ${index}`);
+    }
+    tokens.push({ type: "literal" });
+    index += match[0].length;
+  }
+  return tokens;
+}
+
+function findDuplicateJsonKeys(source) {
+  const tokens = tokenizeJson(source);
+  const duplicates = [];
+  let cursor = 0;
+
+  function peek() {
+    return tokens[cursor];
+  }
+
+  function consume(expected) {
+    const token = tokens[cursor];
+    if (!token || (expected && token.type !== expected)) {
+      throw new SyntaxError(`Expected ${expected ?? "token"}, got ${token?.type ?? "EOF"}`);
+    }
+    cursor += 1;
+    return token;
+  }
+
+  function walkValue(path) {
+    const token = peek();
+    if (!token) throw new SyntaxError("Unexpected end of JSON");
+    if (token.type === "{") {
+      consume("{");
+      const seen = new Set();
+      if (peek()?.type !== "}") {
+        for (;;) {
+          const keyToken = consume("string");
+          const keyPath = path ? `${path}.${keyToken.value}` : keyToken.value;
+          if (seen.has(keyToken.value)) {
+            duplicates.push(keyPath);
+          } else {
+            seen.add(keyToken.value);
+          }
+          consume(":");
+          walkValue(keyPath);
+          if (peek()?.type === ",") {
+            consume(",");
+            continue;
+          }
+          break;
+        }
+      }
+      consume("}");
+      return;
+    }
+    if (token.type === "[") {
+      consume("[");
+      if (peek()?.type !== "]") {
+        let idx = 0;
+        for (;;) {
+          walkValue(`${path}[${idx}]`);
+          idx += 1;
+          if (peek()?.type === ",") {
+            consume(",");
+            continue;
+          }
+          break;
+        }
+      }
+      consume("]");
+      return;
+    }
+    if (token.type === "string" || token.type === "literal") {
+      consume();
+      return;
+    }
+    throw new SyntaxError(`Unexpected token ${token.type}`);
+  }
+
+  walkValue("");
+  if (cursor !== tokens.length) {
+    throw new SyntaxError("Trailing JSON tokens");
+  }
+  return duplicates;
+}
+
+test("findDuplicateJsonKeys 检出顶层与嵌套对象中的重复键", () => {
+  assert.deepEqual(findDuplicateJsonKeys('{"a":1,"a":2}'), ["a"]);
+  assert.deepEqual(findDuplicateJsonKeys('{"a":{"x":1,"x":2},"b":[{"y":1,"y":2}]}'), ["a.x", "b[0].y"]);
+  assert.deepEqual(findDuplicateJsonKeys('{"a":1,"b":{"a":2}}'), []);
+});
+
+test("浏览器扩展 manifest.json 不含重复键且结构合法", () => {
+  const raw = readFileSync(new URL("../browser-extension/manifest.json", import.meta.url), "utf8");
+  assert.deepEqual(findDuplicateJsonKeys(raw), []);
+  const manifest = JSON.parse(raw);
+  assert.equal(manifest.manifest_version, 3);
+  assert.equal(typeof manifest.key, "string");
+  assert.ok(manifest.key.length > 0);
+  assert.equal(manifest.background?.service_worker, "worker.mjs");
 });
