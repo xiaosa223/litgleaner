@@ -89,10 +89,17 @@ class SqlJobRepo:
         return self._db.write(statement) > 0
 
     def reopen(self, key: str, now: str) -> None:
+        self._reopen(key, now, dead_only=False)
+
+    def reopen_dead(self, key: str, now: str) -> None:
+        self._reopen(key, now, dead_only=True)
+
+    def _reopen(self, key: str, now: str, *, dead_only: bool) -> None:
+        statement = update(job).where(job.c.key == key)
+        if dead_only:
+            statement = statement.where(job.c.status == "dead")
         self._db.write(
-            update(job)
-            .where(job.c.key == key)
-            .values(
+            statement.values(
                 status="pending",
                 attempts=0,
                 last_error=None,
@@ -328,8 +335,13 @@ class SqlRunRepo:
             statement = statement.where(llm_call.c.task == task)
         return int(self._db.fetch(statement)[0].n)
 
-    def average_llm_cost(self, task: str) -> float | None:
-        rows = self._db.fetch(
-            select(func.avg(llm_call.c.cost_usd).label("average")).where(llm_call.c.task == task)
+    def average_llm_cost(
+        self, task: str, *, exclude_prompt_version: str | None = None
+    ) -> float | None:
+        statement = select(func.avg(llm_call.c.cost_usd).label("average")).where(
+            llm_call.c.task == task
         )
+        if exclude_prompt_version is not None:
+            statement = statement.where(llm_call.c.prompt_version != exclude_prompt_version)
+        rows = self._db.fetch(statement)
         return float(rows[0].average) if rows[0].average is not None else None

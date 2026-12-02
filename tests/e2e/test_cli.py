@@ -175,10 +175,12 @@ def test_restore_drill_reports_broken_snapshot(tmp_path: Path):
     assert "演练失败" in restore("--check", str(broken), code=1)
 
 
-def test_restore_without_check_is_refused(tmp_path: Path):
+def test_restore_without_mode_lists_both_choices(tmp_path: Path):
     snapshot = tmp_path / "s.db"
     snapshot.write_bytes(b"")
-    assert "--check" in restore(str(snapshot), code=2)
+    result = restore(str(snapshot), code=2)
+    assert "--check" in result and "--apply" in result
+    assert "只支持" not in result
 
 
 def test_upgrade_backs_up_existing_database_first(config: Path):

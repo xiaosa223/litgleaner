@@ -90,7 +90,12 @@ def canonical(ctx: AppContext) -> dict[str, str]:
 
 def groups(ctx: AppContext, concept_ids: Iterable[str]) -> dict[str, tuple[str, ...]]:
     """每个概念连同并入它的概念一起算；被并入的概念按保留的那个算。"""
-    mapping = canonical(ctx)
+    return group_members(canonical(ctx), concept_ids)
+
+
+def group_members(
+    mapping: Mapping[str, str], concept_ids: Iterable[str]
+) -> dict[str, tuple[str, ...]]:
     merged_into: dict[str, list[str]] = {}
     for source, target in mapping.items():
         merged_into.setdefault(target, []).append(source)

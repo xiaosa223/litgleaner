@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import { useI18n } from "../i18n";
 import { chipText, effortName, type AnswerersView, type Choice, type FavoriteRef } from "../modelPicker";
 import { navigate, paths } from "../router";
 import { useToast } from "../ui";
@@ -18,12 +19,14 @@ export function useAnswerers() {
 }
 
 export function AnswererChip({ answerers }: { answerers: ReturnType<typeof useAnswerers> }) {
+  const { ui, msg, t } = useI18n();
+  const a = msg.chat.answerer;
   const toast = useToast();
   const { view, setView, reload, failed } = answerers;
   if (!view && failed) {
     return (
-      <button type="button" className="mp-chip" onClick={() => void reload()} title="读取模型列表失败，点击重试">
-        重新读取模型
+      <button type="button" className="mp-chip" onClick={() => void reload()} title={a.reloadTitle}>
+        {a.reloadBtn}
       </button>
     );
   }
@@ -31,10 +34,13 @@ export function AnswererChip({ answerers }: { answerers: ReturnType<typeof useAn
     try {
       const next = await api.selectAnswerer(choice);
       setView(next);
-      const chip = chipText(next);
-      toast(`已切换为 ${[chip.source, chip.model].filter(Boolean).join(" · ")}${choice.effort ? ` · 思考${effortName(choice.effort)}` : ""}`);
+      const chip = chipText(next, ui);
+      toast(t(a.switchedToast, {
+        model: [chip.source, chip.model].filter(Boolean).join(" · "),
+        effort: choice.effort ? t(a.effortSuffix, { effort: effortName(choice.effort, ui) }) : "",
+      }));
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "切换失败");
+      toast(cause instanceof Error ? cause.message : a.switchFailed);
       throw cause;
     }
   };
@@ -45,11 +51,11 @@ export function AnswererChip({ answerers }: { answerers: ReturnType<typeof useAn
       setView(await api.saveAnswererFavorites(next));
     } catch (cause) {
       setView(view);
-      toast(cause instanceof Error ? cause.message : "收藏没有保存");
+      toast(cause instanceof Error ? cause.message : a.favoriteSaveFailed);
     }
   };
   return (
-    <ModelPicker view={view} label="回答模型" placeholder="读取模型…" onChoose={choose} onFavorites={favorites}
+    <ModelPicker view={view} label={a.pickerLabel} placeholder={a.pickerPlaceholder} onChoose={choose} onFavorites={favorites}
       onOpen={() => void reload()} onManage={() => navigate(paths.settings)} />
   );
 }

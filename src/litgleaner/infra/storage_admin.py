@@ -3,7 +3,7 @@ from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from sqlalchemy.exc import OperationalError
 
@@ -14,6 +14,7 @@ from litgleaner.infra.db.migrate import head_revision
 from litgleaner.infra.db.store import SqlStore
 from litgleaner.infra.read_settings import ReadSettings
 from litgleaner.infra.run_lock import try_all_run_locks
+from litgleaner.ports.blobstore import BlobStore
 from litgleaner.ports.retention import StoredArtifact
 
 
@@ -21,50 +22,22 @@ class GCBusy(LitGleanerError):
     pass
 
 
-class _LocalRetentionFiles:
-    def __init__(self, root: Path) -> None:
-        self._root = root.resolve()
-
-    def _file(self, key: str) -> Path:
-        relative = PurePosixPath(key)
-        if (
-            relative.is_absolute()
-            or str(relative) != key
-            or ".." in relative.parts
-            or "\\" in key
-            or ":" in key
-        ):
-            raise ValueError(f"无效的存储键：{key}")
-        path = self._root.joinpath(*relative.parts)
-        if path.resolve() != path:
-            raise ValueError(f"存储键经过符号链接：{key}")
-        return path
+class _BlobRetentionFiles:
+    def __init__(self, blobs: BlobStore) -> None:
+        self._blobs = blobs
 
     def size(self, key: str) -> int:
-        path = self._file(key)
-        try:
-            info = path.lstat()
-        except FileNotFoundError:
-            return 0
-        if not stat.S_ISREG(info.st_mode):
-            raise ValueError(f"存储键未指向普通文件：{key}")
-        return info.st_size
+        return self._blobs.size(key)
 
     def delete(self, key: str) -> None:
-        self._file(key).unlink(missing_ok=True)
+        self._blobs.delete(key)
 
     def raw_artifacts(self) -> tuple[StoredArtifact, ...]:
-        records = []
-        for namespace in ("raw", "survey_raw"):
-            for relative, _size in _files(self._root / namespace):
-                key = (Path(namespace) / relative).as_posix()
-                try:
-                    info = self._file(key).stat()
-                except FileNotFoundError:
-                    continue
-                created = datetime.fromtimestamp(info.st_mtime, UTC).isoformat()
-                records.append(StoredArtifact("", "raw", key, created, None, False))
-        return tuple(records)
+        return tuple(
+            StoredArtifact("", "raw", item.key, item.modified_at.isoformat(), None, False)
+            for prefix in ("raw/", "survey_raw/")
+            for item in self._blobs.entries(prefix)
+        )
 
 
 @contextmanager
@@ -112,15 +85,16 @@ def _database_bytes(path: Path) -> int:
     return size
 
 
-def storage_stats(config: ReadSettings | LoadedConfig) -> dict[str, int]:
+def storage_stats(config: ReadSettings | LoadedConfig, blobs: BlobStore) -> dict[str, int]:
     with open_current_store(config, read_only=True) as store:
         counts = store.storage_counts()
         counts["database_bytes"] = _database_bytes(config.database_path)
     sizes: Counter[str] = Counter()
     files: Counter[str] = Counter()
-    for path, size in _files(config.path(config.app.blob_root)):
-        namespace = path.parts[0] if len(path.parts) > 1 else "(root)"
-        sizes[namespace] += size
+    for item in blobs.entries():
+        prefix, separator, _ = item.key.partition("/")
+        namespace = prefix if separator else "(root)"
+        sizes[namespace] += item.size
         files[namespace] += 1
     counts.update({f"blob_bytes:{name}": size for name, size in sizes.items()})
     counts.update({f"blob_files:{name}": count for name, count in files.items()})
@@ -136,11 +110,15 @@ def storage_stats(config: ReadSettings | LoadedConfig) -> dict[str, int]:
 
 
 def run_gc(
-    config: ReadSettings | LoadedConfig, *, dry_run: bool = True, now: datetime | None = None
+    config: ReadSettings | LoadedConfig,
+    blobs: BlobStore,
+    *,
+    dry_run: bool = True,
+    now: datetime | None = None,
 ) -> GCReport:
     at = now if now is not None else datetime.now(UTC)
     policy = config.retention
-    files = _LocalRetentionFiles(config.path(config.app.blob_root))
+    files = _BlobRetentionFiles(blobs)
     if dry_run:
         with open_current_store(config, read_only=True) as store:
             return collect(store.retention, files, policy, now=at)

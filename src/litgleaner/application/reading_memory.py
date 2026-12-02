@@ -8,7 +8,7 @@ from litgleaner.application.memory import paper_views
 from litgleaner.application.stale_inputs import StaleInputs
 from litgleaner.application.stale_relations import _relation
 from litgleaner.domain.errors import InvalidRequest, NotFound
-from litgleaner.domain.memory import MemoryWarning
+from litgleaner.domain.memory import MemoryPaper, MemoryWarning
 from litgleaner.domain.memory_citations import citation_index
 from litgleaner.domain.paper_relation import PaperRelation, RelateBatch
 from litgleaner.domain.reading_memory import (
@@ -50,7 +50,7 @@ def _basis(ctx: AppContext, data: ReadingMemorySnapshot) -> StaleInputs:
     )
 
 
-def _candidates(data: ReadingMemorySnapshot, paper_id: str) -> tuple[PaperRelation, ...]:
+def _candidates(data: StaleSnapshot, paper_id: str) -> tuple[PaperRelation, ...]:
     current = sorted(
         (r for r in data.relations if r.status == "valid" and paper_id in (r.paper_a, r.paper_b)),
         key=lambda r: (r.created_at, r.id),
@@ -66,10 +66,10 @@ def _candidates(data: ReadingMemorySnapshot, paper_id: str) -> tuple[PaperRelati
 
 
 def _checked_relations(
-    ctx: AppContext, data: ReadingMemorySnapshot, paper_id: str, *, prefer_read: bool = False
+    basis: StaleInputs, paper_id: str, *, prefer_read: bool = False
 ) -> tuple[tuple[PaperRelation, ...], int, int, tuple[MemoryWarning, ...]]:
-    basis, selected, warnings = _basis(ctx, data), [], []
-    batches = {batch.id: batch for batch in data.batches}
+    data, selected, warnings = basis.snapshot, [], []
+    batches = {batch.id: batch for batch in data.relate_batches}
     candidates = _candidates(data, paper_id)
     if prefer_read:
         candidates = tuple(sorted(candidates, key=lambda row: _peer_read_rank(data, row, paper_id)))
@@ -98,17 +98,31 @@ def _checked_relations(
     return tuple(selected), len(candidates), checked, tuple(warnings)
 
 
-def _peer_read_rank(data: ReadingMemorySnapshot, relation: PaperRelation, paper_id: str) -> int:
+def _peer_read_rank(data: StaleSnapshot, relation: PaperRelation, paper_id: str) -> int:
     peer = relation.paper_b if relation.paper_a == paper_id else relation.paper_a
-    state = data.facts.reading.get(peer)
+    state = data.reading.get(peer)
     return {"read": 0, "reading": 1}.get(state.status, 2) if state else 2
 
 
 def guide_peers(ctx: AppContext, paper_id: str) -> list[dict[str, str | None]]:
-    data = ctx.store.reading_memory_snapshot(paper_id)
-    relations, _, _, _ = _checked_relations(ctx, data, paper_id, prefer_read=True)
+    return guide_peers_from(_basis(ctx, ctx.store.reading_memory_snapshot(paper_id)), paper_id)
+
+
+def guide_peers_from(basis: StaleInputs, paper_id: str) -> list[dict[str, str | None]]:
+    data = basis.snapshot
+    relations, _, _, _ = _checked_relations(basis, paper_id, prefer_read=True)
     notes = note_excerpts(data.annotations)
-    cards = relation_cards(paper_id, paper_views(data.facts), relations, notes)
+    peers = {
+        peer_id: MemoryPaper(
+            peer_id,
+            basis.papers[peer_id].title,
+            state.status if (state := data.reading.get(peer_id)) else "new",
+        )
+        for relation in relations
+        for peer_id in (relation.paper_a, relation.paper_b)
+        if peer_id in data.library_paper_ids
+    }
+    cards = relation_cards(paper_id, peers, relations, notes)
     return [
         {
             "paper_id": card.paper.paper_id,
@@ -162,7 +176,7 @@ def view(ctx: AppContext, paper_id: str, *, limit: int = 50, offset: int = 0) ->
         data.facts.citations, data.facts.aliases, {p.id: p.title for p in data.facts.papers}
     )
     links = citation_links(paper_id, papers, index, notes)
-    relations, candidates, checked, warnings = _checked_relations(ctx, data, paper_id)
+    relations, candidates, checked, warnings = _checked_relations(_basis(ctx, data), paper_id)
     return ReadingMemory(
         papers[paper_id],
         relation_cards(paper_id, papers, relations, notes),

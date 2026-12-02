@@ -152,6 +152,7 @@ class Service:
             app_preferences=LocalAppPreferences(self._config),
             rubric_settings=self._models.rubric_settings,
             wake_interactive=self._interactive_ready.set,
+            interactive_lock=lambda: try_interactive_lock(self._config),
             wake_batch=self._batch_ready.set,
             agent_directory=data_dir / "agent-workspaces",
         )
@@ -346,6 +347,12 @@ class Service:
         self._seen_inbox = latest
 
     def stop(self) -> None:
+        try:
+            self._shutdown()
+        finally:
+            self._ctx.close()
+
+    def _shutdown(self) -> None:
         self.request_stop()
         self._models.cancel_subscription_login()
         if self._ctx.academic_browser is not None:

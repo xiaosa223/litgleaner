@@ -66,6 +66,7 @@ def test_model_settings_advertises_gateway_and_requires_subscription_login(model
         "ask",
         "translate",
         "guide",
+        "principle",
         "evaluate",
         "draft",
         "profile",

@@ -3,6 +3,7 @@
 import ast
 import re
 import tokenize
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,19 @@ VENDOR = re.compile(
     re.IGNORECASE,
 )
 PY_FILES = sorted(p for p in SRC.rglob("*.py") if "migrations" not in p.parts)
+
+
+def test_import_linter_covers_every_top_level_module():
+    with (SRC.parents[1] / "pyproject.toml").open("rb") as config:
+        contracts = tomllib.load(config)["tool"]["importlinter"]["contracts"]
+    layers = next(
+        contract["layers"]
+        for contract in contracts
+        if contract["type"] == "layers" and "litgleaner" in contract["containers"]
+    )
+    covered = {name for layer in layers for name in re.findall(r"\w+", layer)}
+    missing = {path.stem for path in SRC.glob("*.py") if path.stem != "__init__"} - covered
+    assert not missing, f"Add top-level modules to the import-linter layers: {sorted(missing)}"
 
 
 def _ids(paths: list[Path]) -> list[str]:

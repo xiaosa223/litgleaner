@@ -1,7 +1,8 @@
 import { useCallback } from "react";
 import { api } from "../api";
 import { ConceptStance } from "../ConceptStance";
-import { kindLabel, ROLE_LABEL, translation } from "../knowledgeBase";
+import { useI18n } from "../i18n";
+import { translation } from "../knowledgeBase";
 import { useAsync } from "../useAsync";
 
 export function usePaperConcepts(paperId: string) {
@@ -12,23 +13,24 @@ export function usePaperConcepts(paperId: string) {
 }
 
 export function PaperConcepts({ paperId }: { paperId: string }) {
+  const { msg } = useI18n();
   const { states, reload } = usePaperConcepts(paperId);
   const shown = states.filter((item) => item.role !== "mentioned");
   if (shown.length === 0) return null;
   return (
     <div className="step done paper-concepts">
-      <h4>这篇的关键概念</h4>
-      <div className="prompt">要学的会进入你的知识库，明天开始复习；不用记的以后不再出现</div>
+      <h4>{msg.panel.cardTab.paperConceptsTitle}</h4>
+      <div className="prompt">{msg.panel.cardTab.paperConceptsPrompt}</div>
       <ul className="pending-list">
         {shown.map((item) => (
           <li key={item.concept_id} className="pending-row">
             <div className="pending-name">
               <b>{item.name}</b>
               {translation(item) && <span className="z">{translation(item)}</span>}
-              <span className="role">{ROLE_LABEL[item.role]}</span>
-              <span className="role">{kindLabel(item.kind)}</span>
+              <span className="role">{msg.knowledge.conceptRoles[item.role]}</span>
+              <span className="role">{msg.knowledge.conceptKinds[item.kind ?? "unclassified"] ?? item.kind ?? msg.knowledge.conceptKinds.unclassified}</span>
             </div>
-            {item.definition && <div className="pending-def"><span className="badge b-author">作者原话</span> {item.definition.quote}</div>}
+            {item.definition && <div className="pending-def"><span className="badge b-author">{msg.common.authorQuote}</span> {item.definition.quote}</div>}
             <ConceptStance conceptId={item.concept_id} status={item.status} name={item.name} onChanged={reload} />
           </li>
         ))}

@@ -112,7 +112,7 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
       )}
       {freshTotal > 0 && (
         <section>
-          <h2 className="block-title">{ui === "en" ? `New Recommendations (${freshTotal})` : `新推荐 ${freshTotal}`}</h2>
+          <h2 className="block-title">{t(msg.today.newRecommendationsHeading, { n: freshTotal })}</h2>
           <Recommendations firstPage={recommended} total={freshTotal} reload={reload} />
         </section>
       )}
@@ -127,7 +127,7 @@ export function Today({ inbox, reload, onAdd }: { inbox: Async<Inbox>; reload: (
         </section>
       )}
       {!nothing && freshTotal === 0 && reading.length === 0 && queued.length === 0 && (
-        <div className="empty"><span className="ico"><Coffee size={20} aria-hidden /></span><h2>今天没有新的要读</h2><p>最近的推荐都已经处理过了，可以去文库里翻翻以前读过的。</p></div>
+        <div className="empty"><span className="ico"><Coffee size={20} aria-hidden /></span><h2>{msg.today.allCaughtUpTitle}</h2><p>{msg.today.allCaughtUpBody}</p></div>
       )}
       </div>
       </div>

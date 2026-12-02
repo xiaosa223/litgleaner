@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { ConceptTip, type ActiveTip } from "./ConceptTip";
-import { KIND_LABEL, type Guide, type GuideQuestion } from "./guidance";
+import { questionKindLabel, type Guide, type GuideQuestion } from "./guidance";
+import { useI18n } from "./i18n";
 import type { PdfState } from "./pdf";
 import type { BlockAction, Focus } from "./PdfView";
 import { headingLevel, isReferencesHeading, rich, safeTable, tex, type RichInteractive } from "./text";
@@ -67,6 +68,7 @@ function BlockView(props: {
   focused: boolean; sectionQuestions: GuideQuestion[]; onOpenCard?: () => void;
   onAction: (action: BlockAction, block: Block) => void; onToPdf: (block: Block) => void; tr: FlowTranslation; canAsk: boolean;
 }) {
+  const { ui, msg, t } = useI18n();
   const { block: b, pdf, marks, interactive, focused, sectionQuestions, onOpenCard, onAction, onToPdf, tr, canAsk } = props;
   const id = `b-${b.index}`;
   if (b.kind === "heading") {
@@ -76,12 +78,12 @@ function BlockView(props: {
       <>
         <Tag id={id} className="hd" data-page={b.page}>{b.text}</Tag>
         {sectionQuestions.length > 0 && (
-          <div className="sec-questions" aria-label="本节思考题">
+          <div className="sec-questions" aria-label={msg.reader.sectionQuestionsAria}>
             {sectionQuestions.map((q) => (
               <div key={q.index} className="sec-question">
-                <span className="badge b-state">{KIND_LABEL[q.kind]}</span>
+                <span className="badge b-state">{questionKindLabel(q.kind, ui)}</span>
                 <span>{q.text}</span>
-                {onOpenCard && <button type="button" className="linkbtn" onClick={onOpenCard}>去读后卡作答</button>}
+                {onOpenCard && <button type="button" className="linkbtn" onClick={onOpenCard}>{msg.reader.answerOnCardBtn}</button>}
               </div>
             ))}
           </div>
@@ -110,7 +112,7 @@ function BlockView(props: {
   if (!b.text.trim()) {
     return (
       <div className="blk" id={id}>
-        <div className="gap-note">此处有内容未能解析（第 {b.page + 1} 页）。<button onClick={() => onToPdf(b)}>在原版中查看</button></div>
+        <div className="gap-note">{t(msg.reader.gapUnparsed, { n: b.page + 1 })}<button onClick={() => onToPdf(b)}>{msg.reader.viewInOriginalBtn}</button></div>
       </div>
     );
   }
@@ -121,15 +123,23 @@ function BlockView(props: {
   );
   const side = (
     <div className="side">
-      {!tr.bilingual && <button disabled={!b.translatable} title={b.translatable ? "翻译这段" : "这段不需要翻译"} onClick={() => tr.onToggle(b.index)}>译</button>}
-      {canAsk && <button onClick={() => onAction("ask", b)}>问</button>}
-      <button onClick={() => onAction("note", b)}>记</button>
+      {!tr.bilingual && (
+        <button
+          disabled={!b.translatable}
+          title={b.translatable ? msg.reader.translateThisBtn : msg.reader.noTranslationNeededBtn}
+          onClick={() => tr.onToggle(b.index)}
+        >
+          {msg.reader.transBtnShort}
+        </button>
+      )}
+      {canAsk && <button onClick={() => onAction("ask", b)}>{msg.reader.askBtnShort}</button>}
+      <button onClick={() => onAction("note", b)}>{msg.reader.noteBtnShort}</button>
     </div>
   );
   if (tr.bilingual) {
     const idle = b.translatable
-      ? <button className="ghost" onClick={() => tr.translations.translate(b.index)}>翻译这段</button>
-      : <span className="tag">原文即可，不需要翻译</span>;
+      ? <button className="ghost" onClick={() => tr.translations.translate(b.index)}>{msg.reader.translateThisBtn}</button>
+      : <span className="tag">{msg.reader.notNeededInline}</span>;
     const hasZh = done || tr.translations.live.has(b.index) || tr.translations.errors.has(b.index);
     return (
       <div className={`blk${focused ? " focus" : ""}`} id={id} data-b={b.index} data-page={b.page}>
@@ -142,7 +152,7 @@ function BlockView(props: {
     <div className={`blk${focused ? " focus" : ""}`} id={id} data-b={b.index} data-page={b.page}>
       {side}
       <div className="en">{en}</div>
-      {tr.open.has(b.index) && <div className="zh-inline">{zh(<Wait>正在翻译…</Wait>)}</div>}
+      {tr.open.has(b.index) && <div className="zh-inline">{zh(<Wait>{msg.reader.translatingInline}</Wait>)}</div>}
     </div>
   );
 }
@@ -175,6 +185,7 @@ export function FlowView(props: {
   onJumpPage?: (page: number, quote: string | null) => void; onOpenCard?: () => void;
   translation: FlowTranslation; canAsk: boolean;
 }) {
+  const { msg, t } = useI18n();
   const { paper, document: doc, pdf, annotations, facets = [], guide = null, focus, scroller, onAction, onToPdf, onJumpPage, onOpenCard, translation, canAsk } = props;
   const [flash, setFlash] = useState<{ block: number; quote: string | null } | null>(null);
   const [activeTip, setActiveTip] = useState<ActiveTip | null>(null);
@@ -230,7 +241,7 @@ export function FlowView(props: {
   const blocks = doc.blocks.slice(first, end >= 0 ? end + 1 : undefined).filter((b) => b.kind !== "reference");
   const sectionMap = useMemo(() => headingQuestions(blocks, guide?.questions ?? []), [blocks, guide]);
   const gaps = blocks.filter((b) => b.kind === "text" && !b.text.trim()).length;
-  const meta = [paper.authors.slice(0, 6).join(", "), paper.venue, paper.published_at].filter(Boolean).join(" · ");
+  const meta = [paper.authors.slice(0, 6).join(msg.common.authorSeparator), paper.venue, paper.published_at].filter(Boolean).join(" · ");
 
   return (
     <article className={`flow${translation.bilingual ? " bi" : ""}`}>
@@ -238,7 +249,7 @@ export function FlowView(props: {
       <div className="meta">{meta}</div>
       {(doc.quality === "degraded" || gaps > 0) && (
         <div className="degraded">
-          结构识别不完整{gaps > 0 ? `：有 ${gaps} 处内容没有解析出来（多为公式或表格），已在原位标出` : ""}，以原版视图为准。
+          {t(msg.reader.degradedBanner, { gaps: gaps > 0 ? t(msg.reader.degradedGaps, { n: gaps }) : "" })}
         </div>
       )}
       {blocks.map((b) => {

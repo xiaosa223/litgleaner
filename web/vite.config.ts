@@ -30,7 +30,7 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
-          groups: [{ name: "survey-progress", test: /\/src\/survey(?:Scene|Steps)\.ts$/ }],
+          groups: [{ name: "survey-progress", test: /\/src\/surveyScene\.ts$/ }],
         },
       },
     },

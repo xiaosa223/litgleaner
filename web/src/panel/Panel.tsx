@@ -17,11 +17,11 @@ const ASK_SCOPES = ["paper", "library"] as const;
 type AskScope = typeof ASK_SCOPES[number];
 
 function ScopeSwitch({ value, onChange, canAsk }: { value: AskScope; onChange: (next: AskScope) => void; canAsk: boolean }) {
-  const { ui, msg } = useI18n();
+  const { msg } = useI18n();
   if (!canAsk) return <span className="tag">{msg.canvas.scopeLibrary}</span>;
   return (
-    <div className="seg" role="group" aria-label={ui === "en" ? "Q&A scope" : "问答范围"}>
-      {([["paper", ui === "en" ? "This Paper" : "本篇"], ["library", msg.canvas.scopeLibrary]] as const).map(([key, label]) => (
+    <div className="seg" role="group" aria-label={msg.panel.scopeAria}>
+      {([["paper", msg.panel.scopePaper], ["library", msg.canvas.scopeLibrary]] as const).map(([key, label]) => (
         <button key={key} aria-pressed={value === key} onClick={() => onChange(key)}>{label}</button>
       ))}
     </div>
@@ -56,7 +56,7 @@ export function Panel(props: {
   const tabsRef = useIndicator<HTMLDivElement>();
   const jump = (quote: { page: number; quote: string }) => onJumpCitation({ paper_id: paper.paper_id, ...quote });
   return (
-    <aside id="reader-panel" className="panel" hidden={!open} aria-label="阅读助手">
+    <aside id="reader-panel" className="panel" hidden={!open} aria-label={msg.panel.panelAria}>
       <div className="tabs" role="tablist" ref={tabsRef}>
         {tabs.map(([key, label]) => <button key={key} role="tab" aria-selected={current === key} onClick={() => onTab(key)}>{label}</button>)}
       </div>

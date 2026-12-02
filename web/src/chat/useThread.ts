@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, missingModel } from "../api";
+import { useI18n } from "../i18n";
 import { mergeQa, qaWaiting, submission, type QaAttachment, type QaSelection, type QaSubmission, type QaView } from "../qa";
 import { applyLive, idleLive, parseLive, type LiveState } from "./live";
 
@@ -39,6 +40,9 @@ function useLiveAnswers(waiting: string[], onSettled: () => void) {
 }
 
 export function useThread(threadId: string | null, ensureThread: () => Promise<string>) {
+  const { msg } = useI18n();
+  const readErrorFallbackRef = useRef(msg.chat.qa.readErrorFallback);
+  readErrorFallbackRef.current = msg.chat.qa.readErrorFallback;
   const [views, setViews] = useState<QaView[]>([]);
   const [loading, setLoading] = useState(threadId !== null);
   const [sending, setSending] = useState(false);
@@ -72,7 +76,7 @@ export function useThread(threadId: string | null, ensureThread: () => Promise<s
       setViews((current) => mergeQa(current, rows));
       setReadError(null);
     }, (cause: unknown) => {
-      if (!abort.signal.aborted) setReadError(cause instanceof Error ? cause.message : "问答记录读取失败");
+      if (!abort.signal.aborted) setReadError(cause instanceof Error ? cause.message : readErrorFallbackRef.current);
     }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
   }, [threadId, version]);
@@ -105,11 +109,14 @@ export function useThread(threadId: string | null, ensureThread: () => Promise<s
     } catch (cause) {
       if (!mounted.current) return false;
       if (missingModel(cause) !== null) {
-        setSendError("还没有配置问答模型，配好后会自动提交这个问题。");
+        setSendError(msg.chat.qa.askModelMissing);
         setModelMissing(true);
       } else {
         const rejected = cause instanceof ApiError && cause.status >= 400 && cause.status < 500;
-        setSendError((cause instanceof Error ? cause.message : "提问未能确认") + (rejected ? "" : "；再点一次发送会复用同一请求，不重复计费。"));
+        setSendError(
+          (cause instanceof Error ? cause.message : msg.chat.qa.askUnconfirmed) +
+          (rejected ? "" : msg.chat.qa.askRetrySameRequestSuffix),
+        );
       }
       return false;
     } finally {

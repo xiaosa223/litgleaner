@@ -12,6 +12,7 @@ from litgleaner.application.memory_admission_facts import (
     has_due_inbox_facts,
     prepare_inbox_papers,
 )
+from litgleaner.application.principle_jobs import PrincipleStage
 from litgleaner.application.qa import AskStage
 from litgleaner.application.stages.archive import ArchiveStage
 from litgleaner.application.stages.assess import AssessStage
@@ -79,6 +80,7 @@ INTERACTIVE_ON_DEMAND: tuple[Stage, ...] = (
     TopicDraftStage(),
     TopicMapStage(),
     OutlineStage(),
+    PrincipleStage(),
 )
 BATCH_ON_DEMAND: tuple[Stage, ...] = (
     MemoryAdmissionStage(),

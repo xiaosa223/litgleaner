@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { getUILanguage, MESSAGES } from "../i18n/helpers.ts";
 import type { Chain } from "./graph";
 import type { CanvasStore } from "./useCanvas";
 import type { CanvasView, PaperBrief } from "./types";
@@ -29,6 +30,6 @@ export const CanvasContext = createContext<CanvasUi | null>(null);
 
 export function useCanvasUi(): CanvasUi {
   const ui = useContext(CanvasContext);
-  if (!ui) throw new Error("画布组件必须放在 CanvasContext 里");
+  if (!ui) throw new Error(MESSAGES[getUILanguage()].canvas.contextMissingError);
   return ui;
 }

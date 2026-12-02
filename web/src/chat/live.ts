@@ -1,3 +1,5 @@
+import { formatMessage, getUILanguage, MESSAGES, type UILanguage } from "../i18n/helpers.ts";
+
 export type LivePhase = "retrieving" | "sending" | "generating" | "verifying";
 
 export type LiveEvent =
@@ -26,20 +28,29 @@ export function applyLive(state: LiveState, event: LiveEvent): LiveState {
   }
 }
 
-export function phaseText(phase: LivePhase | null, answerer: string | null): string {
-  const who = answerer ?? "模型";
+export function phaseText(
+  phase: LivePhase | null,
+  answerer: string | null,
+  ui: UILanguage = getUILanguage(),
+): string {
+  const live = MESSAGES[ui].chat.live;
+  const who = answerer ?? live.defaultAnswerer;
   switch (phase) {
-    case "retrieving": return "正在从论文和你的笔记里找相关内容…";
-    case "sending": return `已发给 ${who}，等待回答…`;
-    case "generating": return `${who} 正在回答…`;
-    case "verifying": return "正在逐条核对引文…";
-    case null: return "问题已保存，正在排队…";
+    case "retrieving": return live.retrieving;
+    case "sending": return formatMessage(live.sending, { who });
+    case "generating": return formatMessage(live.generating, { who });
+    case "verifying": return live.verifying;
+    case null: return live.queued;
   }
 }
 
 const PHASES = new Set<string>(["retrieving", "sending", "generating", "verifying"]);
 
-export function parseLive(kind: string, data: string | undefined): LiveEvent | null {
+export function parseLive(
+  kind: string,
+  data: string | undefined,
+  ui: UILanguage = getUILanguage(),
+): LiveEvent | null {
   if (data === undefined) return null;
   let body: Record<string, unknown>;
   try { body = JSON.parse(data) as Record<string, unknown>; } catch { return null; }
@@ -48,7 +59,7 @@ export function parseLive(kind: string, data: string | undefined): LiveEvent | n
     case "phase": return PHASES.has(text("phase")) ? { type: "phase", phase: text("phase") as LivePhase } : null;
     case "draft": return { type: "draft", statements: text("text").split(/\n{2,}/).map((s) => s.trim()).filter(Boolean) };
     case "final": return { type: "final" };
-    case "error": return { type: "error", message: text("message") || "回答出错" };
+    case "error": return { type: "error", message: text("message") || MESSAGES[ui].chat.live.errorFallback };
     case "not_live": return { type: "not_live" };
     default: return null;
   }

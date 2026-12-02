@@ -1,5 +1,6 @@
 // 用户发起、要等一阵的请求（如调研前的来源检索）：结果存在页面组件之外，离开页面再回来还在，不会被当成取消。
 import { useSyncExternalStore } from "react";
+import { getUILanguage, MESSAGES } from "./i18n/helpers.ts";
 
 export type Pending<T> =
   | { state: "running" }
@@ -26,7 +27,7 @@ export function runPending<T>(key: string, task: () => Promise<T>): void {
   set(key, { state: "running" });
   task().then(
     (value) => set(key, { state: "done", value }),
-    (cause: unknown) => set(key, { state: "failed", message: cause instanceof Error ? cause.message : "请求失败" }),
+    (cause: unknown) => set(key, { state: "failed", message: cause instanceof Error ? cause.message : MESSAGES[getUILanguage()].common.requestFailed }),
   );
 }
 

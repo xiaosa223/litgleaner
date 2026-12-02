@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import { useQueryField } from "../router";
 import { api } from "../api";
 import { dueLabel } from "../guidance";
+import { useI18n } from "../i18n";
 import {
-  groupLabel, hasMore, kindLabel, STATUS_LABEL, translation,
+  conceptStatusLabel, groupLabel, hasMore, kindLabel, translation,
   type Grouping, type MyConceptRow, type MyConceptsPage, type StatusFilter,
 } from "../knowledgeBase";
 import { useToast } from "../ui";
@@ -14,7 +15,7 @@ import { MergeSuggestions } from "./ConceptLinks";
 
 const PAGE_SIZE = 40;
 const STACKED = "(max-width: 960px)";
-const GROUPINGS: [Grouping, string][] = [["recent", "最近"], ["paper", "按论文"], ["kind", "按类型"]];
+const GROUPING_ORDER: Grouping[] = ["recent", "paper", "kind"];
 
 function useDebounced(value: string, delay = 250): string {
   const [current, setCurrent] = useState(value);
@@ -26,6 +27,7 @@ function useDebounced(value: string, delay = 250): string {
 }
 
 function Card({ row, selected, showPapers, onSelect }: { row: MyConceptRow; selected: boolean; showPapers: boolean; onSelect: () => void }) {
+  const { msg, t, ui } = useI18n();
   const { concept } = row;
   const zh = translation(concept);
   return (
@@ -33,15 +35,15 @@ function Card({ row, selected, showPapers, onSelect }: { row: MyConceptRow; sele
       <span className="kcard-name"><b>{concept.name}</b>{zh && <span className="z">{zh}</span>}</span>
       {concept.line && (
         <span className="kcard-line">
-          <span className={`badge ${concept.line.authorship === "user" ? "b-user" : "b-author"}`}>{concept.line.authorship === "user" ? "你写的" : "作者原话"}</span>
+          <span className={`badge ${concept.line.authorship === "user" ? "b-user" : "b-author"}`}>{concept.line.authorship === "user" ? msg.nav.hitAuthorship.user : msg.common.authorQuote}</span>
           {concept.line.text}
         </span>
       )}
       <span className="kcard-meta">
-        <span className={`stance-now s-${concept.status}`}>{STATUS_LABEL[concept.status]}</span>
-        <span>{kindLabel(concept.kind)}</span>
-        {concept.due_at && <span>{dueLabel(concept.due_at)}</span>}
-        {showPapers && concept.papers > 1 && <span>{concept.papers} 篇论文</span>}
+        <span className={`stance-now s-${concept.status}`}>{conceptStatusLabel(concept.status, ui)}</span>
+        <span>{kindLabel(concept.kind, ui)}</span>
+        {concept.due_at && <span>{dueLabel(concept.due_at, new Date(), ui)}</span>}
+        {showPapers && concept.papers > 1 && <span>{t(msg.knowledge.papersCount, { n: concept.papers })}</span>}
       </span>
     </button>
   );
@@ -50,11 +52,12 @@ function Card({ row, selected, showPapers, onSelect }: { row: MyConceptRow; sele
 function Rows({ rows, grouping, selected, onSelect }: {
   rows: MyConceptRow[]; grouping: Grouping; selected: string | null; onSelect: (id: string) => void;
 }) {
+  const { ui } = useI18n();
   return (
     <div className="kcards">
       {rows.map((row, i) => (
         <div key={`${row.group}:${row.concept.concept_id}`} className="kcard-cell">
-          {(i === 0 || rows[i - 1].group !== row.group) && <h3 className="kgroup">{groupLabel(row, grouping)}</h3>}
+          {(i === 0 || rows[i - 1].group !== row.group) && <h3 className="kgroup">{groupLabel(row, grouping, new Date(), ui)}</h3>}
           <Card row={row} selected={selected === row.concept.concept_id} showPapers={grouping === "recent"} onSelect={() => onSelect(row.concept.concept_id)} />
         </div>
       ))}
@@ -63,22 +66,24 @@ function Rows({ rows, grouping, selected, onSelect }: {
 }
 
 function Empty({ page, query, status }: { page: MyConceptsPage; query: string; status: StatusFilter }) {
+  const { msg } = useI18n();
   if (query.trim() || status === "dismissed" || page.counts.learning + page.counts.mastered > 0) {
-    return <div className="empty"><p>没有符合条件的概念。</p></div>;
+    return <div className="empty"><p>{msg.knowledge.emptyFilter}</p></div>;
   }
   return (
     <div className="empty">
       <span className="ico"><GraduationCap size={20} aria-hidden /></span>
-      <h2>还没有在学的概念</h2>
-      <p>读论文时在导读或读后卡片里点“要学”，或者从上面的待整理里挑。写过回答的概念也会自动加进来。</p>
+      <h2>{msg.knowledge.emptyTitle}</h2>
+      <p>{msg.knowledge.emptyBody}</p>
     </div>
   );
 }
 
 export function MyConcepts({ version, onChanged }: { version: number; onChanged: () => void }) {
+  const { msg, t } = useI18n();
   const toast = useToast();
   const [status, setStatus] = useQueryField<StatusFilter>("status", "all", ["all", "mastered", "learning", "dismissed"], "push");
-  const [grouping, setGrouping] = useQueryField<Grouping>("group", "recent", ["recent", "paper", "kind"], "push");
+  const [grouping, setGrouping] = useQueryField<Grouping>("group", "recent", GROUPING_ORDER, "push");
   const [query, setQuery] = useQueryField<string>("q", "");
   const q = useDebounced(query);
   const [selected, setSelected] = useQueryField<string>("concept", "", undefined, "push");
@@ -92,7 +97,7 @@ export function MyConcepts({ version, onChanged }: { version: number; onChanged:
       requestAnimationFrame(() => document.querySelector(".kdetail")?.scrollIntoView({ block: "start" }));
     }
   };
-  if (loaded.state === "loading") return <div className="skeleton" aria-busy aria-label="正在加载我的概念" />;
+  if (loaded.state === "loading") return <div className="skeleton" aria-busy aria-label={msg.knowledge.loadingAria} />;
   if (loaded.state === "error") return <div className="view-msg">{loaded.message}</div>;
   const page = loaded.data;
   const rows = [...page.items, ...extra];
@@ -101,39 +106,39 @@ export function MyConcepts({ version, onChanged }: { version: number; onChanged:
       const next = await api.myConcepts({ ...filter, offset: rows.length });
       setExtra((items) => [...items, ...next.items]);
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "没有加载出来，请重试");
+      toast(cause instanceof Error ? cause.message : msg.knowledge.loadFailedRetry);
     }
   };
   const mine = page.counts.learning + page.counts.mastered;
   const filters: [StatusFilter, string, number][] = [
-    ["all", "全部", mine],
-    ["learning", "在学", page.counts.learning],
-    ["mastered", "已掌握", page.counts.mastered],
-    ...(page.counts.dismissed > 0 || status === "dismissed" ? [["dismissed", "不用记", page.counts.dismissed] as [StatusFilter, string, number]] : []),
+    ["all", msg.library.allLabel, mine],
+    ["learning", msg.knowledge.conceptStatuses.learning, page.counts.learning],
+    ["mastered", msg.knowledge.conceptStatuses.mastered, page.counts.mastered],
+    ...(page.counts.dismissed > 0 || status === "dismissed" ? [["dismissed", msg.knowledge.conceptStatuses.dismissed, page.counts.dismissed] as [StatusFilter, string, number]] : []),
   ];
   const current = selected || rows[0]?.concept.concept_id || null;
   return (
     <div className="kb-block">
-      <h2 className="block-title">我的概念 <span className="block-sub">{mine}</span></h2>
+      <h2 className="block-title">{msg.knowledge.myConceptsTitle} <span className="block-sub">{mine}</span></h2>
       <div className="filters">
-        <div className="filters-group" role="group" aria-label="按状态筛选">
+        <div className="filters-group" role="group" aria-label={msg.knowledge.filterStatusAria}>
           {filters.map(([key, label, n]) => (
             <button key={key} className="filter" aria-pressed={status === key} onClick={() => setStatus(key)}>{label}<span className="n">{n}</span></button>
           ))}
         </div>
-        <div className="seg" role="group" aria-label="分组">
-          {GROUPINGS.map(([key, label]) => <button key={key} aria-pressed={grouping === key} onClick={() => setGrouping(key)}>{label}</button>)}
+        <div className="seg" role="group" aria-label={msg.knowledge.groupingAria}>
+          {GROUPING_ORDER.map((key) => <button key={key} aria-pressed={grouping === key} onClick={() => setGrouping(key)}>{msg.knowledge.groupings[key]}</button>)}
         </div>
-        <input className="field" type="search" placeholder="查概念" aria-label="查概念" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input className="field" type="search" placeholder={msg.knowledge.searchConceptsPlaceholder} aria-label={msg.knowledge.searchConceptsPlaceholder} value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
       <MergeSuggestions version={version} onChanged={onChanged} />
       {rows.length === 0 ? <Empty page={page} query={q} status={status} /> : (
         <div className="kb">
           <div>
-            {q.trim() && <div className="tag">找到 {page.concepts} 个</div>}
+            {q.trim() && <div className="tag">{t(msg.knowledge.foundCount, { n: page.concepts })}</div>}
             <Rows rows={rows} grouping={grouping} selected={current} onSelect={select} />
             {hasMore(page, rows.length) && (
-              <button className="ghost kmore" onClick={() => void more()}>再显示 {Math.min(PAGE_SIZE, page.total - rows.length)} 个（共 {page.total}）</button>
+              <button className="ghost kmore" onClick={() => void more()}>{t(msg.knowledge.showMoreConcepts, { n: Math.min(PAGE_SIZE, page.total - rows.length), total: page.total })}</button>
             )}
           </div>
           {current && <ConceptDetail key={current} conceptId={current} onSelect={select} onChanged={onChanged} />}

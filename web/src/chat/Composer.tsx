@@ -1,5 +1,6 @@
 import { ArrowUp, FileText, Image as ImageIcon, Paperclip, Square, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useI18n } from "../i18n";
 import { readQaAttachment, type QaAttachment, type QaSelection } from "../qa";
 import { useToast } from "../ui";
 import { Wait } from "../Wait";
@@ -19,7 +20,7 @@ export function Composer({
   placeholder,
   note,
   inputRef,
-  readAttachment = readQaAttachment,
+  readAttachment,
   acceptFiles = "image/png,image/jpeg,image/webp,image/gif,.txt,.md,.csv,.json,.py,.tex,.yaml,.yml,.log",
   controls,
   onStop,
@@ -42,6 +43,8 @@ export function Composer({
   onStop?: () => void;
   sendDisabled?: boolean;
 }) {
+  const { ui, msg, t } = useI18n();
+  const c = msg.chat.composer;
   const own = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const input = inputRef ?? own;
@@ -80,15 +83,16 @@ export function Composer({
     const list = Array.from(files);
     if (list.length === 0) return;
     if (attachments.length + list.length > MAX_ATTACHMENTS) {
-      toast(`单次提问最多上传 ${MAX_ATTACHMENTS} 个附件`);
+      toast(t(c.maxAttachments, { max: MAX_ATTACHMENTS }));
       return;
     }
     readingFiles.current = true;
     try {
-      const parsed = await Promise.all(list.map(readAttachment));
+      const parse = readAttachment ?? ((file: File) => readQaAttachment(file, ui));
+      const parsed = await Promise.all(list.map(parse));
       onAttachments([...attachments, ...parsed]);
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "附件读取失败");
+      toast(cause instanceof Error ? cause.message : c.attachmentReadFailed);
     } finally {
       readingFiles.current = false;
     }
@@ -115,12 +119,12 @@ export function Composer({
       >
         {quote && (
           <div className="chat-quote">
-            <span>“{quote.text}”{quote.page !== null && ` · 第 ${quote.page + 1} 页`}</span>
-            {onClearQuote && <button className="iconx" disabled={sending} onClick={onClearQuote} aria-label="去掉引用"><X size={13} aria-hidden /></button>}
+            <span>{ui === "en" ? `"${quote.text}"` : `“${quote.text}”`}{quote.page !== null && t(c.quotePageSuffix, { n: quote.page + 1 })}</span>
+            {onClearQuote && <button className="iconx" disabled={sending} onClick={onClearQuote} aria-label={c.removeQuoteAria}><X size={13} aria-hidden /></button>}
           </div>
         )}
         {attachments.length > 0 && (
-          <div className="chat-attachments" aria-label="已添加的附件">
+          <div className="chat-attachments" aria-label={c.attachmentsAria}>
             {attachments.map((item, index) => (
               <span className="chat-attachment" key={`${item.name}-${index}`}>
                 {item.kind === "image" ? <ImageIcon size={13} aria-hidden /> : <FileText size={13} aria-hidden />}
@@ -130,7 +134,7 @@ export function Composer({
                   className="iconx"
                   disabled={sending}
                   onClick={() => removeAttachment(index)}
-                  aria-label={`移除附件 ${item.name}`}
+                  aria-label={t(c.removeAttachmentAria, { name: item.name })}
                 >
                   <X size={12} aria-hidden />
                 </button>
@@ -157,14 +161,14 @@ export function Composer({
                 className="chat-attach"
                 disabled={sending || attachments.length >= MAX_ATTACHMENTS}
                 onClick={() => fileInput.current?.click()}
-                aria-label="上传附件"
-                title="上传附件，也可直接粘贴或拖入"
+                aria-label={c.uploadAria}
+                title={c.uploadTitle}
               >
                 <Paperclip size={16} aria-hidden />
               </button>
             </>
           )}
-          <textarea ref={input} rows={1} aria-label="提问" value={draft} maxLength={4000} placeholder={placeholder}
+          <textarea ref={input} rows={1} aria-label={c.inputAria} value={draft} maxLength={4000} placeholder={placeholder}
             onChange={(event) => onDraft(event.target.value)}
             onPaste={(event) => {
               if (!onAttachments || sending) return;
@@ -178,8 +182,8 @@ export function Composer({
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!sendDisabled && !readingFiles.current) onSend(); }
             }} />
           {controls}
-          {onStop && <button type="button" className="chat-send chat-stop" onClick={onStop} aria-label="停止回合" title="停止回合"><Square size={12} aria-hidden /></button>}
-          <button className="chat-send" disabled={!draft.trim() || sending || sendDisabled} onClick={() => { if (!readingFiles.current) onSend(); }} aria-label="发送" title="发送（Enter）">
+          {onStop && <button type="button" className="chat-send chat-stop" onClick={onStop} aria-label={c.stopAria} title={c.stopAria}><Square size={12} aria-hidden /></button>}
+          <button className="chat-send" disabled={!draft.trim() || sending || sendDisabled} onClick={() => { if (!readingFiles.current) onSend(); }} aria-label={c.sendAria} title={c.sendTitle}>
             {sending ? <Wait inButton timer={false}>{null}</Wait> : <ArrowUp size={16} aria-hidden />}
           </button>
         </div>

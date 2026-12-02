@@ -35,7 +35,7 @@ function TrackButton({ conceptId, name }: { conceptId: string; name: string }) {
 }
 
 export function SearchPalette({ onClose }: { onClose: () => void }) {
-  const { msg, t } = useI18n();
+  const { ui, msg, t } = useI18n();
   const pages: PaletteHit[] = [
     [msg.nav.today, paths.today], [msg.nav.topics, paths.topics], [msg.nav.library, paths.library],
     [msg.nav.knowledge, paths.knowledge], [msg.nav.settings, paths.settings],
@@ -55,13 +55,13 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
     setResult({ state: "loading", query: q, hits: [] });
     const timer = window.setTimeout(() => {
       api.search(q, controller.signal).then((data) => {
-        if (alive) setResult({ state: "ready", query: q, hits: paletteHits(data.hits) });
+        if (alive) setResult({ state: "ready", query: q, hits: paletteHits(data.hits, ui) });
       }, (error: unknown) => {
         if (alive) setResult({ state: "error", query: q, hits: [], message: error instanceof Error ? error.message : msg.nav.searchFailed });
       });
     }, 180);
     return () => { alive = false; controller.abort(); window.clearTimeout(timer); };
-  }, [msg.nav.searchFailed, q]);
+  }, [msg.nav.searchFailed, q, ui]);
 
   const current = q && result.query === q ? result : null;
   const loading = Boolean(q) && (!current || current.state === "loading");
@@ -102,7 +102,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
           </div>
         ))}
       </div>
-      <div className="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span><span style={{ marginLeft: "auto" }}>范围：论文、全文、笔记、高亮、提取摘要</span></div>
+      <div className="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> {msg.nav.paletteSelectHint}</span><span><kbd>Enter</kbd> {msg.nav.paletteOpenHint}</span><span><kbd>Esc</kbd> {msg.nav.paletteCloseHint}</span><span style={{ marginLeft: "auto" }}>{msg.nav.paletteScopeHint}</span></div>
     </Modal>
   );
 }

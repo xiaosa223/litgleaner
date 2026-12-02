@@ -1,5 +1,6 @@
 // 选中文字后点“翻译”：显示所选内容所在句的原文和译文；这段还没翻译时可以就地翻译。
 import { X } from "lucide-react";
+import { useI18n } from "./i18n";
 import { rich } from "./text";
 import type { Translations } from "./translations";
 import type { TextSelection } from "./selection";
@@ -26,6 +27,7 @@ export function SelectionPopup({ selection, translations, onClose, onOpenBlock, 
   selection: TextSelection; translations: Translations; onClose: () => void;
   onOpenBlock: (index: number) => void; onNote: () => void; onAsk: (() => void) | null;
 }) {
+  const { msg, t } = useI18n();
   const block = selection.block;
   const tr = block ? translations.done.get(block.index) : undefined;
   const live = block ? translations.live.get(block.index) : undefined;
@@ -35,35 +37,36 @@ export function SelectionPopup({ selection, translations, onClose, onOpenBlock, 
   const top = selection.anchor.y + 12;
 
   let body;
-  if (!block) body = <div className="tag">没能定位到所在段落。</div>;
-  else if (!block.translatable) body = <div className="tag">这段不需要翻译（标题、公式、表格或中文段落）。</div>;
-  else if (live !== undefined) body = <div className="zhs">{live || <Wait>正在翻译…</Wait>}</div>;
+  if (!block) body = <div className="tag">{msg.reader.popupNoBlock}</div>;
+  else if (!block.translatable) body = <div className="tag">{msg.reader.popupNotTranslatable}</div>;
+  else if (live !== undefined) body = <div className="zhs">{live || <Wait>{msg.reader.translatingInline}</Wait>}</div>;
   else if (error) body = <div className="tag" style={{ color: "var(--warn)" }}>{error}</div>;
   else if (!tr) {
     body = (
       <>
-        <div className="src">“{selection.text.slice(0, 160)}”</div>
-        <button className="primary sm" onClick={() => translations.translate(block.index)}>翻译这段</button>
+        <div className="src">{selection.text.slice(0, 160)}</div>
+        <button className="primary sm" onClick={() => translations.translate(block.index)}>{msg.reader.translateThisBtn}</button>
       </>
     );
-  } else if (!hits.length) body = <div className="tag">没能把选中内容对应到句子，可以看整段译文。</div>;
+  } else if (!hits.length) body = <div className="tag">{msg.reader.popupUnmatched}</div>;
   else body = hits.map((k) => (
     <div key={k}><div className="src">{rich(tr.sources[k])}</div><div className="zhs">{rich(tr.sentences[k])}</div></div>
   ));
 
   return (
     <div className="selpop" style={{ left, top }} onMouseDown={(e) => e.stopPropagation()}>
-      <button className="x iconx" aria-label="关闭" onClick={onClose}><X size={15} aria-hidden /></button>
+      <button className="x iconx" aria-label={msg.common.close} onClick={onClose}><X size={15} aria-hidden /></button>
       <div className="tag" style={{ marginBottom: 6 }}>
-        {hits.length > 1 ? `所选内容跨 ${hits.length} 句` : "所选内容所在句"} · 第 {(selection.page ?? 0) + 1} 页
+        {hits.length > 1 ? t(msg.reader.popupMultiSentence, { n: hits.length }) : msg.reader.popupSingleSentence}
+        {t(msg.reader.popupPageSuffix, { n: (selection.page ?? 0) + 1 })}
       </div>
       {body}
       <div className="row">
-        {block && tr && <button className="ghost" onClick={() => onOpenBlock(block.index)}>整段译文</button>}
-        {onAsk && <button className="ghost" onClick={onAsk}>问这句</button>}
-        <button className="ghost" onClick={onNote}>记下来</button>
+        {block && tr && <button className="ghost" onClick={() => onOpenBlock(block.index)}>{msg.reader.popupWholeBtn}</button>}
+        {onAsk && <button className="ghost" onClick={onAsk}>{msg.reader.popupAskBtn}</button>}
+        <button className="ghost" onClick={onNote}>{msg.reader.popupNoteBtn}</button>
       </div>
-      {tr && !tr.verified && <div className="tag" style={{ marginTop: 6, color: "var(--warn)" }}>这段译文未通过核验，仅供参考。</div>}
+      {tr && !tr.verified && <div className="tag" style={{ marginTop: 6, color: "var(--warn)" }}>{msg.reader.popupUnverifiedWarn}</div>}
     </div>
   );
 }

@@ -1,4 +1,3 @@
-import os
 import smtplib
 import ssl
 from collections.abc import Callable, Mapping
@@ -25,8 +24,7 @@ class EmailPublisher:
         recipients = options.get("recipients", [])
         self._tls = str(options.get("use_tls", "starttls"))
         self._username = str(options.get("username", ""))
-        env = str(options.get("secret_env", "SMTP_PASSWORD"))
-        self._secret = secret or os.environ.get(env) or str(options.get("secret", ""))
+        self._secret = secret or ""
         try:
             self._port = int(options.get("port", 587))
             self._timeout = float(options.get("timeout", 30))

@@ -7,9 +7,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from litgleaner.domain.canvas import Canvas, CanvasEdge, CanvasNode
+from litgleaner.domain.concept_links import ConceptDecision, MergeCandidate
 from litgleaner.domain.embedding import PaperEmbedding
-from litgleaner.domain.guidance import AnswerCard
+from litgleaner.domain.guidance import AnswerCard, Evaluation, Guide
 from litgleaner.domain.identity import Alias
+from litgleaner.domain.knowledge import Concept, ConceptOccurrence
+from litgleaner.domain.mastery import MasteryEvent
 from litgleaner.domain.outline import TopicOutline
 from litgleaner.domain.paper import Paper
 from litgleaner.domain.paper_relation import PaperRelation, RelateBatch
@@ -44,6 +47,27 @@ class StaleTranslation:
 
 
 @dataclass(frozen=True)
+class StaleLearning:
+    guides: tuple[Guide, ...] = ()
+    evaluations: tuple[Evaluation, ...] = ()
+    concepts: tuple[Concept, ...] = ()
+    occurrences: tuple[ConceptOccurrence, ...] = ()
+    events: tuple[MasteryEvent, ...] = ()
+    merges: tuple[MergeCandidate, ...] = ()
+    decisions: tuple[ConceptDecision, ...] = ()
+    evaluation_jobs: tuple[Mapping[str, Any], ...] = ()
+    principles: tuple[StalePrinciple, ...] = ()
+
+
+@dataclass(frozen=True)
+class StalePrinciple:
+    id: str
+    paper_id: str
+    fingerprint: str
+    reading_language: str
+
+
+@dataclass(frozen=True)
 class StaleSnapshot:
     papers: tuple[Paper, ...]
     fulltexts: Mapping[str, FullTextState]
@@ -72,3 +96,4 @@ class StaleSnapshot:
     canvases: tuple[Canvas, ...] = ()
     canvas_nodes: tuple[CanvasNode, ...] = ()
     canvas_edges: tuple[CanvasEdge, ...] = ()
+    learning: StaleLearning = StaleLearning()

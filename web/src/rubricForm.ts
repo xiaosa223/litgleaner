@@ -1,3 +1,5 @@
+import { formatMessage, getUILanguage, MESSAGES, type UILanguage } from "./i18n/helpers.ts";
+
 export type PreprintPolicy = "exempt" | "baseline" | "reject";
 
 export interface DimensionSpec {
@@ -276,37 +278,38 @@ export function slugifyKey(prefix: string, existing: Iterable<string>): string {
   return `${prefix}_custom`;
 }
 
-export function validateRubricDraft(draft: RubricUpdateBody): string | null {
-  if (draft.dimensions.length === 0) return "至少保留一个 AI 评审维度。";
+export function validateRubricDraft(draft: RubricUpdateBody, ui: UILanguage = getUILanguage()): string | null {
+  const r = MESSAGES[ui].topicRubric;
+  if (draft.dimensions.length === 0) return r.validateNeedOneDim;
   const seen = new Set<string>();
   for (const dim of draft.dimensions) {
-    if (!KEY_RE.test(dim.key)) return `维度标识“${dim.key}”只能包含小写字母、数字和下划线，且以字母开头。`;
-    if (seen.has(dim.key)) return `维度标识“${dim.key}”重复了。`;
+    if (!KEY_RE.test(dim.key)) return formatMessage(r.validateDimKeyInvalid, { key: dim.key });
+    if (seen.has(dim.key)) return formatMessage(r.validateDimKeyDup, { key: dim.key });
     seen.add(dim.key);
-    if (!dim.label.trim() || !dim.question.trim()) return `请填写维度“${dim.label || dim.key}”的名称和评判问题。`;
-    if (!Number.isInteger(dim.weight) || dim.weight <= 0) return `维度“${dim.label}”的权重必须是正整数。`;
+    if (!dim.label.trim() || !dim.question.trim()) return formatMessage(r.validateDimEmptyFields, { name: dim.label || dim.key });
+    if (!Number.isInteger(dim.weight) || dim.weight <= 0) return formatMessage(r.validateDimWeightInt, { label: dim.label });
   }
   const exSeen = new Set<string>();
   for (const rule of draft.exclusions) {
-    if (!KEY_RE.test(rule.key)) return `排除项标识“${rule.key}”格式无效。`;
-    if (exSeen.has(rule.key)) return `排除项标识“${rule.key}”重复了。`;
+    if (!KEY_RE.test(rule.key)) return formatMessage(r.validateExKeyInvalid, { key: rule.key });
+    if (exSeen.has(rule.key)) return formatMessage(r.validateExKeyDup, { key: rule.key });
     exSeen.add(rule.key);
-    if (!rule.label.trim() || !rule.condition.trim()) return "硬性排除项的名称与触发条件不能为空。";
+    if (!rule.label.trim() || !rule.condition.trim()) return r.validateExEmptyFields;
   }
   if (draft.bibliometrics.venue_impact.enabled && draft.bibliometrics.venue_impact.weight <= 0) {
-    return "开启“期刊/会议影响力”后，请分配大于 0 的权重（或关闭该维度，仅用下方硬门槛）。";
+    return r.validateVenueWeightZero;
   }
   if (draft.bibliometrics.citation_impact.enabled && draft.bibliometrics.citation_impact.weight <= 0) {
-    return "开启“被引影响力”后，请分配大于 0 的权重（或关闭该维度，仅用下方硬门槛）。";
+    return r.validateCiteWeightZero;
   }
   const sum = totalWeight(draft);
-  if (sum !== 100) return `各项启用权重之和必须为 100（当前为 ${sum}），请检查各项权重。`;
+  if (sum !== 100) return formatMessage(r.validateWeightSum, { sum });
   const fulltextOnly = new Set(draft.dimensions.filter((d) => d.requires_fulltext).map((d) => d.key));
   for (const gate of draft.gates) {
-    if (!seen.has(gate.dimension)) return `最低分门槛引用了不存在的维度：${gate.dimension}`;
+    if (!seen.has(gate.dimension)) return formatMessage(r.validateGateMissingDim, { dimension: gate.dimension });
     if (fulltextOnly.has(gate.dimension)) {
       const label = draft.dimensions.find((d) => d.key === gate.dimension)?.label ?? gate.dimension;
-      return `“${label}”被设为“需要全文才能评”，不能同时作为一票否决门槛，否则摘要阶段的论文会全部被挡掉。`;
+      return formatMessage(r.validateGateFulltextDim, { label });
     }
   }
   return null;

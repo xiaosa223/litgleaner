@@ -2,6 +2,7 @@
 // 改写自 Agentero 的 src/components/viewer/pdf/engine-provider.tsx（MIT，见 THIRD_PARTY.md）。
 import type { PdfEngine } from "@embedpdf/models";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { formatMessage, getUILanguage, MESSAGES } from "../i18n/helpers";
 import { createPdfEngine, disposePdfEngine } from "./engine";
 
 interface EngineState {
@@ -26,7 +27,11 @@ export function PdfEngineProvider({ children }: { children: ReactNode }) {
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        setState({ engine: null, loading: false, error: `PDF 引擎启动失败：${String(error)}` });
+        setState({
+          engine: null,
+          loading: false,
+          error: formatMessage(MESSAGES[getUILanguage()].reader.pdfEngineInitFailed, { reason: String(error) }),
+        });
       });
     return () => {
       controller.abort();

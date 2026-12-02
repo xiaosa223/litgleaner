@@ -3,6 +3,7 @@ import {
   type Connection, type FinalConnectionState, type OnNodeDrag,
 } from "@xyflow/react";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from "react";
+import { useI18n } from "../i18n";
 import { ChecksPanel, ToolsPanel, ZoomPanel } from "./panels";
 import { edgeTypes, type RelationLink } from "./RelationEdge";
 import { nodeTypes, type CardNode } from "./nodes";
@@ -14,7 +15,7 @@ import type { CanvasNode, LayoutItem } from "./types";
 export { PAPER_DRAG };
 const NOTE_W = 224;
 
-function toCard(node: CanvasNode, previous: CardNode | undefined): CardNode {
+function toCard(node: CanvasNode, previous: CardNode | undefined, frameAria: (name: string) => string): CardNode {
   const frame = node.kind === "frame";
   return {
     id: node.id,
@@ -26,7 +27,7 @@ function toCard(node: CanvasNode, previous: CardNode | undefined): CardNode {
     zIndex: frame ? -1 : 0,
     dragHandle: frame ? ".cv-fname" : undefined,
     ...(frame ? { width: node.w ?? 400, height: node.h ?? 300 } : {}),
-    ariaLabel: frame ? `区域 ${node.name ?? ""}` : undefined,
+    ariaLabel: frame ? frameAria(node.name ?? "") : undefined,
   };
 }
 
@@ -55,6 +56,7 @@ export interface FlowProps {
 }
 
 export function CanvasFlow({ ui, tool, setTool, connectFrom, setConnectFrom, pending, tick, onSelection, onCreateNote, onDropPaper }: FlowProps) {
+  const { msg, t } = useI18n();
   const flow = useReactFlow<CardNode, RelationLink>();
   const host = useRef<HTMLDivElement>(null);
   const linking = useConnection((c) => c.inProgress);
@@ -63,13 +65,14 @@ export function CanvasFlow({ ui, tool, setTool, connectFrom, setConnectFrom, pen
   const [frameBox, setFrameBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const frameStart = useRef<{ x: number; y: number } | null>(null);
   const drag = useRef<{ before: LayoutItem[]; carried: Map<string, { x: number; y: number }>; frames: Map<string, { x: number; y: number }> } | null>(null);
+  const frameAriaTemplate = msg.canvas.frameAria;
 
   useEffect(() => {
     setNodes((previous) => {
       const byId = new Map(previous.map((n) => [n.id, n]));
-      return ui.view.nodes.map((n) => toCard(n, byId.get(n.id)));
+      return ui.view.nodes.map((n) => toCard(n, byId.get(n.id), (name) => t(frameAriaTemplate, { name })));
     });
-  }, [ui.view.nodes, setNodes]);
+  }, [ui.view.nodes, setNodes, frameAriaTemplate, t]);
 
   useEffect(() => {
     setEdges((previous) => {
@@ -220,12 +223,12 @@ export function CanvasFlow({ ui, tool, setTool, connectFrom, setConnectFrom, pen
     const p1 = flow.screenToFlowPosition({ x: Math.max(start.x, event.clientX), y: Math.max(start.y, event.clientY) });
     const w = Math.round(p1.x - p0.x), h = Math.round(p1.y - p0.y);
     if (w < 40 || h < 40) return;
-    void ui.store.addNode({ kind: "frame", x: Math.round(p0.x), y: Math.round(p0.y), w, h, name: "新区域" })
+    void ui.store.addNode({ kind: "frame", x: Math.round(p0.x), y: Math.round(p0.y), w, h, name: msg.canvas.newFrameName })
       .then((node) => { if (node) { ui.setEditing(node.id); ui.focusNode(node.id); } });
   };
 
   return (
-    <div ref={host} className={`cv-flow${tool === "frame" ? " cv-framing" : ""}`} tabIndex={0} aria-label="画布。Tab 在卡片间移动，N 写想法，问号看全部快捷键"
+    <div ref={host} className={`cv-flow${tool === "frame" ? " cv-framing" : ""}`} tabIndex={0} aria-label={msg.canvas.flowWrapperAria}
       onDragOver={(e) => { if (e.dataTransfer.types.includes(PAPER_DRAG)) e.preventDefault(); }} onDrop={onDrop}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={(e) => finishFrame(e, true)} onPointerCancel={(e) => finishFrame(e, false)}>
       <div className={`cv-flow-in${ui.chainMode && ui.chain ? " cv-dimming" : ""}${connectFrom || linking ? " cv-connecting" : ""}`}>
@@ -243,13 +246,13 @@ export function CanvasFlow({ ui, tool, setTool, connectFrom, setConnectFrom, pen
         minZoom={0.15} maxZoom={2.5} fitView fitViewOptions={{ padding: "56px", maxZoom: 1 }}
         elevateNodesOnSelect={false} elevateEdgesOnSelect={false}
         deleteKeyCode={null} selectionKeyCode="Shift" multiSelectionKeyCode="Shift" disableKeyboardA11y
-        proOptions={{ hideAttribution: true }} aria-label="研究台面画布"
+        proOptions={{ hideAttribution: true }} aria-label={msg.canvas.flowAria}
       >
         <ZoomClass host={host} />
         <Panel position="top-left"><ChecksPanel ui={ui} /></Panel>
         <Panel position="bottom-center"><ToolsPanel ui={ui} tool={tool} setTool={setTool} connectFrom={connectFrom} setConnectFrom={setConnectFrom} /></Panel>
         <Panel position="bottom-right"><ZoomPanel /></Panel>
-        <MiniMap position="bottom-left" pannable zoomable nodeColor={miniColor} nodeBorderRadius={8} className="cv-minimap" ariaLabel="画布全貌" />
+        <MiniMap position="bottom-left" pannable zoomable nodeColor={miniColor} nodeBorderRadius={8} className="cv-minimap" ariaLabel={msg.canvas.minimapAria} />
       </ReactFlow>
       </div>
       {frameBox && <div className="cv-frame-draft" style={frameBox} />}

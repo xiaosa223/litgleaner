@@ -235,14 +235,14 @@ class LLMGateway:
             paper_id=paper_id,
         )
 
-    def check_budget(self, task: str | None = None) -> None:
+    def check_budget(self, task: str | None = None, *, additional_cost: float = 0.0) -> None:
         """先查全局、再查任务 UTC 日预算；连接测试不占业务任务限额。"""
         route = self.require_route(task) if task is not None else None
         now = self.clock().astimezone(UTC)
         day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         spent = self.runs.llm_cost_since(day_start.isoformat())
-        if spent >= self.daily_budget_usd:
-            raise BudgetExceeded(f"今日 LLM 费用 {spent:.4f} 已达预算 {self.daily_budget_usd}")
+        if spent >= self.daily_budget_usd or spent + additional_cost > self.daily_budget_usd:
+            raise BudgetExceeded(f"今日 LLM 费用及本次预计费用超过可用预算 {self.daily_budget_usd}")
         if route is not None and route.llm.price(route.model) is None:
             used = self.runs.llm_unpriced_tokens_since(day_start.isoformat())
             if used >= self.daily_tokens_unpriced:
@@ -251,7 +251,7 @@ class LLMGateway:
                 )
         if task is not None and route is not None and route.daily_budget_usd is not None:
             spent = self.runs.llm_cost_since(day_start.isoformat(), task=task)
-            if spent >= route.daily_budget_usd:
+            if spent >= route.daily_budget_usd or spent + additional_cost > route.daily_budget_usd:
                 retry = ceil((day_start + timedelta(days=1) - now).total_seconds())
                 raise TaskBudgetExceeded(task, spent, route.daily_budget_usd, retry)
 

@@ -12,7 +12,7 @@ import "./motion.css";
 import "./tailwind.css";
 
 const root = document.getElementById("root");
-if (!root) throw new Error("页面缺少 #root");
+if (!root) throw new Error("Missing #root element");
 void loadPrefs().then(() => {
   createRoot(root).render(
     <StrictMode>

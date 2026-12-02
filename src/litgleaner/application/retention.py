@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from litgleaner.application.documents import pdf_key
+from litgleaner.domain.errors import LitGleanerError
 from litgleaner.domain.retention import RetentionPolicy
 from litgleaner.ports.retention import (
     RetentionFiles,
@@ -249,13 +250,13 @@ def collect(
     timestamp = now.astimezone(UTC).isoformat()
     failures: list[tuple[str, str]] = []
     candidates: dict[str, GCCandidate] = {}
+    raw = files.raw_artifacts()
     with store.atomic() if not dry_run else nullcontext():
-        raw = files.raw_artifacts()
         planned = _removals(store.snapshot(), policy, now, raw)
         for key, entry in planned.items():
             try:
                 candidates[key] = GCCandidate(key, entry.records[0].kind, files.size(key))
-            except (OSError, ValueError) as error:
+            except (LitGleanerError, OSError, ValueError) as error:
                 failures.append((key, str(error)))
         if not dry_run and candidates:
             store.detach(
@@ -281,12 +282,11 @@ def _execute(
 ) -> tuple[tuple[GCCandidate, ...], tuple[tuple[str, str], ...]]:
     deleted: list[GCCandidate] = []
     failures: list[tuple[str, str]] = []
+    raw = files.raw_artifacts()
     with store.atomic():
         current = store.snapshot()
         protected = _protected_papers(current)
-        eligible = _removals(
-            current, policy, now, files.raw_artifacts(), authorized_keys=frozenset(candidates)
-        )
+        eligible = _removals(current, policy, now, raw, authorized_keys=frozenset(candidates))
         for key, candidate in candidates.items():
             previous = planned[key]
             removal = eligible.get(key)
@@ -301,7 +301,7 @@ def _execute(
             try:
                 size = files.size(key)
                 files.delete(key)
-            except (OSError, ValueError) as error:
+            except (LitGleanerError, OSError, ValueError) as error:
                 failures.append((key, str(error)))
                 continue
             for item in removal.records:

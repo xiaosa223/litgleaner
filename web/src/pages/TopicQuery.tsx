@@ -1,6 +1,7 @@
 // 检索词：模型起草（先预览费用再确认）→ 研究者逐条修改 → 保存并启用（第 7.2 节，docs/TOPIC-DRAFT.md）。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, missingModel, topicApi } from "../api";
+import { useI18n } from "../i18n";
 import { useModelSetup } from "../ModelSetup";
 import { savedTask, saveTask } from "../prefs";
 import { takeAutoDraft } from "../topicProfile";
@@ -51,33 +52,51 @@ function useDraftJob(topicId: string, onDone: (draft: QueryDraft | null) => void
 function ConfirmDraft({ plan, busy, error, onStart, onClose }: {
   plan: DraftPreview; busy: boolean; error: string | null; onStart: () => void; onClose: () => void;
 }) {
-  const cost = plan.cached ? "这份描述已经起草过，直接复用上次的结果，不再调用模型。"
-    : plan.estimated_usd === null ? "一次模型调用。还没有这项任务的历史费用，暂时估不出金额。"
-      : `一次模型调用，预计约 ${money(plan.estimated_usd)}。`;
+  const { ui, msg, t } = useI18n();
+  const q = msg.topicQuery;
+  const cost = plan.cached ? q.draftCostCached
+    : plan.estimated_usd === null ? q.draftCostUnknown
+      : t(q.draftCostAmount, { amount: money(plan.estimated_usd, ui) });
   return (
-    <Modal title="起草检索词" onClose={onClose} width={520}>
-      <p className="d">把你写的研究背景、内容和目标{plan.seed_titles.length > 0 ? `，以及 ${plan.seed_titles.length} 篇种子论文的标题和摘要` : ""}发给模型，起草英文检索词、排除词和术语表，每个词都附选择理由。{cost}</p>
-      <p className="d">草稿不会自动生效，你可以逐条修改后再保存。</p>
-      {plan.seeds_missing.length > 0 && <p className="d tag">有 {plan.seeds_missing.length} 篇种子论文还不在文库里，这次不会用到：{plan.seeds_missing.join("、")}</p>}
+    <Modal title={q.confirmDraftTitle} onClose={onClose} width={520}>
+      <p className="d">
+        {t(q.draftModalIntro, {
+          seedsPart: plan.seed_titles.length > 0 ? t(q.draftModalSeedsPart, { n: plan.seed_titles.length }) : "",
+          cost,
+        })}
+      </p>
+      <p className="d">{q.draftModalNoAuto}</p>
+      {plan.seeds_missing.length > 0 && <p className="d tag">{t(q.seedsMissing, { n: plan.seeds_missing.length, names: plan.seeds_missing.join(q.seedsJoiner) })}</p>}
       {(plan.suggested_venues?.length ?? 0) > 0 && (
-        <p className="d tag">种子论文常见来源：{plan.suggested_venues!.map((v) => `${v.venue}（${v.count} 篇${v.matched_sets.length ? ` · ${v.matched_sets.join("/")}` : ""}）`).join("；")}</p>
+        <p className="d tag">
+          {t(q.suggestedVenuesLine, {
+            items: plan.suggested_venues!.map((v) =>
+              t(q.venueCountSuffix, { venue: v.venue, n: v.count, matched: v.matched_sets.length ? ` · ${v.matched_sets.join("/")}` : "" }),
+            ).join(msg.topicExport.semicolonJoiner),
+          })}
+        </p>
       )}
       <div className={`hint-line${error ? " bad" : ""}`} role="alert">{error}</div>
       <div className="dialog-actions">
-        <button className="ghost" onClick={onClose}>取消</button>
-        <button className="primary" disabled={busy} onClick={onStart}>{busy ? <Wait inButton>正在提交…</Wait> : "起草"}</button>
+        <button className="ghost" onClick={onClose}>{msg.common.cancel}</button>
+        <button className="primary" disabled={busy} onClick={onStart}>{busy ? <Wait inButton>{msg.survey.papers.submittingBtn}</Wait> : q.startDraftBtn}</button>
       </div>
     </Modal>
   );
 }
 
-const Reason = ({ text }: { text: string | null }) => (text ? <div className="why"><span className="badge b-model">模型说明</span> {text}</div> : null);
+function Reason({ text }: { text: string | null }) {
+  const { msg } = useI18n();
+  return text ? <div className="why"><span className="badge b-model">{msg.topicQuery.modelReasonBadge}</span> {text}</div> : null;
+}
 
 function AnchorPapers({ editor, draft, onChange }: { editor: Editor; draft: QueryDraft | null; onChange: (e: Editor) => void }) {
+  const { ui, msg, t } = useI18n();
+  const q = msg.topicQuery;
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const add = () => {
-    const added = addAnchorPaper(editor, text);
+    const added = addAnchorPaper(editor, text, ui);
     setProblem(added.error);
     if (added.error) return;
     onChange(added.editor);
@@ -85,23 +104,23 @@ function AnchorPapers({ editor, draft, onChange }: { editor: Editor; draft: Quer
   };
   return (
     <>
-      <h2 className="block-title">锚点论文</h2>
-      <p className="tag">课题围绕某个数据集、方法或某篇论文展开时，把提出它的那篇论文放在这里。引用它的论文都会被取回，即使标题和摘要里没有写它的名字。</p>
+      <h2 className="block-title">{q.anchorsTitle}</h2>
+      <p className="tag">{q.anchorsDesc}</p>
       {editor.anchorPapers.map((paper) => (
         <div className="query-row" key={paper.doi}>
           <div className="query-fields two">
             <div className="anchor-paper"><span>{paper.title ?? paper.doi}</span>{paper.title && <span className="tag">{paper.doi}</span>}</div>
-            <button className="ghost sm" aria-label={`删除锚点论文 ${paper.doi}`} onClick={() => onChange({ ...editor, anchorPapers: editor.anchorPapers.filter((p) => p.doi !== paper.doi) })}>删除</button>
+            <button className="ghost sm" aria-label={t(q.removeAnchorAria, { doi: paper.doi })} onClick={() => onChange({ ...editor, anchorPapers: editor.anchorPapers.filter((p) => p.doi !== paper.doi) })}>{msg.common.delete}</button>
           </div>
         </div>
       ))}
       {unresolvedWorks(draft).map((work) => (
-        <p key={work.title} className="tag">模型建议《{work.title}》，但在来源里没有查到标题完全一致的论文。确认有这篇论文的话，把它的 DOI 填在下面。</p>
+        <p key={work.title} className="tag">{t(q.unresolvedWork, { title: work.title })}</p>
       ))}
       <div className="query-fields two anchor-add">
-        <input className="field" aria-label="锚点论文的 DOI" value={text} onChange={(e) => { setText(e.target.value); setProblem(null); }}
-          onKeyDown={(e) => { if (e.key === "Enter") add(); }} placeholder="DOI，例如 10.1177/02783649241305153" />
-        <button className="ghost sm" disabled={!text.trim()} onClick={add}>添加</button>
+        <input className="field" aria-label={q.anchorDoiAria} value={text} onChange={(e) => { setText(e.target.value); setProblem(null); }}
+          onKeyDown={(e) => { if (e.key === "Enter") add(); }} placeholder={q.anchorDoiPlaceholder} />
+        <button className="ghost sm" disabled={!text.trim()} onClick={add}>{q.addBtn}</button>
       </div>
       <div className={`hint-line${problem ? " bad" : ""}`} role="alert">{problem}</div>
     </>
@@ -109,65 +128,69 @@ function AnchorPapers({ editor, draft, onChange }: { editor: Editor; draft: Quer
 }
 
 function TermRows({ editor, draft, counts, onChange }: { editor: Editor; draft: QueryDraft | null; counts: TermCountState; onChange: (e: Editor) => void }) {
+  const { ui, msg, t } = useI18n();
+  const q = msg.topicQuery;
   const setInclude = (i: number, field: "term" | "synonyms", value: string) =>
     onChange({ ...editor, include: editor.include.map((row, j) => (j === i ? { ...row, [field]: value } : row)) });
   const setAnchor = (i: number, anchor: boolean) =>
     onChange({ ...editor, include: editor.include.map((row, j) => (j === i ? { ...row, anchor } : row)) });
-  const advice = anchorAdvice(editor);
+  const advice = anchorAdvice(editor, ui);
   return (
     <section className="query-block">
-      <h2 className="block-title">检索词</h2>
-      <p className="tag">每天按这些词在标题和摘要里检索新论文，调研时也用它们找已有论文。同义词用逗号分隔。标了“必须出现”的词，论文里必须有它（或它的同义词）才会被取回，其余的词只用来把更贴题的排在前面；一个都不标时，任意一个词命中就会取回。</p>
+      <h2 className="block-title">{q.termsTitle}</h2>
+      <p className="tag">{q.termsDesc}</p>
       {editor.include.map((row, i) => (
         <div className="query-row" key={i}>
           <div className="query-fields must">
-            <input className="field" aria-label={`检索词 ${i + 1}`} value={row.term} onChange={(e) => setInclude(i, "term", e.target.value)} placeholder="英文检索词" />
-            <input className="field" aria-label={`检索词 ${i + 1} 的同义词`} value={row.synonyms} onChange={(e) => setInclude(i, "synonyms", e.target.value)} placeholder="同义词、缩写（可不填）" />
-            <label className="query-must"><input type="checkbox" checked={row.anchor} onChange={(e) => setAnchor(i, e.target.checked)} />必须出现</label>
-            <button className="ghost sm" aria-label={`删除检索词 ${i + 1}`} onClick={() => onChange({ ...editor, include: editor.include.filter((_, j) => j !== i) })}>删除</button>
+            <input className="field" aria-label={t(q.termInputAria, { n: i + 1 })} value={row.term} onChange={(e) => setInclude(i, "term", e.target.value)} placeholder={q.termPlaceholder} />
+            <input className="field" aria-label={t(q.synonymsInputAria, { n: i + 1 })} value={row.synonyms} onChange={(e) => setInclude(i, "synonyms", e.target.value)} placeholder={q.synonymsPlaceholder} />
+            <label className="query-must"><input type="checkbox" checked={row.anchor} onChange={(e) => setAnchor(i, e.target.checked)} />{q.mustAppear}</label>
+            <button className="ghost sm" aria-label={t(q.removeTermAria, { n: i + 1 })} onClick={() => onChange({ ...editor, include: editor.include.filter((_, j) => j !== i) })}>{msg.common.delete}</button>
           </div>
           <Reason text={reasonFor(draft, "include", row.term)} />
           <Hits item={counts.hitsFor(editor, row)} />
         </div>
       ))}
-      <button className="ghost sm" onClick={() => onChange({ ...editor, include: [...editor.include, { term: "", synonyms: "", anchor: false }] })}>添加检索词</button>
+      <button className="ghost sm" onClick={() => onChange({ ...editor, include: [...editor.include, { term: "", synonyms: "", anchor: false }] })}>{q.addTermBtn}</button>
       <CountButton state={counts} editor={editor} />
       {advice && <p className="tag query-advice" role="note">{advice}</p>}
       <AnchorPapers editor={editor} draft={draft} onChange={onChange} />
-      <h2 className="block-title">排除词</h2>
-      <p className="tag">标题或摘要含这些词的论文直接跳过，不花初筛费用。拿不准就不要加，漏掉论文比多看几篇更糟。</p>
+      <h2 className="block-title">{q.excludeTitle}</h2>
+      <p className="tag">{q.excludeDesc}</p>
       {editor.exclude.map((term, i) => (
         <div className="query-row" key={i}>
           <div className="query-fields two">
-            <input className="field" aria-label={`排除词 ${i + 1}`} value={term} onChange={(e) => onChange({ ...editor, exclude: editor.exclude.map((t, j) => (j === i ? e.target.value : t)) })} />
-            <button className="ghost sm" aria-label={`删除排除词 ${i + 1}`} onClick={() => onChange({ ...editor, exclude: editor.exclude.filter((_, j) => j !== i) })}>删除</button>
+            <input className="field" aria-label={t(q.excludeInputAria, { n: i + 1 })} value={term} onChange={(e) => onChange({ ...editor, exclude: editor.exclude.map((item, j) => (j === i ? e.target.value : item)) })} />
+            <button className="ghost sm" aria-label={t(q.removeExcludeAria, { n: i + 1 })} onClick={() => onChange({ ...editor, exclude: editor.exclude.filter((_, j) => j !== i) })}>{msg.common.delete}</button>
           </div>
           <Reason text={reasonFor(draft, "exclude", term)} />
         </div>
       ))}
-      <button className="ghost sm" onClick={() => onChange({ ...editor, exclude: [...editor.exclude, ""] })}>添加排除词</button>
+      <button className="ghost sm" onClick={() => onChange({ ...editor, exclude: [...editor.exclude, ""] })}>{q.addExcludeBtn}</button>
     </section>
   );
 }
 
 function GlossaryRows({ editor, onChange }: { editor: Editor; onChange: (e: Editor) => void }) {
+  const { msg, t } = useI18n();
+  const q = msg.topicQuery;
   const set = (i: number, field: "term" | "translation" | "definition", value: string) =>
     onChange({ ...editor, glossary: editor.glossary.map((row, j) => (j === i ? { ...row, [field]: value } : row)) });
   return (
     <section className="query-block">
-      <h2 className="block-title">术语表</h2>
-      <p className="tag">翻译和讲解统一用这里的译名。一个术语有几种英文写法时用逗号分隔。</p>
+      <h2 className="block-title">{q.glossaryTitle}</h2>
+      <p className="tag">{q.glossaryDesc}</p>
       {editor.glossary.map((row, i) => (
         <div className="query-row" key={i}>
           <div className="query-fields glossary">
-            <input className="field" aria-label={`术语 ${i + 1} 的原文写法`} value={row.term} onChange={(e) => set(i, "term", e.target.value)} placeholder="原文写法" />
-            <input className="field" aria-label={`术语 ${i + 1} 的译名`} value={row.translation} onChange={(e) => set(i, "translation", e.target.value)} placeholder="译名" />
-            <input className="field" aria-label={`术语 ${i + 1} 的释义`} value={row.definition} onChange={(e) => set(i, "definition", e.target.value)} placeholder="一句话释义（可不填）" />
-            <button className="ghost sm" aria-label={`删除术语 ${i + 1}`} onClick={() => onChange({ ...editor, glossary: editor.glossary.filter((_, j) => j !== i) })}>删除</button>
+            <input className="field" aria-label={t(q.glossarySourceAria, { n: i + 1 })} value={row.term} onChange={(e) => set(i, "term", e.target.value)} placeholder={q.glossarySourcePlaceholder} />
+            <input className="field" aria-label={t(q.glossaryTranslationAria, { n: i + 1 })} value={row.translation} onChange={(e) => set(i, "translation", e.target.value)} placeholder={q.glossaryTranslationPlaceholder} />
+            <input className="field" aria-label={t(q.glossaryDefAria, { n: i + 1 })} value={row.definition} onChange={(e) => set(i, "definition", e.target.value)} placeholder={q.glossaryDefPlaceholder} />
+            <button className="ghost sm" aria-label={t(q.removeGlossaryAria, { n: i + 1 })} onClick={() => onChange({ ...editor, glossary: editor.glossary.filter((_, j) => j !== i) })}>{msg.common.delete}</button>
           </div>
         </div>
       ))}
-      <button className="ghost sm" onClick={() => onChange({ ...editor, glossary: [...editor.glossary, { term: "", translation: "", definition: "" }] })}>添加术语</button>
+      <button className="ghost sm" onClick={() => onChange({ ...editor, glossary: [...editor.glossary, { term: "", translation: "", definition: "" }] })}>{q.addGlossaryBtn}</button>
     </section>
   );
 }
@@ -178,15 +201,17 @@ function initialEditor(view: DraftView): Editor {
 }
 
 function SuggestedVenues({ venues }: { venues: SuggestedVenue[] | undefined }) {
+  const { msg, t } = useI18n();
+  const q = msg.topicQuery;
   if (!venues?.length) return null;
   return (
     <section className="query-block">
-      <h2 className="block-title">种子论文期刊建议</h2>
-      <p className="tag">根据你的种子论文发表载体统计（不经过模型），可在期刊分级设置里对照补充。</p>
+      <h2 className="block-title">{q.suggestedVenuesTitle}</h2>
+      <p className="tag">{q.suggestedVenuesDesc}</p>
       <div className="query-row" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {venues.map((item) => (
           <span key={`${item.venue}-${item.issn ?? ""}`} className="badge b-state">
-            {item.venue} · {item.count} 篇{item.issn ? ` (${item.issn})` : ""}{item.matched_sets.length > 0 ? ` · 已在 ${item.matched_sets.join("、")}` : ""}
+            {t(q.venuePapersBadge, { venue: item.venue, n: item.count })}{item.issn ? ` (${item.issn})` : ""}{item.matched_sets.length > 0 ? t(q.venueAlreadyIn, { sets: item.matched_sets.join(q.seedsJoiner) }) : ""}
           </span>
         ))}
       </div>
@@ -194,13 +219,15 @@ function SuggestedVenues({ venues }: { venues: SuggestedVenue[] | undefined }) {
   );
 }
 
-const SAVED: Record<string, string> = {
-  active: "已保存。之后发现的新论文按新的检索词处理。",
-  paused: "已保存。这个课题仍是暂停状态，不会检索新论文。",
-  new: "已保存。",
-};
-
 export function QueryTab({ topicId, active, onSaved }: { topicId: string; active: boolean; onSaved: (status: string) => void }) {
+  const { ui, msg, t } = useI18n();
+  const q = msg.topicQuery;
+  const draftUpdatedRef = useRef(q.draftUpdatedNotice);
+  draftUpdatedRef.current = q.draftUpdatedNotice;
+  const uiRef = useRef(ui);
+  uiRef.current = ui;
+  const draftFailedRef = useRef(q.draftFailed);
+  draftFailedRef.current = q.draftFailed;
   const toast = useToast();
   const requireModel = useModelSetup();
   const [viewState, reload] = useAsync(() => topicApi.draft(topicId), [topicId]);
@@ -216,7 +243,7 @@ export function QueryTab({ topicId, active, onSaved }: { topicId: string; active
   const drafted = useCallback((draft: QueryDraft | null) => {
     // 研究者已经改过的内容不覆盖，留给“用草稿替换”
     if (draft && !dirtyRef.current) setEditor(draftEditor(draft));
-    else if (draft) toast("草稿已生成。你改过的内容还在，点“用草稿替换”可以换成草稿。");
+    else if (draft) toast(draftUpdatedRef.current);
     reload();
   }, [reload, toast]);
   const { job, drafting, lost, track } = useDraftJob(topicId, drafted);
@@ -228,7 +255,7 @@ export function QueryTab({ topicId, active, onSaved }: { topicId: string; active
   const preview = async () => {
     setBusy("preview"); setError(null);
     try { setPlan(await topicApi.previewDraft(topicId)); }
-    catch (cause) { setError(cause instanceof Error ? queryError(cause.message) : "预览失败"); }
+    catch (cause) { setError(cause instanceof Error ? queryError(cause.message, ui) : q.previewFailed); }
     finally { setBusy(null); }
   };
   const start = async (chosen: DraftPreview) => {
@@ -237,7 +264,7 @@ export function QueryTab({ topicId, active, onSaved }: { topicId: string; active
     catch (cause) {
       const task = missingModel(cause);
       if (task !== null) requireModel(task || "draft", () => void start(chosen));
-      else setStartError(cause instanceof Error ? queryError(cause.message) : "提交失败");
+      else setStartError(cause instanceof Error ? queryError(cause.message, uiRef.current) : q.submitFailed);
     } finally { setBusy(null); }
   };
   // 用上传的文档新建的课题：进来后直接起草，不用再点“让模型起草”（ADR 0012）
@@ -246,43 +273,48 @@ export function QueryTab({ topicId, active, onSaved }: { topicId: string; active
     setBusy("preview");
     topicApi.previewDraft(topicId).then(
       (chosen) => { setBusy(null); void start(chosen); },
-      (cause: unknown) => { setBusy(null); setError(cause instanceof Error ? queryError(cause.message) : "起草失败"); },
+      (cause: unknown) => { setBusy(null); setError(cause instanceof Error ? queryError(cause.message, uiRef.current) : draftFailedRef.current); },
     );
   // 只在进入页面时检查一次；标记用过即删，严格模式下第二次执行拿不到标记
   }, [topicId]);
+  const savedMessages: Record<string, string> = {
+    active: q.savedActive,
+    paused: q.savedPaused,
+    new: q.savedNew,
+  };
   const save = async () => {
     if (!editor) return;
-    const { body, error: invalid } = queryBody(editor);
+    const { body, error: invalid } = queryBody(editor, ui);
     if (!body) { setError(invalid); return; }
     setBusy("save"); setError(null);
     try {
       const saved = await topicApi.saveQuery(topicId, body);
-      toast(!active && saved.status === "active" ? "已保存并启用。之后每天会检索这个课题的新论文，可以在“调研进度”里找已有的论文。" : SAVED[saved.status] ?? "已保存。");
+      toast(!active && saved.status === "active" ? q.savedEnabledNotice : savedMessages[saved.status] ?? q.savedNew);
       setDirty(false); reload(); onSaved(saved.status);
     } catch (cause) {
-      setError(cause instanceof Error ? queryError(cause.message) : "保存失败");
+      setError(cause instanceof Error ? queryError(cause.message, ui) : q.saveFailed);
     } finally { setBusy(null); }
   };
 
-  if (viewState.state === "loading" || (viewState.state === "ready" && editor === null)) return <div className="view-msg"><Wait>正在读取检索词…</Wait></div>;
+  if (viewState.state === "loading" || (viewState.state === "ready" && editor === null)) return <div className="view-msg"><Wait>{q.loadingQuery}</Wait></div>;
   if (viewState.state === "error") return <div className="view-msg">{viewState.message}</div>;
   const view = viewState.data;
   const draft = view.draft && !view.stale ? view.draft : null;
   const empty = view.current.include.length === 0;
   return (
     <>
-      {drafting && <div className="pcard" role="status" style={{ marginBottom: 12 }}>{lost ? "暂时查不到起草进度，检查拾穗是否还在运行；恢复后会自动继续。" : <Wait noRole>{`正在起草检索词。${jobText("pending", null)}`}</Wait>}</div>}
-      {!drafting && job?.status === "dead" && <div className="degraded" role="alert" style={{ marginBottom: 12 }}>{jobText(job.status, job.last_error)}</div>}
+      {drafting && <div className="pcard" role="status" style={{ marginBottom: 12 }}>{lost ? q.draftingLost : <Wait noRole>{t(q.draftingRunning, { jobText: jobText("pending", null, ui) })}</Wait>}</div>}
+      {!drafting && job?.status === "dead" && <div className="degraded" role="alert" style={{ marginBottom: 12 }}>{jobText(job.status, job.last_error, ui)}</div>}
       <div className="pcard" style={{ marginBottom: 16 }}>
         <div className="pcard-top">
           <div style={{ flex: 1 }} className="pcard-by">
-            {empty && !draft ? "这个课题还没有检索词。不熟悉检索式也没关系：让模型根据你写的研究背景、内容和目标起草，每个词都会说明为什么选它，你再逐条修改。"
-              : view.stale ? "研究描述改过了，旧草稿是按原来的描述写的，建议重新起草。"
-                : draft ? `草稿由 ${draft.model} 起草于 ${draft.created_at.slice(0, 10)}。` : "可以直接修改下面的检索词，或让模型重新起草。"}
+            {empty && !draft ? q.noTermsPrompt
+              : view.stale ? q.staleDraftPrompt
+                : draft ? t(q.draftMetaPrompt, { model: draft.model, date: draft.created_at.slice(0, 10) }) : q.editTermsPrompt}
           </div>
-          {draft && (!empty || dirty) && <button className="ghost sm" onClick={() => { setEditor(draftEditor(draft)); setDirty(true); }}>用草稿替换</button>}
+          {draft && (!empty || dirty) && <button className="ghost sm" onClick={() => { setEditor(draftEditor(draft)); setDirty(true); }}>{q.replaceWithDraftBtn}</button>}
           <button className={empty && !draft ? "primary" : "ghost"} disabled={busy !== null || drafting} onClick={() => void preview()}>
-            {busy === "preview" ? <Wait inButton>正在准备…</Wait> : drafting ? <Wait inButton>正在起草…</Wait> : empty && !draft ? "让模型起草" : "重新起草"}
+            {busy === "preview" ? <Wait inButton>{q.preparingBtn}</Wait> : drafting ? <Wait inButton>{q.draftingBtn}</Wait> : empty && !draft ? q.letModelDraftBtn : q.redraftBtn}
           </button>
         </div>
         {draft?.warnings.map((w) => <p key={w} className="tag">{w}</p>)}
@@ -292,8 +324,8 @@ export function QueryTab({ topicId, active, onSaved }: { topicId: string; active
       <SuggestedVenues venues={view.suggested_venues} />
       <div ref={errorLine} className={`hint-line${error ? " bad" : ""}`} role="alert">{error}</div>
       <div className="dialog-actions" style={{ justifyContent: "flex-start" }}>
-        <button className="primary" disabled={busy !== null || !editor} onClick={() => void save()}>{busy === "save" ? <Wait inButton>正在保存…</Wait> : active ? "保存" : "保存并启用"}</button>
-        {!active && <span className="tag">启用后每天检索这个课题的新论文，初筛按你配置的模型计费，受每日预算限制。</span>}
+        <button className="primary" disabled={busy !== null || !editor} onClick={() => void save()}>{busy === "save" ? <Wait inButton>{q.savingBtn}</Wait> : active ? msg.common.save : q.saveAndEnableBtn}</button>
+        {!active && <span className="tag">{q.autoEnableHint}</span>}
       </div>
       {plan && <ConfirmDraft plan={plan} busy={busy === "start"} error={startError} onStart={() => void start(plan)} onClose={() => { setPlan(null); setStartError(null); }} />}
     </>

@@ -400,6 +400,13 @@ def test_http_model_settings_support_outline_alone_and_all_seven_tasks(model_ui,
     assert ui.peer.requests == [] and ui.harness.llm_calls() == before
 
 
+def test_http_model_settings_can_assign_principle(model_ui):
+    response = model_ui.client.put(SETTINGS, json=draft(tasks=["principle"]))
+    assert response.status_code == 200
+    assert next(task for task in response.json()["tasks"] if task["task"] == "principle")["ready"]
+    assert model_ui.runtime.snapshot().llm.routes["principle"].prompt.name == "principle"
+
+
 def test_probe_uses_requested_output_limit_field_and_rejects_unknown_names(model_ui):
     response = model_ui.client.post(SETTINGS + "/test", json=draft(max_tokens_field="max_tokens"))
     assert response.status_code == 200 and response.json()["ok"]

@@ -1,7 +1,8 @@
 import { FolderKanban, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { canvasApi, topicApi } from "./api";
 import type { BBox, CanvasNode, CanvasSummary } from "./canvas/types";
+import { useI18n } from "./i18n";
 import { paths } from "./router";
 import type { TopicSummary } from "./topicView";
 import { Modal, SpaLink } from "./ui";
@@ -59,7 +60,7 @@ export async function placeExcerptOnCanvas(
 }
 
 export function CanvasPickerModal({
-  title = "选一个研究台面",
+  title,
   preferredTopicId,
   preview,
   onSelect,
@@ -71,6 +72,7 @@ export function CanvasPickerModal({
   onSelect: (canvas: Pick<CanvasSummary, "id" | "question">) => Promise<void> | void;
   onClose: () => void;
 }) {
+  const { msg, t } = useI18n();
   const [topics, setTopics] = useState<TopicSummary[]>([]);
   const [options, setOptions] = useState<CanvasOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,6 +81,8 @@ export function CanvasPickerModal({
   const [creating, setCreating] = useState(false);
   const [topicId, setTopicId] = useState(preferredTopicId ?? "");
   const [question, setQuestion] = useState("");
+  const loadFailedRef = useRef(msg.canvasPicker.loadFailed);
+  loadFailedRef.current = msg.canvasPicker.loadFailed;
 
   useEffect(() => {
     let alive = true;
@@ -88,7 +92,7 @@ export function CanvasPickerModal({
       .then(async (topicList) => {
         if (!alive) return;
         setTopics(topicList);
-        setTopicId((prev) => (prev && topicList.some((t) => t.id === prev) ? prev : preferredTopicId && topicList.some((t) => t.id === preferredTopicId) ? preferredTopicId : topicList[0]?.id ?? ""));
+        setTopicId((prev) => (prev && topicList.some((tp) => tp.id === prev) ? prev : preferredTopicId && topicList.some((tp) => tp.id === preferredTopicId) ? preferredTopicId : topicList[0]?.id ?? ""));
         const lists = await Promise.all(
           topicList.map(async (topic) => ({
             topic,
@@ -104,7 +108,7 @@ export function CanvasPickerModal({
         setOptions(rows);
       })
       .catch((cause: unknown) => {
-        if (alive) setError(cause instanceof Error ? cause.message : "研究台面加载失败");
+        if (alive) setError(cause instanceof Error ? cause.message : loadFailedRef.current);
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -121,7 +125,7 @@ export function CanvasPickerModal({
     try {
       await onSelect(canvas);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "放到研究台面失败");
+      setError(cause instanceof Error ? cause.message : msg.canvasPicker.placeFailed);
       setBusyId(null);
     }
   };
@@ -135,50 +139,50 @@ export function CanvasPickerModal({
       const created = await canvasApi.create(topicId, q, []);
       await onSelect({ id: created.id, question: created.question });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "新建研究台面失败");
+      setError(cause instanceof Error ? cause.message : msg.canvasPicker.createFailed);
       setCreating(false);
     }
   };
 
   return (
-    <Modal title={title} onClose={onClose} width={520}>
-      {preview && <blockquote className="author" style={{ marginBottom: 12 }}>“{preview}”</blockquote>}
-      {loading && <Wait>正在加载研究台面…</Wait>}
+    <Modal title={title ?? msg.canvasPicker.title} onClose={onClose} width={520}>
+      {preview && <blockquote className="author" style={{ marginBottom: 12 }}>{t(msg.canvas.quoteWrap, { quote: preview })}</blockquote>}
+      {loading && <Wait>{msg.canvasPicker.loading}</Wait>}
       {error && <div className="error-banner" role="alert" style={{ marginBottom: 10, borderRadius: 8 }}>{error}</div>}
       {!loading && options.length > 0 && (
-        <div className="canvas-pick-list" role="list" aria-label="已有研究台面">
+        <div className="canvas-pick-list" role="list" aria-label={msg.canvasPicker.listAria}>
           {options.map(({ canvas, topicName }) => (
             <button key={canvas.id} type="button" className="canvas-pick-item" disabled={busyId !== null || creating}
               onClick={() => void choose(canvas)}>
               <FolderKanban size={15} aria-hidden />
               <div className="canvas-pick-main">
                 <div className="canvas-pick-q">{canvas.question}</div>
-                <div className="canvas-pick-meta">{topicName} · {canvas.papers} 篇论文 · {canvas.notes} 条想法</div>
+                <div className="canvas-pick-meta">{t(msg.canvasPicker.itemMeta, { topic: topicName, papers: canvas.papers, notes: canvas.notes })}</div>
               </div>
             </button>
           ))}
         </div>
       )}
       {!loading && topics.length === 0 && (
-        <p className="tag">还没有课题。<SpaLink href={paths.topics}>先去新建一个课题</SpaLink>，再创建研究台面。</p>
+        <p className="tag">{msg.canvasPicker.noTopicsPrefix}<SpaLink href={paths.topics}>{msg.canvasPicker.noTopicsLink}</SpaLink>{msg.canvasPicker.noTopicsSuffix}</p>
       )}
       {!loading && topics.length > 0 && (
         <div className="canvas-pick-new">
-          <div className="lbl" style={{ marginTop: options.length > 0 ? 14 : 0 }}>新建研究台面</div>
+          <div className="lbl" style={{ marginTop: options.length > 0 ? 14 : 0 }}>{msg.canvasPicker.newHeading}</div>
           {topics.length > 1 && (
-            <select className="pick" style={{ width: "100%", marginBottom: 8 }} aria-label="所属课题" value={topicId}
+            <select className="pick" style={{ width: "100%", marginBottom: 8 }} aria-label={msg.canvasPicker.topicAria} value={topicId}
               onChange={(e) => setTopicId(e.target.value)} disabled={creating || busyId !== null}>
               {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
             </select>
           )}
           <div className="canvas-pick-row">
             <input className="field" value={question} onChange={(e) => setQuestion(e.target.value)}
-              placeholder="这组论文要弄清楚什么问题？" maxLength={300}
+              placeholder={msg.canvasPicker.questionPlaceholder} maxLength={300}
               onKeyDown={(e) => { if (e.key === "Enter" && question.trim()) void createAndChoose(); }}
               disabled={creating || busyId !== null} />
             <button type="button" className="primary sm" disabled={!question.trim() || !topicId || creating || busyId !== null}
               onClick={() => void createAndChoose()}>
-              <Plus size={14} aria-hidden />{creating ? "创建中…" : "新建并放入"}
+              <Plus size={14} aria-hidden />{creating ? msg.canvasPicker.creatingBtn : msg.canvasPicker.createBtn}
             </button>
           </div>
         </div>

@@ -1,4 +1,4 @@
-"""综述骨架模型独立可选，模型设置可以一次选择全部八个任务。"""
+"""综述骨架模型独立可选，模型设置可以一次选择所有任务。"""
 
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -61,11 +61,12 @@ def test_model_settings_accept_outline_alone_or_all_tasks():
             input_price=0, output_price=0,
         )  # fmt: skip
         assert body.draft().tasks == tuple(tasks)
-    assert len(TASKS) == 13 and TASKS[-7:] == (
+    assert len(TASKS) == 14 and TASKS[-8:] == (
         "outline",
         "relate",
         "draft",
         "guide",
+        "principle",
         "evaluate",
         "profile",
         "review",
@@ -109,7 +110,7 @@ def test_outline_preparation_sets_only_selected_route_and_settings_show_readines
     assert all(candidate.llm.tasks[name] == task for name, task in old_tasks.items())
     view = settings_view(candidate, NoSecrets(), protocols, {"outline"})
     assert {task.task for task in view.tasks if task.ready} == {"outline"}
-    assert len(view.tasks) == 13
+    assert len(view.tasks) == 14
 
 
 def test_old_llm_configuration_builds_without_outline_or_its_prompt(tmp_path):

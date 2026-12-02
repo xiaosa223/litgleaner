@@ -4,6 +4,7 @@
 import { FontCharset, ignore, type PdfEngine } from "@embedpdf/models";
 import type { FontFallbackConfig } from "@embedpdf/engines/pdfium-worker-engine";
 import pdfiumWasmUrl from "@embedpdf/pdfium/pdfium.wasm?url";
+import { getUILanguage, MESSAGES } from "../i18n/helpers.ts";
 
 /** 打过补丁的 worker 引擎暴露了初始化握手。 */
 type WorkerPdfEngine = PdfEngine & {
@@ -56,7 +57,7 @@ async function waitWorkerReady(engine: WorkerPdfEngine, signal: AbortSignal): Pr
     await Promise.race([
       engine.whenReady().toPromise(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("PDF 引擎的 worker 启动超时")), WORKER_READY_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new Error(MESSAGES[getUILanguage()].reader.pdfWorkerTimeout)), WORKER_READY_TIMEOUT_MS);
         onAbort = () => reject(signal.reason);
         signal.addEventListener("abort", onAbort, { once: true });
       }),

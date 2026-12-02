@@ -19,6 +19,7 @@ TASKS = {
     "relate",
     "draft",
     "guide",
+    "principle",
     "evaluate",
     "profile",
     "review",

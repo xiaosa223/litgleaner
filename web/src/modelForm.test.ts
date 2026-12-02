@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyGateway, applyPreset, catalogSource, chooseModel, probeCeiling, emptyForm, formFromSettings, probeText, taskSummary, toBody, USER_INITIATED_TASKS, type ModelSettingsView } from "./modelForm.ts";
+import {
+  applyGateway, applyPreset, catalogSource, chooseModel, probeCeiling, emptyForm, formFromSettings,
+  localizedTasks, probeText, taskSummary, toBody, USER_INITIATED_TASKS, type ModelSettingsView,
+} from "./modelForm.ts";
 
 const filled = () => ({
   ...applyPreset(emptyForm(), "deepseek"),
@@ -40,7 +43,8 @@ test("合法表单转成接口请求体：去空白、数字化，默认所有�
   assert.equal(result.body.api_key, "sk-test-1234");
   assert.equal(result.body.input_price, 0.3);
   assert.equal(result.body.daily_budget_usd, 2);
-  assert.equal(result.body.tasks.length, 13);
+  assert.equal(result.body.tasks.length, 14);
+  assert.ok(result.body.tasks.includes("principle"));
   assert.equal(result.body.base_url, "https://api.deepseek.com/v1");
   assert.equal(result.body.max_tokens_field, "max_tokens");
 });
@@ -193,4 +197,85 @@ test("ChatGPT 订阅预设只选主动任务并拦截后台任务；Magpie 预�
   assert.equal(gw.baseUrl, "http://127.0.0.1:3425/v1");
   assert.equal(gw.apiKey, "magpie-litgleaner");
   assert.equal(gw.maxTokensField, "max_tokens");
+});
+
+test("principle 任务纳入本地化列表、主动任务及 task_budgets_usd.principle 校验", () => {
+  assert.ok(USER_INITIATED_TASKS.includes("principle"));
+  assert.ok(localizedTasks("zh-CN").some((item) => item.task === "principle"));
+  assert.ok(localizedTasks("en").some((item) => item.task === "principle" && /Principle/i.test(item.label)));
+
+  const cg = applyPreset(emptyForm(), "chatgpt_plan");
+  assert.ok(cg.tasks.includes("principle"));
+  assert.ok(toBody({ ...cg, model: "gpt-5.4" }).ok);
+
+  const untouched = toBody(filled());
+  assert.ok(untouched.ok);
+  if (untouched.ok) assert.equal(untouched.body.task_budgets_usd, undefined);
+
+  const setZero = toBody({ ...filled(), taskBudgets: { principle: "0" } });
+  assert.ok(setZero.ok);
+  if (setZero.ok) assert.deepEqual(setZero.body.task_budgets_usd, { principle: 0 });
+
+  const setCap = toBody({ ...filled(), taskBudgets: { principle: "0.75" } });
+  assert.ok(setCap.ok);
+  if (setCap.ok) assert.deepEqual(setCap.body.task_budgets_usd, { principle: 0.75 });
+
+  const cleared = toBody({ ...filled(), taskBudgets: { principle: "" } });
+  assert.ok(cleared.ok);
+  if (cleared.ok) assert.deepEqual(cleared.body.task_budgets_usd, { principle: null });
+
+  const uncheckedPrinciple = toBody({
+    ...filled(),
+    tasks: filled().tasks.filter((task) => task !== "principle"),
+    taskBudgets: { principle: "0.5" },
+  });
+  assert.ok(uncheckedPrinciple.ok);
+  if (uncheckedPrinciple.ok) assert.equal(uncheckedPrinciple.body.task_budgets_usd, undefined);
+
+  for (const bad of ["-0.1", "abc", "1e3", "Infinity"]) {
+    assert.equal(toBody({ ...filled(), taskBudgets: { principle: bad } }).ok, false, bad);
+  }
+});
+
+test("formFromSettings 回填 principle 单任务预算，并对 ChatGPT 订阅仅勾选允许任务", () => {
+  const withPrinciple: ModelSettingsView = {
+    ...settings,
+    tasks: [
+      ...settings.tasks,
+      { task: "principle", provider: "deepseek", model: "deepseek-chat", ready: true, demonstration: false, daily_budget_usd: 0.25 },
+    ],
+  };
+  const restored = formFromSettings(withPrinciple);
+  assert.equal(restored.taskBudgets.principle, "0.25");
+
+  const summaryEn = taskSummary(withPrinciple, "en");
+  const principleSummary = summaryEn.find((row) => row.task === "principle");
+  assert.ok(principleSummary);
+  assert.equal(principleSummary.status, "ready");
+  assert.equal(principleSummary.budget, 0.25);
+  assert.match(principleSummary.label, /Principle/i);
+
+  const subscriptionView: ModelSettingsView = {
+    providers: [
+      { name: "chatgpt_plan", protocol: "openai_chatgpt_plan", enabled: true, base_url: null, credential_set: true, credential_last_four: null, demonstration: false },
+    ],
+    tasks: [
+      { task: "ask", provider: "chatgpt_plan", model: "gpt-5.4", ready: true, demonstration: false, daily_budget_usd: null },
+      { task: "principle", provider: null, model: null, ready: false, demonstration: false, daily_budget_usd: 0.4 },
+      { task: "triage", provider: null, model: null, ready: false, demonstration: false, daily_budget_usd: null },
+    ],
+    protocols: ["openai_chatgpt_plan"],
+    daily_budget_usd: 2,
+    subscription_auth: {
+      provider_id: "chatgpt_plan",
+      logged_in: true,
+      login_in_progress: false,
+      error: null,
+      allowed_tasks: [...USER_INITIATED_TASKS],
+    },
+  };
+  const subForm = formFromSettings(subscriptionView);
+  assert.ok(subForm.tasks.includes("principle"));
+  assert.ok(!subForm.tasks.includes("triage"));
+  assert.equal(subForm.taskBudgets.principle, "0.4");
 });

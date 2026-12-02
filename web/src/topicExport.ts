@@ -1,3 +1,4 @@
+import { formatMessage, getUILanguage, MESSAGES, type UILanguage } from "./i18n/helpers.ts";
 import type { GoalLink } from "./types.ts";
 
 export type RelationKind =
@@ -29,15 +30,6 @@ export interface PaperRelation {
   source?: "model" | "user";
   feedback_id?: string | null;
 }
-
-export const RELATION_KIND_LABELS: Record<RelationKind, string> = {
-  extends: "扩展了前作",
-  uses_method_of: "沿用对方方法",
-  compares_with: "实验对比",
-  contradicts: "结论相悖",
-  similar_approach: "思路相近",
-  same_problem: "研究同一问题",
-};
 
 export interface ReferenceAlias {
   scheme: string;
@@ -177,13 +169,6 @@ export interface SeminarQuestion {
   answer: ExtractionEvidence | null;
 }
 
-export const FACET_LABELS: Record<FacetKind, string> = {
-  goal: "研究目标",
-  innovation: "核心创新",
-  method: "关键方法",
-  result: "实验结果",
-};
-
 export function facetMarkClass(kind: FacetKind): string {
   return kind === "innovation" ? "hl hl-novelty" : `hl hl-${kind}`;
 }
@@ -303,24 +288,37 @@ export interface OutlineView {
   stale_reasons: string[];
 }
 
-export function relationPhrase(kind: RelationKind, direction: RelationDirection): string {
-  if (kind === "extends") return direction === "incoming" ? "后来扩展了本文" : "本文扩展了它";
-  if (kind === "uses_method_of") return direction === "incoming" ? "使用了本文的方法" : "使用了它的方法";
-  if (kind === "compares_with") return direction === "incoming" ? "在实验里与本文对比" : "本文与它作了对比";
-  if (kind === "contradicts") return "结论相悖";
-  if (kind === "similar_approach") return "思路相近";
-  return "研究同一问题";
+export function relationPhrase(
+  kind: RelationKind,
+  direction: RelationDirection,
+  ui: UILanguage = getUILanguage(),
+): string {
+  const d = MESSAGES[ui].panel.guideTab.relationDirection;
+  if (kind === "extends") return direction === "incoming" ? d.extendsIn : d.extendsOut;
+  if (kind === "uses_method_of") return direction === "incoming" ? d.usesIn : d.usesOut;
+  if (kind === "compares_with") return direction === "incoming" ? d.comparesIn : d.comparesOut;
+  if (kind === "contradicts") return d.contradicts;
+  if (kind === "similar_approach") return d.similar_approach;
+  return d.same_problem;
 }
 
-export function cellSummary(extraction: Record<string, unknown> | null, key: string, limit = 3): string {
-  if (!extraction) return "未提取";
+export function cellSummary(
+  extraction: Record<string, unknown> | null,
+  key: string,
+  limit = 3,
+  ui: UILanguage = getUILanguage(),
+): string {
+  const e = MESSAGES[ui].topicExport;
+  if (!extraction) return e.notExtracted;
   const value = extraction[key];
   if (!value) return "—";
   if (Array.isArray(value)) {
     const texts = value
       .map((item) => (typeof item === "object" && item !== null && "text" in item ? String((item as { text: unknown }).text) : ""))
       .filter(Boolean);
-    return texts.length > 0 ? texts.slice(0, limit).join("；") + (texts.length > limit ? ` 等 ${texts.length} 项` : "") : "—";
+    if (texts.length === 0) return "—";
+    const head = texts.slice(0, limit).join(e.semicolonJoiner);
+    return texts.length > limit ? formatMessage(e.moreItems, { text: head, n: texts.length }) : head;
   }
   if (typeof value === "object" && "text" in value) return String((value as { text: unknown }).text);
   return typeof value === "string" ? value : "—";

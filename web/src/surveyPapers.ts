@@ -1,3 +1,5 @@
+import { getUILanguage, MESSAGES, type UILanguage } from "./i18n/helpers.ts";
+
 export type PaperState = "queued" | "running" | "done" | "dropped" | "failed" | "waiting";
 
 export interface PaperProgress {
@@ -14,18 +16,25 @@ export interface PaperProgress {
 export interface FulltextCount { provider: string; count: number }
 export interface Attention { provider: string; message: string; paper_id: string | null; since: string }
 
-export const STAGES: { key: string; label: string }[] = [
-  { key: "triage", label: "初筛" }, { key: "acquire", label: "取全文" }, { key: "parse", label: "解析" },
-  { key: "extract", label: "提炼" }, { key: "assess", label: "评估" }, { key: "score", label: "评分" },
-];
+const STAGE_KEYS = ["triage", "acquire", "parse", "extract", "assess", "score"] as const;
 
-const PROVIDERS: Record<string, string> = {
-  unpaywall: "开放获取（Unpaywall）", openaire: "OpenAIRE", openalex: "OpenAlex", semantic_scholar: "Semantic Scholar", arxiv: "arXiv",
-  europe_pmc: "Europe PMC", zenodo: "Zenodo", core: "CORE", crossref_tdm: "Crossref TDM",
-  academic_browser: "拾穗学术浏览器", instsci: "InstSci", zotero: "Zotero", browser: "当前浏览器", user: "你上传的", missing: "无 PDF",
+const CATALOG_PROVIDER_NAMES: Record<string, string> = {
+  openaire: "OpenAIRE",
+  openalex: "OpenAlex",
+  semantic_scholar: "Semantic Scholar",
+  arxiv: "arXiv",
+  europe_pmc: "Europe PMC",
+  zenodo: "Zenodo",
+  core: "CORE",
+  crossref_tdm: "Crossref TDM",
+  instsci: "InstSci",
+  zotero: "Zotero",
 };
 
-export const providerLabel = (name: string): string => PROVIDERS[name] ?? name;
+export function providerLabel(name: string, ui: UILanguage = getUILanguage()): string {
+  const localized = MESSAGES[ui].survey.papers.providers as Record<string, string>;
+  return localized[name] ?? CATALOG_PROVIDER_NAMES[name] ?? name;
+}
 
 export type PaperFilter = "all" | "dropped" | "failed" | string;
 
@@ -44,25 +53,37 @@ export function shownPapers(papers: PaperProgress[], filter: PaperFilter): Paper
     .map(({ paper }) => paper);
 }
 
-export function paperFilters(papers: PaperProgress[]): { key: PaperFilter; label: string; count: number }[] {
-  const groups = [...STAGES, { key: "dropped", label: "未通过初筛" }, { key: "failed", label: "失败" }]
-    .map(({ key, label }) => ({ key, label, count: papers.filter((p) => matches(p, key)).length }))
+export function paperFilters(
+  papers: PaperProgress[],
+  ui: UILanguage = getUILanguage(),
+): { key: PaperFilter; label: string; count: number }[] {
+  const p = MESSAGES[ui].survey.papers;
+  const stageRows = STAGE_KEYS.map((key) => ({ key, label: p.stages[key] }));
+  const groups = [...stageRows, { key: "dropped", label: p.filterDropped }, { key: "failed", label: p.filterFailed }]
+    .map(({ key, label }) => ({ key, label, count: papers.filter((item) => matches(item, key)).length }))
     .filter((group) => group.count > 0);
-  return [{ key: "all", label: "全部", count: papers.length }, ...groups];
+  return [{ key: "all", label: p.filterAll, count: papers.length }, ...groups];
 }
 
 export type TrailState = "done" | "todo" | PaperState;
 
-export function stageTrail(paper: PaperProgress): { stage: string; label: string; state: TrailState }[] {
-  const at = STAGES.findIndex((s) => s.key === paper.stage);
-  return STAGES.map(({ key, label }, index) => ({
-    stage: key, label, state: index < at ? "done" : index === at ? paper.state : "todo",
+export function stageTrail(
+  paper: PaperProgress,
+  ui: UILanguage = getUILanguage(),
+): { stage: string; label: string; state: TrailState }[] {
+  const stages = MESSAGES[ui].survey.papers.stages;
+  const at = STAGE_KEYS.findIndex((key) => key === paper.stage);
+  return STAGE_KEYS.map((key, index) => ({
+    stage: key, label: stages[key], state: index < at ? "done" : index === at ? paper.state : "todo",
   }));
 }
 
-export function fulltextSegments(counts: FulltextCount[]): { provider: string; label: string; count: number; share: number }[] {
+export function fulltextSegments(
+  counts: FulltextCount[],
+  ui: UILanguage = getUILanguage(),
+): { provider: string; label: string; count: number; share: number }[] {
   const total = counts.reduce((sum, c) => sum + c.count, 0);
   return counts.filter((c) => c.count > 0)
     .sort((a, b) => Number(a.provider === "missing") - Number(b.provider === "missing") || b.count - a.count)
-    .map((c) => ({ provider: c.provider, label: providerLabel(c.provider), count: c.count, share: total ? c.count / total : 0 }));
+    .map((c) => ({ provider: c.provider, label: providerLabel(c.provider, ui), count: c.count, share: total ? c.count / total : 0 }));
 }

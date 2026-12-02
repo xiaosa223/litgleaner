@@ -9,6 +9,7 @@ from litgleaner.application.stale_facts import (
 )
 from litgleaner.application.stale_inputs import StaleInputs
 from litgleaner.application.stale_language import check_answers, check_translations
+from litgleaner.application.stale_learning import check_learning
 from litgleaner.application.stale_relations import check_relations
 from litgleaner.application.stale_topics import check_maps, check_outlines
 from litgleaner.domain.stale import StaleReport
@@ -24,6 +25,7 @@ def report(ctx: AppContext) -> StaleReport:
                 *check_scores(basis),
                 *check_translations(basis),
                 *check_answers(basis),
+                *check_learning(basis),
                 *check_maps(basis),
                 *check_outlines(basis),
                 *check_embeddings(basis),

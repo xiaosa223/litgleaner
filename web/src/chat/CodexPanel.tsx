@@ -1,6 +1,7 @@
 import { MessageSquarePlus } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
+import { useI18n } from "../i18n";
 import type { QaAttachment, QaScope, QaSelection } from "../qa";
 import { readPref, writePref } from "../prefs";
 import { useToast } from "../ui";
@@ -9,13 +10,6 @@ import { Composer } from "./Composer";
 import { ModelPicker } from "./ModelPicker";
 import { codexAccept, codexAttachments, readCodexAttachment, type CodexItem, type CodexModel, type CodexSnapshot } from "./codexTypes";
 
-const ITEM_LABEL: Record<string, string> = {
-  plan: "计划", reasoning: "思考摘要", commandExecution: "命令执行",
-  mcpToolCall: "工具调用", fileChange: "文件修改", webSearch: "检索", collabAgentToolCall: "子 Agent",
-};
-const ITEM_STATUS: Record<string, string> = {
-  inProgress: "进行中", completed: "完成", failed: "失败", declined: "已拒绝",
-};
 const INITIAL: CodexSnapshot = { items: [], running: false, can_control: false, status: "idle", notice: null, approvals: [] };
 
 type Recent = { id: string; title: string };
@@ -27,11 +21,14 @@ function recentSessions(key: string): Recent[] {
 }
 
 function EventItem({ item }: { item: CodexItem }) {
+  const { msg } = useI18n();
+  const kinds = msg.chat.codex.itemKinds as Record<string, string>;
+  const statuses = msg.chat.codex.itemStatuses as Record<string, string>;
   if (item.kind === "userMessage") return <div className="chat-user">{item.text}</div>;
   if (item.kind === "agentMessage") return <div className="chat-answer codex-text">{item.text}</div>;
   return (
     <details className="codex-event" open={item.kind === "plan" ? true : undefined}>
-      <summary>{ITEM_LABEL[item.kind]}{item.status && ITEM_STATUS[item.status] ? ` · ${ITEM_STATUS[item.status]}` : ""}</summary>
+      <summary>{kinds[item.kind] ?? item.kind}{item.status && statuses[item.status] ? ` · ${statuses[item.status]}` : ""}</summary>
       {item.text && <pre>{item.text}</pre>}
     </details>
   );
@@ -41,6 +38,12 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
   scope: QaScope; quote: QaSelection | null; onClearQuote: (() => void) | null;
   scopeSwitch?: ReactNode; switchMode: ReactNode;
 }) {
+  const { ui, msg } = useI18n();
+  const c = msg.chat.codex;
+  const noModelsRef = useRef(c.noModelsError);
+  noModelsRef.current = c.noModelsError;
+  const connectFallbackRef = useRef(c.connectErrorFallback);
+  connectFallbackRef.current = c.connectErrorFallback;
   const scopeKey = scope.scope === "canvas" ? `canvas:${scope.canvasId}` : scope.scope;
   const key = `codex:sessions:${scopeKey}`;
   const currentKey = `codex:current:${scopeKey}`;
@@ -76,9 +79,9 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
     void api.codexModels().then((entries) => {
       if (disposed) return;
       setModels(entries);
-      if (!entries.length) setCatalogError("Codex 未返回可选模型，请检查本机配置");
+      if (!entries.length) setCatalogError(noModelsRef.current);
     }).catch((error: unknown) => {
-      if (!disposed) setCatalogError(message(error));
+      if (!disposed) setCatalogError(message(error, connectFallbackRef.current));
     });
     return () => { disposed = true; };
   }, [reloadCatalog]);
@@ -97,7 +100,7 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
         timer = setTimeout(load, next.running ? 450 : 1500);
       } catch (error) {
         if (controller.signal.aborted || sessionRef.current !== session) return;
-        setReadError(message(error));
+        setReadError(message(error, connectFallbackRef.current));
         setLoading(false);
         if (!(error instanceof ApiError && error.status === 404)) timer = setTimeout(load, 2000);
       }
@@ -123,7 +126,7 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
     const text = draft.trim();
     if (!text || !model || pending.current || loading || readError || (view.running && !view.can_control)) return;
     if (view.running && (attachments.length || quote)) {
-      toast("运行中可追加文字，附件和论文选区可在下一轮发送");
+      toast(c.steerAttachmentNotice);
       return;
     }
     pending.current = true;
@@ -151,7 +154,7 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
       }
       if (currentDraft.current.trim() === text) setDraft("");
     } catch (error) {
-      toast(message(error));
+      toast(message(error, c.connectErrorFallback));
     } finally {
       pending.current = false;
       setWorking(false);
@@ -163,7 +166,7 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
     try {
       await action(session);
     } catch (error) {
-      toast(message(error));
+      toast(message(error, c.connectErrorFallback));
     }
   }
 
@@ -171,11 +174,11 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
     <div className="chat codex-panel">
       <div className="chat-head">
         {scopeSwitch}
-        <select className="chat-title" value={session ?? ""} aria-label="Codex 会话" disabled={working} onChange={(event) => choose(event.target.value || null)}>
-          <option value="">新会话</option>
+        <select className="chat-title" value={session ?? ""} aria-label={c.sessionSelectAria} disabled={working} onChange={(event) => choose(event.target.value || null)}>
+          <option value="">{c.newSessionOption}</option>
           {recent.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
         </select>
-        <button className="ghost iconbtn" aria-label="新建 Codex 会话" title="新建 Codex 会话" disabled={working || !session} onClick={() => choose(null)}>
+        <button className="ghost iconbtn" aria-label={c.newSessionBtn} title={c.newSessionBtn} disabled={working || !session} onClick={() => choose(null)}>
           <MessageSquarePlus size={15} aria-hidden />
         </button>
         {switchMode}
@@ -183,35 +186,35 @@ export function CodexPanel({ scope, quote, onClearQuote, scopeSwitch, switchMode
       <div className="chat-scroll">
         <div className="chat-stream">
           {!loading && !view.items.length && !view.running && !readError && (
-            <div className="chat-empty"><h3>交给 Codex 的研究任务</h3><p>可以读取附件、检索文库，并在当前会话继续追问。</p></div>
+            <div className="chat-empty"><h3>{c.emptyTitle}</h3><p>{c.emptyDesc}</p></div>
           )}
-          {loading && <div className="tag" role="status">正在读取 Codex 会话…</div>}
+          {loading && <div className="tag" role="status">{c.loadingSession}</div>}
           {view.items.map((item) => <EventItem key={item.id} item={item} />)}
-          {view.running && <div className="tag" role="status">{view.status === "starting" ? "正在启动 Codex…" : "Codex 正在处理"}</div>}
-          {view.status === "interrupted" && <div className="tag" role="status">已停止</div>}
+          {view.running && <div className="tag" role="status">{view.status === "starting" ? c.statusStarting : c.statusRunning}</div>}
+          {view.status === "interrupted" && <div className="tag" role="status">{c.statusInterrupted}</div>}
           {view.approvals.map((approval) => (
             <div className="chat-system codex-approval" key={approval.id}>
-              <strong>{approval.allow ? "Codex 请求修改工作区文件" : "Codex 请求额外权限"}</strong>
+              <strong>{approval.allow ? c.approvalModifyTitle : c.approvalPermissionTitle}</strong>
               {approval.detail && <pre>{approval.detail}</pre>}
               <div>
-                {approval.allow && <button className="chat-retry-btn" onClick={() => void control((id) => api.decideCodexApproval(id, approval.id, true))}>允许本次</button>}
-                <button className="chat-retry-btn" onClick={() => void control((id) => api.decideCodexApproval(id, approval.id, false))}>拒绝</button>
+                {approval.allow && <button className="chat-retry-btn" onClick={() => void control((id) => api.decideCodexApproval(id, approval.id, true))}>{c.approvalAllowOnce}</button>}
+                <button className="chat-retry-btn" onClick={() => void control((id) => api.decideCodexApproval(id, approval.id, false))}>{c.approvalDeny}</button>
               </div>
             </div>
           ))}
           {(readError || view.notice) && <div className="chat-system" role="alert">{readError ?? view.notice}</div>}
-          {catalogError && <div className="chat-system" role="alert">{catalogError}<button className="chat-retry-btn" onClick={() => setReloadCatalog((value) => value + 1)}>重试连接</button></div>}
+          {catalogError && <div className="chat-system" role="alert">{catalogError}<button className="chat-retry-btn" onClick={() => setReloadCatalog((value) => value + 1)}>{c.retryCatalogBtn}</button></div>}
           <div ref={end} />
         </div>
       </div>
       <Composer draft={draft} onDraft={(value) => { currentDraft.current = value; setDraft(value); }} onSend={() => void submit()}
         sending={working} sendDisabled={!model || loading || Boolean(readError) || (view.running && !view.can_control)}
         quote={quote} onClearQuote={onClearQuote} attachments={attachments} onAttachments={setAttachments}
-        inputRef={input} readAttachment={(file) => readCodexAttachment(file, model?.images ?? false)} acceptFiles={codexAccept(model?.images ?? false)}
+        inputRef={input} readAttachment={(file) => readCodexAttachment(file, model?.images ?? false, ui)} acceptFiles={codexAccept(model?.images ?? false)}
         onStop={view.can_control ? () => void control(api.stopCodexTurn) : undefined}
-        placeholder={view.running ? "追加指令…" : "描述要交给 Codex 的任务"}
-        note={scope.scope === "paper" ? "本轮提供当前论文和选区，可按需检索文库" : "Codex 可按需检索文库"}
-        controls={<ModelPicker view={codexPickerView(models, model, effort)} label="Codex 模型" disabled={!model || view.running || working}
+        placeholder={view.running ? c.placeholderSteer : c.placeholderNew}
+        note={scope.scope === "paper" ? c.notePaper : c.noteGeneral}
+        controls={<ModelPicker view={codexPickerView(models, model, effort)} label={c.modelLabel} disabled={!model || view.running || working}
           onChoose={async (choice) => { setModel(choice.model ?? ""); setEffort(choice.effort ?? ""); }} />} />
     </div>
   );
@@ -230,6 +233,6 @@ function codexPickerView(models: CodexModel[], model: CodexModel | undefined, ef
   };
 }
 
-function message(error: unknown): string {
-  return error instanceof ApiError ? error.message : "暂时无法连接 Codex，请稍后重试";
+function message(error: unknown, fallback: string): string {
+  return error instanceof ApiError ? error.message : fallback;
 }

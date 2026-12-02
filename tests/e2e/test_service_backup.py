@@ -4,14 +4,21 @@ import logging
 import threading
 from dataclasses import replace
 from datetime import timedelta
+from unittest.mock import Mock
 
 import httpx
+import pytest
 from typer.testing import CliRunner
 
 import litgleaner.service as service_module
+from litgleaner import bootstrap
+from litgleaner.adapters.blobstore.s3 import S3BlobStore
+from litgleaner.adapters.images.compat_image import CompatImageGenerator
 from litgleaner.cli import app
 from litgleaner.cli_shared import try_run_lock
+from litgleaner.domain.errors import ConfigError, TransientError
 from litgleaner.infra.config import load_config
+from litgleaner.ports.blobstore import BlobStore
 from litgleaner.service import Service
 from tests.e2e.conftest import Harness, paper
 
@@ -22,6 +29,47 @@ def running(harness: Harness) -> Service:
 
 def daily_files(harness: Harness):
     return tuple(load_config(harness.root / "config").backup_dir.glob("*-daily*.db"))
+
+
+def test_service_stop_closes_blob_transport(harness: Harness):
+    closed = []
+
+    class Transport(httpx.MockTransport):
+        def close(self):
+            closed.append(True)
+
+    def unexpected(_request):
+        raise AssertionError("stop must not request remote storage")
+
+    blobs = S3BlobStore(
+        {"bucket": "papers", "endpoint_url": "https://objects.invalid"},
+        access_key_id="access",
+        secret_access_key="offline-secret",
+        transport=Transport(unexpected),
+    )
+    Service(load_config(harness.root / "config"), replace(harness.ctx, blobs=blobs)).stop()
+    assert closed == [True]
+
+
+def test_service_stop_closes_image_transport(harness: Harness):
+    transport = httpx.MockTransport(lambda _: httpx.Response(503))
+    transport.close = Mock()
+    images = CompatImageGenerator(
+        {"base_url": "https://images.invalid/v1", "model": "offline"}, transport=transport
+    )
+    with pytest.raises(TransientError):
+        images.generate_frame("frame")
+    Service(load_config(harness.root / "config"), replace(harness.ctx, images=images)).stop()
+    transport.close.assert_called_once_with()
+
+
+def test_failed_context_assembly_closes_blobstore(harness: Harness, monkeypatch):
+    blobs = Mock(spec=BlobStore)
+    monkeypatch.setattr(bootstrap.bootstrap_args, "build_blobstore", lambda _config: blobs)
+    monkeypatch.setattr(bootstrap, "build_llm", Mock(side_effect=ConfigError("invalid model")))
+    with pytest.raises(ConfigError, match="invalid model"):
+        bootstrap.build_context(load_config(harness.root / "config"))
+    blobs.close.assert_called_once_with()
 
 
 def test_first_backup_and_restart_preserve_database_and_do_not_call_models(harness: Harness):

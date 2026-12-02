@@ -1,3 +1,5 @@
+import { getUILanguage, MESSAGES, type UILanguage } from "./i18n/helpers.ts";
+
 export type ExtensionMessage = {
   type: string;
   requestId?: string;
@@ -39,18 +41,22 @@ export function watchBrowserAccess(update: (access: BrowserAccess) => void): () 
   };
 }
 
-export const PAIRING_HINT = "请在当前拾穗页面打开浏览器扩展，选择「绑定当前拾穗」。同一数据目录绑定一次即可，浏览器重启或端口变化后会自动恢复。";
-export const INSTALL_HINT = "在浏览器扩展管理中加载或重新加载 web/browser-extension（0.4.0），然后刷新拾穗。";
+export const pairingHint = (ui: UILanguage = getUILanguage()): string =>
+  MESSAGES[ui].browserBridge.pairingHint;
 
-export function attentionText(reason: string | null): string {
-  if (reason === "verify") return "PDF 未通过 DOI 或标题核对，请确认原文。";
-  if (reason === "no-pdf") return "未找到可用的原文 PDF。";
-  if (reason === "too-large") return "原文超过自动下载大小上限。";
-  if (reason === "site-access") return "网站需要授权或登录，请打开原文标签页。";
-  if (reason === "sign-in") return "网站未提供原文。需要学校登录时，完成登录后会自动继续。";
-  if (reason === "closed") return "原文标签页已关闭。";
-  if (reason === "prepare") return "扩展未能打开论文页。";
-  if (reason === "timeout") return "等待超时。";
-  if (reason === "unconfirmed") return "未能确认入库结果。";
-  return "拾穗在后台下载并核对 PDF，请保留本页。";
+export const installHint = (ui: UILanguage = getUILanguage()): string =>
+  MESSAGES[ui].browserBridge.installHint;
+
+export function attentionText(reason: string | null, ui: UILanguage = getUILanguage()): string {
+  const m = MESSAGES[ui].browserBridge;
+  if (reason === "verify") return m.reasonVerify;
+  if (reason === "no-pdf") return m.reasonNoPdf;
+  if (reason === "too-large") return m.reasonTooLarge;
+  if (reason === "site-access") return m.reasonSiteAccess;
+  if (reason === "sign-in") return m.reasonSignIn;
+  if (reason === "closed") return m.reasonClosed;
+  if (reason === "prepare") return m.reasonPrepare;
+  if (reason === "timeout") return m.reasonTimeout;
+  if (reason === "unconfirmed") return m.reasonUnconfirmed;
+  return m.reasonDefault;
 }

@@ -31,18 +31,6 @@ import { useGuide } from "./useGuide";
 import { currentPage, useReadingPosition } from "./useReadingPosition";
 import { Wait } from "./Wait";
 
-const KEYS: [string, string][] = [
-  ["选中文字", "翻译、高亮、记笔记"],
-  ["T", "原文 ↔ 上次用的翻译方式"],
-  ["1 / 2", "原版视图 / 段落视图"],
-  ["+ / - / 0", "原版视图放大 / 缩小 / 适宽"],
-  ["[ / ]", "收起或展开目录 / 侧栏"],
-  [`${MOD} F`, "原版 PDF 页内查找"],
-  [`${MOD} K`, "全库搜索"],
-  ["Esc", "关闭浮层；再按一次回到纯原文"],
-  ["?", "显示这张表"],
-];
-
 function locate(blocks: Block[], note: Annotation): Block | null {
   const same = (b: Block) => b.page === note.page && note.bbox !== null && b.bbox !== null && b.bbox.every((v, i) => v === note.bbox![i]);
   const quoted = (b: Block) => b.page === note.page && !!note.quote && b.text.replace(/\s+/g, " ").includes(note.quote);
@@ -51,7 +39,9 @@ function locate(blocks: Block[], note: Annotation): Block | null {
 
 export function Reader({ paperId }: { paperId: string }) {
   const toast = useToast();
-  const { msg } = useI18n();
+  const { ui, msg, t } = useI18n();
+  const openStatusErrorRef = useRef(msg.reader.openStatusError);
+  openStatusErrorRef.current = msg.reader.openStatusError;
   const [paperState, reload] = useAsync(() => api.paper(paperId), [paperId]);
   const paper = paperState.state === "ready" ? paperState.data : null;
   // 明确登记首次打开，不依赖翻页或滚动；失败保留提示，再次打开时可重试。
@@ -59,13 +49,13 @@ export function Reader({ paperId }: { paperId: string }) {
     let active = true;
     void api.openPaper(paperId).then(
       () => { if (active) reload(); },
-      (error: unknown) => { if (active) toast(error instanceof Error ? error.message : "阅读状态保存失败，请重新打开重试"); },
+      (error: unknown) => { if (active) toast(error instanceof Error ? error.message : openStatusErrorRef.current); },
     );
     return () => { active = false; };
   }, [paperId, reload, toast]);
   const [parseTimedOut, setParseTimedOut] = useState(false);
   useEffect(() => setParseTimedOut(false), [paperId]);
-  const parsing = paper ? parseNote(paper, parseTimedOut) : null;
+  const parsing = paper ? parseNote(paper, parseTimedOut, ui) : null;
   const waiting = !!parsing?.waiting;
   const shownPaper = useRef(paper);
   shownPaper.current = paper;
@@ -156,8 +146,8 @@ export function Reader({ paperId }: { paperId: string }) {
   const toc = useColumn("toc", { docked: tocDocked, autoOpen: useMedia("(min-width: 1440px)"), yielding: showBilingual || showParallel });
   const panel = useColumn("assistant", { docked: useMedia("(min-width: 820px)"), autoOpen: useMedia("(min-width: 1024px)"), yielding: showBilingual || showParallel });
   const ask = (quote: string | null, page: number | null = null) => {
-    try { setAskQuote(selectForQa(quote, page)); }
-    catch (cause) { toast(cause instanceof Error ? cause.message : "无法引用这段选区"); return; }
+    try { setAskQuote(selectForQa(quote, page, ui)); }
+    catch (cause) { toast(cause instanceof Error ? cause.message : msg.reader.selectionTooLongError); return; }
     updateQuery({ side: "qa", ask: null });
     panel.show();
   };
@@ -180,8 +170,8 @@ export function Reader({ paperId }: { paperId: string }) {
     const clean = section.trim().toLowerCase();
     const match = blocks.find((b) => b.kind === "heading" && (b.text.toLowerCase().includes(clean) || clean.includes(b.text.trim().toLowerCase())));
     if (match) jumpTo(match, match.page);
-    else toast("未在目录中找到对应章节标题");
-  }, [blocks, jumpTo, toast]);
+    else toast(msg.reader.sectionNotFoundToast);
+  }, [blocks, jumpTo, toast, msg.reader.sectionNotFoundToast]);
 
   useEffect(() => {
     const update = () => setRequestedPage({ page: pageFromSearch(window.location.search) });
@@ -211,10 +201,10 @@ export function Reader({ paperId }: { paperId: string }) {
       await api.addAnnotation(paperId, {
         kind, body, quote: target.quote, page: target.page, bbox: target.block?.bbox ?? null, rects: kind === "highlight" ? target.rects : [],
       });
-      toast(kind === "highlight" ? "已高亮" : "已记到笔记");
+      toast(kind === "highlight" ? msg.reader.highlightedToast : msg.reader.notedToast);
       reload();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "保存失败");
+      toast(error instanceof Error ? error.message : msg.common.saveRetry);
     }
   };
 
@@ -235,7 +225,7 @@ export function Reader({ paperId }: { paperId: string }) {
     if (action === "ask") { sel.clear(); ask(sel.text, sel.page); return; }
     if (action === "note") { setNoteTarget(target); return; }
     if (action === "canvas") { sel.clear(); setCanvasTarget(target); return; }
-    if (action === "auto") { setAutoHl(true); toast("连续高亮已开启：选中即高亮，按 Esc 关闭"); }
+    if (action === "auto") { setAutoHl(true); toast(msg.reader.autoHighlightOnToast); }
     sel.clear();
     void create("highlight", target, null);
   };
@@ -293,7 +283,7 @@ export function Reader({ paperId }: { paperId: string }) {
       if (event.key === "Escape") {
         if (pdfSearch.open) { setPdfSearch((current) => ({ ...current, open: false })); return; }
         if (selection || popup) { setSelection(null); setPopup(null); return; }
-        if (autoHl) { setAutoHl(false); toast("已关闭连续高亮"); return; }
+        if (autoHl) { setAutoHl(false); toast(msg.reader.autoHighlightOffToast); return; }
         pure();
       }
     };
@@ -301,7 +291,7 @@ export function Reader({ paperId }: { paperId: string }) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  if (paperState.state === "loading") return <div className="view-msg"><Wait>正在加载…</Wait></div>;
+  if (paperState.state === "loading") return <div className="view-msg"><Wait>{msg.common.loading}</Wait></div>;
   if (paperState.state === "error") return <div className="view-msg">{paperState.message}</div>;
   const data = paperState.data;
   const facetItems = verifiedHighlights(data.extraction);
@@ -309,23 +299,34 @@ export function Reader({ paperId }: { paperId: string }) {
     chooseMode("off");
     setFacets(false);
     setOpen(new Set());
-    toast("已回到纯原文，可以随时重新打开各项增强");
+    toast(msg.reader.backToSourceToast);
   }
-  const STATUS_TEXT: Record<ReadingStatus, string> = { queued: "待读", reading: "在读", read: "已读", abandoned: "放弃" };
   const changeStatus = (next: ReadingStatus) => void api.setReading(paperId, next, data.reading?.position ?? undefined).then(
-    () => { toast(`已标为${STATUS_TEXT[next]}`); reload(); },
+    () => { toast(t(msg.paperCard.markedAsToast, { status: msg.panel.guideTab.readingStatuses[next] })); reload(); },
     (e: Error) => toast(e.message),
   );
   const reparse = async () => {
     try {
       const res = await api.reparsePaper(paperId);
       setParseTimedOut(false);
-      toast(res.already_queued ? "已在重新解析队列中" : "已加入重新解析队列");
+      toast(res.already_queued ? msg.reader.reparseAlreadyQueuedToast : msg.reader.reparseQueuedToast);
       reload();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "重新解析失败");
+      toast(error instanceof Error ? error.message : msg.reader.reparseFailedToast);
     }
   };
+  const keys: [string, string][] = [
+    [msg.reader.shortcutSelect, msg.reader.shortcutSelectDesc],
+    ["T", msg.reader.shortcutToggleTranslate],
+    ["1 / 2", msg.reader.shortcutViewSwitch],
+    ["+ / - / 0", msg.reader.shortcutZoom],
+    ["[ / ]", msg.reader.shortcutPanels],
+    [`${MOD} F`, msg.reader.shortcutFind],
+    [`${MOD} K`, msg.reader.shortcutSearch],
+    ["Esc", msg.reader.shortcutEsc],
+    ["?", msg.reader.shortcutHelp],
+    ...(canAsk ? [["/", msg.reader.shortcutAsk] as [string, string]] : []),
+  ];
 
   const exportPdf = async (exportMode: "translated" | "bilingual") => {
     if (exportingPdf) return;
@@ -358,7 +359,7 @@ export function Reader({ paperId }: { paperId: string }) {
         onExportPdf={data.has_pdf && canTranslate ? (m) => void exportPdf(m) : null}
         onSearchPdf={view === "pdf" && pdf ? () => setPdfSearch((current) => ({ open: true, nonce: current.nonce + 1 })) : null}
         onReparse={data.has_pdf ? () => void reparse() : null}
-        progress={whole.running && whole.plan ? `全文翻译中 · 剩 ${whole.plan.pending} 段` : null}
+        progress={whole.running && whole.plan ? t(msg.reader.wholeProgressTag, { n: whole.plan.pending }) : null}
         zoom={view === "pdf" ? zoom : null} />
       <div className={`layout${hasToc && toc.open ? " has-toc" : ""}${panel.open ? " has-panel" : ""}`}>
         {hasToc && toc.open && (
@@ -369,18 +370,18 @@ export function Reader({ paperId }: { paperId: string }) {
           {!panel.open && <MetadataPrompt paper={data} onSaved={reload} onlyWhenPending />}
           {!data.has_pdf && (data.has_document
             ? <div className="degraded"><AttachPdf paper={{ id: paperId, title: data.title }} onAdded={reload} /></div>
-            : <article className="flow"><h1>{data.title}</h1><div className="degraded">还没有全文，下面是摘要。 <AttachPdf paper={{ id: paperId, title: data.title }} onAdded={reload} /></div><p>{data.abstract ?? "（无摘要）"}</p></article>
+            : <article className="flow"><h1>{data.title}</h1><div className="degraded">{msg.reader.noFulltextYet} <AttachPdf paper={{ id: paperId, title: data.title }} onAdded={reload} /></div><p>{data.abstract ?? msg.reader.noAbstract}</p></article>
           )}
           {parsing && (
             <div className="degraded parse-note" role="status">
               {parsing.text}
               {!parsing.waiting && data.has_pdf && (
-                <> <button type="button" className="linkbtn" onClick={() => void reparse()}>重新解析</button></>
+                <> <button type="button" className="linkbtn" onClick={() => void reparse()}>{msg.reader.reparseLink}</button></>
               )}
             </div>
           )}
           {view === "pdf" && pdfError && <div className="view-msg">{pdfError}</div>}
-          {view === "pdf" && canPdf && !pdf && <div className="view-msg"><Wait>正在打开 PDF…</Wait></div>}
+          {view === "pdf" && canPdf && !pdf && <div className="view-msg"><Wait>{msg.reader.openingPdf}</Wait></div>}
           {view === "pdf" && pdf && <PdfView pdf={pdf} blocks={blocks} annotations={data.annotations} facets={facets ? facetItems : []}
             focus={focus} onAction={onBlockAction} translation={translation} onPage={onPdfPage} onSelect={onSelected} canAsk={canAsk} onZoom={setZoom}
             search={{ open: pdfSearch.open, nonce: pdfSearch.nonce, onClose: () => setPdfSearch((current) => ({ ...current, open: false })) }} />}
@@ -403,7 +404,7 @@ export function Reader({ paperId }: { paperId: string }) {
       {noteTarget && <NoteDialog target={noteTarget} onCancel={() => setNoteTarget(null)}
         onSave={(body) => { const t = noteTarget; setNoteTarget(null); window.getSelection()?.removeAllRanges(); void create("note", t, body); }} />}
       {canvasTarget && canvasTarget.quote && (
-        <CanvasPickerModal title="摘到哪个研究台面？" preferredTopicId={null} preview={canvasTarget.quote}
+        <CanvasPickerModal title={msg.reader.clipToCanvasTitle} preferredTopicId={null} preview={canvasTarget.quote}
           onClose={() => setCanvasTarget(null)}
           onSelect={async (canvas) => {
             const t = canvasTarget;
@@ -415,15 +416,15 @@ export function Reader({ paperId }: { paperId: string }) {
             });
             setCanvasTarget(null);
             window.getSelection()?.removeAllRanges();
-            toast("已摘到研究台面", { label: "打开台面", onClick: () => navigate(paths.canvas(canvas.id)) });
+            toast(msg.reader.clippedToCanvasToast, { label: msg.reader.openCanvasAction, onClick: () => navigate(paths.canvas(canvas.id)) });
           }} />
       )}
       {wholeOpen && <WholeTranslationDialog plan={whole.plan} failure={whole.failure} onConfirm={whole.confirm} onRefresh={whole.refresh} onClose={() => setWholeOpen(false)} />}
       {help && (
         <Modal onClose={() => setHelp(false)} width={440}>
-          <h3 className="dialog-title">快捷键</h3>
+          <h3 className="dialog-title">{msg.reader.shortcutsTitle}</h3>
           <table className="keys"><tbody>
-            {[...KEYS, ...(canAsk ? [["/", "提问"] as [string, string]] : [])].map(([key, what]) => <tr key={key}><td><kbd>{key}</kbd></td><td>{what}</td></tr>)}
+            {keys.map(([key, what]) => <tr key={key}><td><kbd>{key}</kbd></td><td>{what}</td></tr>)}
           </tbody></table>
         </Modal>
       )}

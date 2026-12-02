@@ -33,7 +33,6 @@ from litgleaner.infra.db.schema import (
     extraction,
     feedback,
     fulltext,
-    job,
     paper,
     paper_alias,
     paper_embedding,
@@ -48,6 +47,7 @@ from litgleaner.infra.db.schema import (
     translation,
     triage,
 )
+from litgleaner.infra.db.stale_learning import diagnosis_inputs, learning_snapshot
 from litgleaner.infra.db.translation_repo import _to_cached
 from litgleaner.ports.stale import StaleAssessment, StaleSnapshot, StaleTranslation
 from litgleaner.ports.store import (
@@ -106,6 +106,8 @@ def _ask_jobs(rows: Sequence[Row[Any]]) -> dict[str, dict[str, Any]]:
     """同问题出现多个任务时，保留按 key 升序读取的最后一个有效 payload。"""
     result: dict[str, dict[str, Any]] = {}
     for row in rows:
+        if row.kind != "ask":
+            continue
         try:
             payload = json.loads(row.payload)
         except json.JSONDecodeError:
@@ -210,6 +212,7 @@ def _snapshot(rows: _Rows) -> StaleSnapshot:
 def _user_memory(rows: _Rows) -> dict[str, Any]:
     return {
         "answer_cards": tuple(_card(row) for row in rows.cards),
+        "learning": learning_snapshot(rows.jobs),
         "canvases": tuple(Canvas(**_canvas_values(row)) for row in rows.canvases),
         "canvas_nodes": tuple(
             CanvasNode(**_active_values(_node_values(row))) for row in rows.nodes
@@ -261,9 +264,7 @@ class SqlStaleRepo:
                 qa=self._db.fetch(
                     select(qa_message).order_by(qa_message.c.created_at, qa_message.c.id)
                 ),
-                jobs=self._db.fetch(
-                    select(job.c.key, job.c.payload).where(job.c.stage == "ask").order_by(job.c.key)
-                ),
+                jobs=self._db.fetch(diagnosis_inputs()),
                 topic_states=self._db.fetch(select(topic_state).order_by(topic_state.c.topic_id)),
                 triages=self._db.fetch(
                     select(triage).order_by(

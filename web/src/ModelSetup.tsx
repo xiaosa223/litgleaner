@@ -90,13 +90,15 @@ export function ModelSetupForm({ focusTask, initialGateway, onSaved, onCancel }:
   const presets = localizedPresets(ui);
   const tasksList = localizedTasks(ui);
   const isSubscription = form.protocol === "openai_chatgpt_plan";
+  const allowedSubscriptionTasks: readonly string[] =
+    subAuth?.allowed_tasks?.length ? subAuth.allowed_tasks : USER_INITIATED_TASKS;
   const update = (patch: Partial<ModelForm>) => {
     setForm({ ...form, ...patch });
     setStatus(null);
     setFailedProbe(false);
   };
   const toggle = (task: ModelTask) => {
-    if (isSubscription && !USER_INITIATED_TASKS.includes(task)) return;
+    if (isSubscription && !allowedSubscriptionTasks.includes(task)) return;
     update({ tasks: form.tasks.includes(task) ? form.tasks.filter((itemTask) => itemTask !== task) : [...form.tasks, task] });
   };
   const useGateway = () => {
@@ -183,7 +185,7 @@ export function ModelSetupForm({ focusTask, initialGateway, onSaved, onCancel }:
               <button type="button" className="primary sm" disabled={oauthBusy} onClick={() => void startLogin()}>{msg.settings.chatgptContinue}</button>
             )}
           </div>
-          <div className="tag" style={{ marginTop: 6 }}>{t(msg.settings.chatgptTaskNotice, { tasks: USER_INITIATED_TASKS.map((task) => taskLabel(task, ui)).join(", ") })}</div>
+          <div className="tag" style={{ marginTop: 6 }}>{t(msg.settings.chatgptTaskNotice, { tasks: allowedSubscriptionTasks.map((task) => taskLabel(task, ui)).join(", ") })}</div>
         </div>
       ) : (
         <>
@@ -232,12 +234,12 @@ export function ModelSetupForm({ focusTask, initialGateway, onSaved, onCancel }:
         <input id="ms-budget" aria-describedby="ms-budget-hint" className="field" inputMode="decimal" value={form.dailyBudget} onChange={(e) => update({ dailyBudget: e.target.value })} />
       </Field>
 
-      <details className="advanced">
+      <details className="advanced" open={focusTask === "principle" ? true : undefined}>
         <summary>{msg.modelSetup.advancedSummary}</summary>
         <p className="tag">{isSubscription ? msg.modelSetup.advancedSubTasksHint : msg.modelSetup.advancedTasksHint}</p>
         <div className="task-checks">
           {tasksList.map((taskRow) => {
-            const disallowed = isSubscription && !USER_INITIATED_TASKS.includes(taskRow.task);
+            const disallowed = isSubscription && !allowedSubscriptionTasks.includes(taskRow.task);
             return (
               <label key={taskRow.task} title={taskRow.hint} style={disallowed ? { opacity: 0.45 } : undefined}>
                 <input type="checkbox" disabled={disallowed} checked={form.tasks.includes(taskRow.task)} onChange={() => toggle(taskRow.task)} /> {taskRow.label}
@@ -245,6 +247,19 @@ export function ModelSetupForm({ focusTask, initialGateway, onSaved, onCancel }:
             );
           })}
         </div>
+        {form.tasks.includes("principle") && (
+          <Field id="ms-principle-budget" label={msg.modelSetup.principleBudgetLabel} hint={msg.modelSetup.principleBudgetHint}>
+            <input
+              id="ms-principle-budget"
+              aria-describedby="ms-principle-budget-hint"
+              className="field"
+              inputMode="decimal"
+              placeholder={msg.modelSetup.principleBudgetPlaceholder}
+              value={form.taskBudgets.principle ?? ""}
+              onChange={(e) => update({ taskBudgets: { ...form.taskBudgets, principle: e.target.value } })}
+            />
+          </Field>
+        )}
         {item.id !== "custom" && !isSubscription && (
           <Field id="ms-url2" label={msg.modelSetup.advancedUrlLabel}>
             <input id="ms-url2" className="field" value={form.baseUrl} placeholder={msg.modelSetup.officialDefaultUrl} onChange={(e) => update({ baseUrl: e.target.value })} />

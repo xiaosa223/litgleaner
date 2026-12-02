@@ -43,6 +43,7 @@ def test_new_relate_task_gets_default_daily_cap_without_changing_other_tasks(con
         "profile",
         "draft",
         "review",
+        "principle",
     }
     assert all(updated.llm.tasks[key] == value for key, value in original.llm.tasks.items())
 

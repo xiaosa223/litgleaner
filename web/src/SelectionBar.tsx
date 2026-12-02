@@ -18,37 +18,38 @@ const BAR_WIDTH = 390;
 export function SelectionBar({ selection, autoHl, canAsk, onAction }: {
   selection: TextSelection; autoHl: boolean; canAsk: boolean; onAction: (action: "translate" | "highlight" | "note" | "canvas" | "ask" | "auto") => void;
 }) {
-  const { ui, msg } = useI18n();
+  const { msg } = useI18n();
   const width = selection.truncatedPages ? 450 : BAR_WIDTH;
   const left = Math.max(8, Math.min(selection.anchor.x - width / 2, window.innerWidth - width - 8));
   const top = Math.max(8, selection.anchor.top - 44);
   return (
-    <div className="selbar" style={{ left, top }} role="toolbar" aria-label={ui === "en" ? "Selected text" : "选中文字"} onMouseDown={(e) => e.preventDefault()}>
+    <div className="selbar" style={{ left, top }} role="toolbar" aria-label={msg.reader.selbarAria} onMouseDown={(e) => e.preventDefault()}>
       {selection.truncatedPages && (
-        <span style={{ fontSize: 11, opacity: 0.72, padding: "0 6px" }} title="跨页选区只保留起始页文字，以保证页码与高亮坐标准确">{ui === "en" ? "Page only" : "仅本页"}</span>
+        <span style={{ fontSize: 11, opacity: 0.72, padding: "0 6px" }} title={msg.reader.selPageOnlyTitle}>{msg.reader.selPageOnly}</span>
       )}
-      <button onClick={() => onAction("translate")}>{ui === "en" ? "Translate" : "翻译"}</button>
-      <button onClick={() => onAction("highlight")}>{ui === "en" ? "Highlight" : "高亮"}</button>
-      <button onClick={() => onAction("note")}>{ui === "en" ? "Note" : "记笔记"}</button>
+      <button onClick={() => onAction("translate")}>{msg.reader.selTranslate}</button>
+      <button onClick={() => onAction("highlight")}>{msg.reader.selHighlight}</button>
+      <button onClick={() => onAction("note")}>{msg.reader.selNote}</button>
       <button onClick={() => onAction("canvas")}>{msg.reader.clipToCanvas}</button>
-      {canAsk && <button onClick={() => onAction("ask")}>{ui === "en" ? "Ask" : "问"}</button>}
-      <button className={autoHl ? "on" : ""} title={ui === "en" ? "Highlight on every selection" : "之后每次选中都直接高亮，不再弹出菜单"} onClick={() => onAction("auto")}>{ui === "en" ? "Auto Highlight" : "连续高亮"}</button>
+      {canAsk && <button onClick={() => onAction("ask")}>{msg.reader.selAsk}</button>}
+      <button className={autoHl ? "on" : ""} title={msg.reader.selAutoTitle} onClick={() => onAction("auto")}>{msg.reader.selAuto}</button>
     </div>
   );
 }
 
 export function NoteDialog({ target, onSave, onCancel }: { target: NoteTarget; onSave: (body: string) => void; onCancel: () => void }) {
+  const { msg, t } = useI18n();
   const [body, setBody] = useState("");
   return (
-    <Modal onClose={onCancel} width={520} title={target.quote ? "记笔记" : `给第 ${(target.page ?? 0) + 1} 页这段记一条笔记`}>
-      {target.quote && <AuthorQuote quote={target.quote} page={null} label="原文" />}
-      <label className="lbl" htmlFor="noteBody"><span className="badge b-user">你</span>笔记</label>
+    <Modal onClose={onCancel} width={520} title={target.quote ? msg.reader.noteDialogNewTitle : t(msg.reader.noteDialogBlockTitle, { n: (target.page ?? 0) + 1 })}>
+      {target.quote && <AuthorQuote quote={target.quote} page={null} label={msg.reader.noteDialogOriginalBadge} />}
+      <label className="lbl" htmlFor="noteBody"><span className="badge b-user">{msg.common.youBadge}</span>{msg.reader.noteDialogLabel}</label>
       <textarea id="noteBody" className="usernote" autoFocus value={body} onChange={(e) => setBody(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && body.trim()) onSave(body.trim()); }} />
       <div className="row">
-        <button className="primary sm" disabled={!body.trim()} onClick={() => onSave(body.trim())}>保存</button>
-        <button className="ghost" onClick={onCancel}>取消</button>
-        <span className="tag">{MOD} + Enter 保存</span>
+        <button className="primary sm" disabled={!body.trim()} onClick={() => onSave(body.trim())}>{msg.common.save}</button>
+        <button className="ghost" onClick={onCancel}>{msg.common.cancel}</button>
+        <span className="tag">{t(msg.reader.noteDialogSaveHint, { mod: MOD })}</span>
       </div>
     </Modal>
   );

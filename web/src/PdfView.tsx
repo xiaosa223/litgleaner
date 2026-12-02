@@ -310,6 +310,7 @@ function useGutter(parallel: boolean): [number, (element: HTMLDivElement | null)
 }
 
 export function PdfView(props: ViewProps) {
+  const { msg } = useI18n();
   const { pdf, blocks, translation } = props;
   const page = useRef(0); // 切换并排会重建查看器，用它回到原来的页
   const [hovered, setHovered] = useState<number | null>(null);
@@ -344,8 +345,8 @@ export function PdfView(props: ViewProps) {
       <EmbedPDF key={gutter} engine={pdf.engine} plugins={plugins}>
         {({ activeDocumentId }) => activeDocumentId && (
           <DocumentContent documentId={activeDocumentId}>
-            {({ isLoaded, isError }) => isError ? <div className="view-msg">PDF 打开失败</div>
-              : isLoaded ? <Pages {...props} page={page} gutter={gutter} hovered={hovered} onHover={setHovered} /> : <div className="view-msg"><Wait>正在打开 PDF…</Wait></div>}
+            {({ isLoaded, isError }) => isError ? <div className="view-msg">{msg.reader.pdfOpenFailed}</div>
+              : isLoaded ? <Pages {...props} page={page} gutter={gutter} hovered={hovered} onHover={setHovered} /> : <div className="view-msg"><Wait>{msg.reader.openingPdf}</Wait></div>}
           </DocumentContent>
         )}
       </EmbedPDF>

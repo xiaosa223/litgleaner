@@ -133,7 +133,7 @@ def restore(
     if check and apply:
         raise typer.BadParameter("--check 与 --apply 不能同时使用")
     if not check and not apply:
-        typer.secho("目前只支持 --check 演练；不会覆盖正在使用的数据库", fg="red", err=True)
+        typer.secho("请选择 --check 演练，或停止服务与流水线后用 --apply 恢复", fg="red", err=True)
         raise typer.Exit(2)
     report = cli_shared.restore_apply(snapshot, config) if apply else check_snapshot(snapshot)
     _echo(f"迁移版本\t{report.revision or '未知'}")
@@ -160,7 +160,11 @@ def run(
     """运行流程。发生失败时退出码为 1，方便定时任务发现问题。"""
     loaded = _config(config)
     with _run_lock(loaded):
-        report = run_pipeline(_context(config), only=stage)
+        ctx = _context(config)
+        try:
+            report = run_pipeline(ctx, only=stage)
+        finally:
+            ctx.close()
     _echo(report.summary())
     if not report.ok:
         raise typer.Exit(1)
@@ -182,13 +186,21 @@ def serve(
     """启动常驻服务：领读器（只监听本机）加定时运行流程。Ctrl-C 停止。"""
     with service_log(log_file):
         loaded, ctx = cli_shared.serve_context_or_exit(config, bundle_dir=bundle)
-        service = Service(loaded, ctx, port=port)
-        service.start()
-        if exit_on_stdin_close:
-            watch_stdin(service)
-        _echo(f"领读器已启动，用这个链接打开（每次启动都会变）：\n{service.launch_url}")
-        if open_browser:
-            open_in_browser(service.launch_url, loaded.database_path.parent)
+        try:
+            service = Service(loaded, ctx, port=port)
+        except BaseException:
+            ctx.close()
+            raise
+        try:
+            service.start()
+            if exit_on_stdin_close:
+                watch_stdin(service)
+            _echo(f"领读器已启动，用这个链接打开（每次启动都会变）：\n{service.launch_url}")
+            if open_browser:
+                open_in_browser(service.launch_url, loaded.database_path.parent)
+        except BaseException:
+            service.stop()
+            raise
         service.wait()
 
 

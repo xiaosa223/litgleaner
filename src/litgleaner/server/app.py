@@ -1,6 +1,7 @@
 """组装 FastAPI 应用：接口、安全检查、前端静态文件。"""
 
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -350,7 +351,6 @@ def _install_routes(
     install_translated_pdf_routes(app)
     install_outline_routes(app)
     install_preference_routes(app)
-    install_extension_routes(app)
 
 
 def create_app(
@@ -368,6 +368,7 @@ def create_app(
     agent_directory: Path | None = None,
     browser_bridge: BrowserBridge | None = None,
     wake_batch: Callable[[], None] | None = None,
+    interactive_lock: Callable[[], AbstractContextManager[bool]] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="拾穗领读器", docs_url=None, redoc_url=None, openapi_url=None)
     install_guard(app, security)
@@ -388,6 +389,7 @@ def create_app(
         return JSONResponse({"code": "invalid_request", "detail": str(error)}, status_code=422)
 
     _install_routes(app, security, agent_directory, wake_interactive, wake_batch)
+    install_extension_routes(app, wake_interactive, interactive_lock)
     app.include_router(academic_browser_routes)
     bridge = browser_bridge or ctx.browser_bridge
     if bridge is not None:

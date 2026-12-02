@@ -1,4 +1,6 @@
 // 后端已核验的问答；作者、用户和模型来源分别保留。
+import { formatMessage, getUILanguage, MESSAGES, type UILanguage } from "./i18n/helpers.ts";
+
 export interface QaSelection { text: string; page: number | null }
 export interface QaAttachment {
   name: string;
@@ -46,13 +48,20 @@ export interface QaView {
 
 export const qaWaiting = (view: QaView): boolean => !view.answer && view.state !== "failed" && view.state !== "done";
 
-export function selectForQa(text: string | null, page: number | null): QaSelection | null {
-  if (text && text.length > 6000) throw new Error("选区过长，请缩小到 6000 字符以内后再提问");
+export function selectForQa(text: string | null, page: number | null, ui: UILanguage = getUILanguage()): QaSelection | null {
+  if (text && text.length > 6000) throw new Error(MESSAGES[ui].chat.qa.selectionTooLong);
   return text ? { text, page } : null;
 }
 
-export function qaStatementText(text: string, papers: Record<string, string> = {}): string {
-  return text.replace(/\[\[paper:([^\]]+)\]\]/g, (_marker, id: string) => `《${papers[id] || id}》`);
+export function qaStatementText(
+  text: string,
+  papers: Record<string, string> = {},
+  ui: UILanguage = getUILanguage(),
+): string {
+  const wrap = MESSAGES[ui].chat.qa.paperRefWrap;
+  return text.replace(/\[\[paper:([^\]]+)\]\]/g, (_marker, id: string) =>
+    formatMessage(wrap, { title: papers[id] || id }),
+  );
 }
 
 export function mergeQa(current: QaView[], incoming: QaView[]): QaView[] {
@@ -109,11 +118,12 @@ const IMAGE_MIME = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_TEXT_CHARS = 6000;
 
-export async function readQaAttachment(file: File): Promise<QaAttachment> {
+export async function readQaAttachment(file: File, ui: UILanguage = getUILanguage()): Promise<QaAttachment> {
+  const msg = MESSAGES[ui].chat.qa;
   const name = file.name.trim() || "attachment";
   const type = (file.type || "").toLowerCase();
   if (IMAGE_MIME.has(type)) {
-    if (file.size > MAX_IMAGE_BYTES) throw new Error("单张图片附件不能超过 4 MB");
+    if (file.size > MAX_IMAGE_BYTES) throw new Error(msg.imageTooLarge);
     const buffer = await file.arrayBuffer();
     const bytes = new Uint8Array(buffer);
     let binary = "";
@@ -123,9 +133,9 @@ export async function readQaAttachment(file: File): Promise<QaAttachment> {
     return { name, media_type: type, kind: "image", content: btoa(binary) };
   }
   const text = (await file.text()).trim();
-  if (!text) throw new Error(`附件 ${name} 内容为空`);
+  if (!text) throw new Error(formatMessage(msg.attachmentEmpty, { name }));
   if (text.length > MAX_TEXT_CHARS) {
-    throw new Error(`文本附件 ${name} 超过 ${MAX_TEXT_CHARS} 字符，请精简后再上传`);
+    throw new Error(formatMessage(msg.textAttachmentTooLong, { name, limit: MAX_TEXT_CHARS }));
   }
   return {
     name,
@@ -135,13 +145,14 @@ export async function readQaAttachment(file: File): Promise<QaAttachment> {
   };
 }
 
-export function qaStatus(view: QaView): string {
+export function qaStatus(view: QaView, ui: UILanguage = getUILanguage()): string {
+  const msg = MESSAGES[ui].chat.qa;
   switch (view.state) {
-    case "queued": return "问题已保存，正在等待回答…";
-    case "retrying": return "暂时未能完成，服务正在重试…";
-    case "configuration_required": return "尚未配置问答模型。配置 ask 任务后，此问题会继续处理。";
-    case "budget_exceeded": return "模型预算已用完，问题已保留，额度恢复后继续处理。";
-    case "failed": return "这次回答未能完成。可以重新提问；新的提问可能产生模型费用。";
-    case "done": return "没有可显示的回答，请刷新状态。";
+    case "queued": return msg.statusQueued;
+    case "retrying": return msg.statusRetrying;
+    case "configuration_required": return msg.statusConfigRequired;
+    case "budget_exceeded": return msg.statusBudgetExceeded;
+    case "failed": return msg.statusFailed;
+    case "done": return msg.statusDoneEmpty;
   }
 }

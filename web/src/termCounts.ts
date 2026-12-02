@@ -1,4 +1,5 @@
 // 检索词命中篇数（第 7.2 节）：近一年在来源里能搜到多少篇，帮助判断太宽或太窄。纯函数，可单测。
+import { formatMessage, getUILanguage, MESSAGES, type UILanguage } from "./i18n/helpers.ts";
 import { splitList } from "./topicQuery.ts";
 
 export interface TermHits { term: string; hits: number | null; error: string | null }
@@ -33,13 +34,14 @@ export const countFor = (counted: Map<string, TermHits>, row: Row) => counted.ge
 const NARROW = 50;
 const BROAD = 20_000;
 
-export function hitsText(item: TermHits): string {
-  if (item.hits === null) return "这个词暂时没查到篇数，稍后再试。";
-  if (item.hits === 0) return "近一年没有搜到（已去掉含排除词的论文）。检查拼写和排除词，或换成论文里更常见的说法。";
+export function hitsText(item: TermHits, ui: UILanguage = getUILanguage()): string {
+  const q = MESSAGES[ui].topicQuery;
+  if (item.hits === null) return q.hitsUnavailable;
+  if (item.hits === 0) return q.hitsZero;
   const count = item.hits.toLocaleString("en-US");
   const daily = Math.round(item.hits / 365);
-  if (item.hits < NARROW) return `近一年 ${count} 篇，偏窄，可能漏掉相关论文；可以补充同义词或更通用的说法。`;
-  const perDay = daily >= 1 ? `，每天约 ${daily.toLocaleString("en-US")} 篇` : "";
-  if (item.hits > BROAD) return `近一年约 ${count} 篇${perDay}，很宽：日常跟踪会送来大量论文去初筛，费用和无关论文都会多，考虑换成更具体的说法。`;
-  return `近一年约 ${count} 篇${perDay}。`;
+  if (item.hits < NARROW) return formatMessage(q.hitsNarrow, { count });
+  const perDay = daily >= 1 ? formatMessage(q.hitsPerDay, { daily: daily.toLocaleString("en-US") }) : "";
+  if (item.hits > BROAD) return formatMessage(q.hitsBroad, { count, perDay });
+  return formatMessage(q.hitsNormal, { count, perDay });
 }

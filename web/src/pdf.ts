@@ -1,6 +1,7 @@
 // 读取 PDF 并在引擎里打开，得到每页尺寸。原版视图和段落视图的配图裁剪共用这一份。
 import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
 import { useEffect, useState } from "react";
+import { useI18n } from "./i18n";
 import { usePdfEngine } from "./pdf/EngineProvider";
 
 export interface PdfState {
@@ -14,6 +15,7 @@ export interface PdfState {
 let openCount = 0;
 
 export function usePdf(url: string | null): { pdf: PdfState | null; error: string | null } {
+  const { msg, t } = useI18n();
   const { engine, error: engineError } = usePdfEngine();
   const [pdf, setPdf] = useState<PdfState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -25,18 +27,20 @@ export function usePdf(url: string | null): { pdf: PdfState | null; error: strin
     const close = (doc: PdfDocumentObject) => engine.closeDocument(doc).wait(() => undefined, () => undefined);
     (async () => {
       const response = await fetch(url, { credentials: "same-origin", signal: controller.signal });
-      if (!response.ok) throw new Error(`下载失败（${response.status}）`);
+      if (!response.ok) throw new Error(t(msg.reader.pdfDownloadFailed, { status: response.status }));
       const bytes = await response.arrayBuffer();
       const doc = await engine.openDocumentBuffer({ id, content: bytes.slice(0) }).toPromise();
       if (controller.signal.aborted) return close(doc); // 已经离开这篇论文：晚到的文档要关掉，否则一直留在引擎里
       opened = doc;
       const sizes = doc.pages.map((page) => ({ width: page.size.width, height: page.size.height }));
       setPdf({ id, engine, doc, bytes, sizes });
-    })().catch((reason: unknown) => !controller.signal.aborted && setError(`PDF 打开失败：${String(reason)}`));
+    })().catch((reason: unknown) => {
+      if (!controller.signal.aborted) setError(t(msg.reader.pdfOpenError, { reason: String(reason) }));
+    });
     return () => {
       controller.abort();
       if (opened) close(opened);
     };
-  }, [url, engine]);
+  }, [url, engine, msg.reader.pdfDownloadFailed, msg.reader.pdfOpenError, t]);
   return { pdf, error: error ?? engineError };
 }

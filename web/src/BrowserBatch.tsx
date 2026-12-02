@@ -1,7 +1,8 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { api } from "./api";
-import { attentionText, INSTALL_HINT, isLocalApp, onExtensionMessage, PAIRING_HINT, postToExtension, watchBrowserAccess, type BrowserAccess } from "./browserBridge";
+import { attentionText, installHint, isLocalApp, onExtensionMessage, pairingHint, postToExtension, watchBrowserAccess, type BrowserAccess } from "./browserBridge";
 import { BATCH_LIMIT, batchReducer, current, planBatch, waitBeforeNext, type BatchFailure, type BatchPaper } from "./browserBatchQueue";
+import { useI18n } from "./i18n";
 import { Wait } from "./Wait";
 
 const PAPER_TIMEOUT_MS = 3 * 60_000;
@@ -68,17 +69,26 @@ function useBatchRequests(state: ReturnType<typeof planBatch>, dispatch: (event:
 }
 
 function Summary({ succeeded, failed }: { succeeded: number; failed: BatchFailure[] }) {
+  const { ui, msg, t } = useI18n();
   return (
     <div role="status">
-      <p>已补入 {succeeded} 篇{failed.length ? `，${failed.length} 篇未完成：` : "。"}</p>
+      <p>
+        {t(msg.browserBridge.batchSummaryLine, { succeeded })}
+        {failed.length ? t(msg.browserBridge.batchSummaryFailedSuffix, { failed: failed.length }) : msg.browserBridge.batchSummaryDonePeriod}
+      </p>
       {failed.length > 0 && <ul>
-        {failed.map((item) => <li key={item.id}>{item.title} <span className="tag">{item.reason === "skipped" ? "已跳过" : attentionText(item.reason)}</span></li>)}
+        {failed.map((item) => (
+          <li key={item.id}>
+            {item.title} <span className="tag">{item.reason === "skipped" ? msg.browserBridge.batchSkipped : attentionText(item.reason, ui)}</span>
+          </li>
+        ))}
       </ul>}
     </div>
   );
 }
 
 export function BrowserBatch({ papers, onDone }: { papers: BatchPaper[]; onDone?: (result: BatchResult) => void }) {
+  const { ui, msg, t } = useI18n();
   const [state, dispatch] = useReducer(batchReducer, papers, planBatch);
   const [access, setAccess] = useState<BrowserAccess>("missing");
   const [paused, setPaused] = useState<string | null>(null);
@@ -99,18 +109,21 @@ export function BrowserBatch({ papers, onDone }: { papers: BatchPaper[]; onDone?
     onDone?.({ attached: state.succeeded, failed: state.failed, cancelled: state.phase === "cancelled" });
   }, [state, onDone]);
   const paper = current(state);
-  if (!isLocalApp() || access === "missing") return <p className="tag">{INSTALL_HINT}</p>;
-  if (access === "unpaired") return <p className="tag">{PAIRING_HINT}</p>;
-  if (!state.queue.length) return <p className="tag">没有缺 PDF 且有 DOI 的论文。</p>;
+  if (!isLocalApp() || access === "missing") return <p className="tag">{installHint(ui)}</p>;
+  if (access === "unpaired") return <p className="tag">{pairingHint(ui)}</p>;
+  if (!state.queue.length) return <p className="tag">{msg.browserBridge.batchNothingMissing}</p>;
   if (state.phase === "idle") return (
     <div className="form-row">
-      <p>将逐篇用当前 Chrome 或 Edge 的登录态下载 {state.queue.length} 篇论文的原文，每篇之间至少间隔 5 秒。{state.overflow > 0 && `单批最多 ${BATCH_LIMIT} 篇，其余 ${state.overflow} 篇请下一批再补。`}</p>
-      <button type="button" className="primary sm" onClick={() => dispatch({ type: "start", at: Date.now() })}>开始补全</button>
+      <p>
+        {t(msg.browserBridge.batchIntro, { count: state.queue.length })}
+        {state.overflow > 0 && t(msg.browserBridge.batchOverflow, { limit: BATCH_LIMIT, overflow: state.overflow })}
+      </p>
+      <button type="button" className="primary sm" onClick={() => dispatch({ type: "start", at: Date.now() })}>{msg.browserBridge.batchStartBtn}</button>
     </div>
   );
   if (state.phase === "finished" || state.phase === "cancelled") return (
     <>
-      {state.phase === "cancelled" && <p>已取消。</p>}
+      {state.phase === "cancelled" && <p>{msg.browserBridge.batchCancelled}</p>}
       <Summary succeeded={state.succeeded.length} failed={state.failed} />
     </>
   );
@@ -118,15 +131,15 @@ export function BrowserBatch({ papers, onDone }: { papers: BatchPaper[]; onDone?
   return (
     <div className="form-row">
       <p role="status">{state.phase === "cooldown"
-        ? <Wait>稍候开始下一篇（{position}/{state.queue.length}）</Wait>
-        : <Wait>第 {position}/{state.queue.length} 篇：{paper?.title}</Wait>}</p>
+        ? <Wait>{t(msg.browserBridge.batchCooldownWait, { pos: position, total: state.queue.length })}</Wait>
+        : <Wait>{t(msg.browserBridge.batchPaperWait, { pos: position, total: state.queue.length, title: paper?.title ?? "" })}</Wait>}</p>
       {state.phase === "paused" && <>
-        <p className="tag">已暂停：{attentionText(paused)}</p>
-        <button type="button" className="ghost sm" onClick={focus}>打开原文标签页</button>
-        <button type="button" className="ghost sm" onClick={skip}>跳过这篇</button>
+        <p className="tag">{t(msg.browserBridge.batchPausedPrefix, { reason: attentionText(paused, ui) })}</p>
+        <button type="button" className="ghost sm" onClick={focus}>{msg.addPaper.openOriginalTab}</button>
+        <button type="button" className="ghost sm" onClick={skip}>{msg.browserBridge.batchSkipBtn}</button>
       </>}
-      <p className="tag">已补入 {state.succeeded.length} 篇，未完成 {state.failed.length} 篇。</p>
-      <button type="button" className="ghost sm" onClick={() => dispatch({ type: "cancel" })}>取消</button>
+      <p className="tag">{t(msg.browserBridge.batchProgress, { succeeded: state.succeeded.length, failed: state.failed.length })}</p>
+      <button type="button" className="ghost sm" onClick={() => dispatch({ type: "cancel" })}>{msg.common.cancel}</button>
     </div>
   );
 }

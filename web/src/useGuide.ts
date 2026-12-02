@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, missingModel } from "./api";
 import { guideWaiting, type GuidePage } from "./guidance";
+import { useI18n } from "./i18n";
 import { useModelSetup } from "./ModelSetup";
 
 const FAST_POLL = 1500; // 生成或评价排队中
 const SLOW_POLL = 5000; // 解析、提炼还在进行，或者上次读取失败
 
 export function useGuide(paperId: string) {
+  const { msg } = useI18n();
   const [page, setPage] = useState<GuidePage | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -48,13 +50,13 @@ export function useGuide(paperId: string) {
         else if (next.view.unavailable && !next.view.guide) timer = setTimeout(() => void load(), SLOW_POLL);
       } catch (cause) {
         if (abort.signal.aborted) return;
-        setReadError(cause instanceof Error ? cause.message : "导读读取失败");
+        setReadError(cause instanceof Error ? cause.message : msg.panel.guidance.guideLoadFailed);
         timer = setTimeout(() => void load(), SLOW_POLL); // 网络抖动后自动恢复
       }
     };
     void load();
     return () => { abort.abort(); clearTimeout(timer); };
-  }, [paperId, version]);
+  }, [paperId, version, msg.panel.guidance.guideLoadFailed]);
 
   /** 执行会调用模型的操作；缺模型配置时原地弹出配置，保存后用最新状态重试。 */
   const run = useCallback(async (action: () => Promise<GuidePage | void>, retry: () => void): Promise<boolean> => {
@@ -75,7 +77,7 @@ export function useGuide(paperId: string) {
       if (task !== null) {
         requireModel(task || "guide", () => { if (alive.current && current.current === target) retry(); });
       } else {
-        setActionError(cause instanceof Error ? cause.message : "操作失败，请重试");
+        setActionError(cause instanceof Error ? cause.message : msg.panel.guidance.actionRetryFailed);
         reload();
       }
       return false;
@@ -83,7 +85,7 @@ export function useGuide(paperId: string) {
       inFlight.current = false;
       if (alive.current) setBusy(false);
     }
-  }, [reload, requireModel]);
+  }, [msg.panel.guidance.actionRetryFailed, reload, requireModel]);
 
   // 以下操作在调用时读取最新状态（pageRef），配置模型后重试也不会用到旧的计划指纹
   const generate = useCallback(function generate(): void {

@@ -1,3 +1,5 @@
+import { formatMessage, getUILanguage, MESSAGES, type UILanguage } from "./i18n/helpers.ts";
+
 export interface AnswererModel { id: string; label: string; efforts: string[] }
 
 export interface AnswererSource {
@@ -34,11 +36,10 @@ export type PickerTab = "favorites" | string;
 export const FAVORITES: PickerTab = "favorites";
 export const MAX_JUMP = 9;
 
-export const EFFORT_LABEL: Record<string, string> = {
-  none: "关闭", minimal: "最低", low: "低", medium: "中", high: "高", xhigh: "超高", max: "最高", ultra: "极高",
+export const effortName = (effort: string | null, ui: UILanguage = getUILanguage()): string => {
+  const efforts = MESSAGES[ui].modelSetup.picker.efforts as Record<string, string>;
+  return effort === null ? efforts.default : efforts[effort] ?? effort;
 };
-
-export const effortName = (effort: string | null): string => (effort === null ? "默认" : EFFORT_LABEL[effort] ?? effort);
 
 export const rowKey = (source: string, model: string): string => `${source.length}:${source}${model}`;
 
@@ -61,21 +62,21 @@ export function shortModel(id: string): string {
 
 export const DEFAULT_MODEL = "";
 
-function agentDefault(source: AnswererSource): AnswererModel[] {
+function agentDefault(source: AnswererSource, ui: UILanguage): AnswererModel[] {
   if (source.kind !== "agent" || source.default_model !== null) return [];
-  return [{ id: DEFAULT_MODEL, label: "默认模型", efforts: source.models[0]?.efforts ?? [] }];
+  return [{ id: DEFAULT_MODEL, label: MESSAGES[ui].modelSetup.picker.defaultModel, efforts: source.models[0]?.efforts ?? [] }];
 }
 
-function withCurrent(view: AnswerersView, source: AnswererSource): AnswererModel[] {
+function withCurrent(view: AnswerersView, source: AnswererSource, ui: UILanguage): AnswererModel[] {
   const { current } = view;
-  const models = [...agentDefault(source), ...source.models];
+  const models = [...agentDefault(source, ui), ...source.models];
   const missing = current.source === source.id && current.model !== null
     && !models.some((model) => model.id === current.model);
   return missing ? [{ id: current.model!, label: current.model!, efforts: [] }, ...models] : models;
 }
 
-function rowsOf(view: AnswerersView, source: AnswererSource): PickerRow[] {
-  return withCurrent(view, source).map((model) => ({
+function rowsOf(view: AnswerersView, source: AnswererSource, ui: UILanguage): PickerRow[] {
+  return withCurrent(view, source, ui).map((model) => ({
     key: rowKey(source.id, model.id),
     source,
     model,
@@ -88,8 +89,8 @@ function currentModelId(view: AnswerersView, source: AnswererSource): string | n
   return view.current.model ?? source.default_model ?? (source.kind === "agent" ? DEFAULT_MODEL : null);
 }
 
-function favoriteRows(view: AnswerersView): PickerRow[] {
-  const all = view.sources.flatMap((source) => rowsOf(view, source));
+function favoriteRows(view: AnswerersView, ui: UILanguage): PickerRow[] {
+  const all = view.sources.flatMap((source) => rowsOf(view, source, ui));
   return view.favorites.flatMap((ref) => {
     const found = all.find((row) => row.source.id === ref.source && row.model.id === ref.model);
     if (found) return [found];
@@ -110,36 +111,48 @@ function score(row: PickerRow, terms: string[]): number | null {
   return 3;
 }
 
-export function searchRows(view: AnswerersView, query: string): PickerRow[] {
+export function searchRows(view: AnswerersView, query: string, ui: UILanguage = getUILanguage()): PickerRow[] {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const scored = view.sources.flatMap((source) => rowsOf(view, source))
+  const scored = view.sources.flatMap((source) => rowsOf(view, source, ui))
     .map((row, order) => ({ row, order, rank: score(row, terms) }))
     .filter((item): item is { row: PickerRow; order: number; rank: number } => item.rank !== null);
   scored.sort((a, b) => a.rank - b.rank || Number(b.row.favorite) - Number(a.row.favorite) || a.order - b.order);
   return scored.map((item) => item.row);
 }
 
-export function tabRows(view: AnswerersView, tab: PickerTab): PickerRow[] {
-  if (tab === FAVORITES) return favoriteRows(view);
+export function tabRows(view: AnswerersView, tab: PickerTab, ui: UILanguage = getUILanguage()): PickerRow[] {
+  if (tab === FAVORITES) return favoriteRows(view, ui);
   const source = view.sources.find((item) => item.id === tab);
   if (!source) return [];
-  const rows = rowsOf(view, source);
+  const rows = rowsOf(view, source, ui);
   return [...rows.filter((row) => row.favorite), ...rows.filter((row) => !row.favorite)];
 }
 
 const MODEL_NAME = /^[a-zA-Z0-9._:/@+-]{1,200}$/;
 
-export function customRow(view: AnswerersView, tab: PickerTab, query: string, found: PickerRow[]): PickerRow | null {
+export function customRow(
+  view: AnswerersView,
+  tab: PickerTab,
+  query: string,
+  found: PickerRow[],
+  ui: UILanguage = getUILanguage(),
+): PickerRow | null {
   const name = query.trim();
   const source = view.sources.find((item) => item.id === tab);
   if (!source?.custom_model || !MODEL_NAME.test(name) || found.some((row) => row.source.id === source.id && row.model.id === name)) return null;
-  return { key: rowKey(source.id, `custom:${name}`), source, model: { id: name, label: `使用“${name}”`, efforts: [] }, favorite: false, current: false };
+  return {
+    key: rowKey(source.id, `custom:${name}`),
+    source,
+    model: { id: name, label: formatMessage(MESSAGES[ui].modelSetup.picker.useCustomModel, { name }), efforts: [] },
+    favorite: false,
+    current: false,
+  };
 }
 
-export function visibleRows(view: AnswerersView, tab: PickerTab, query: string): PickerRow[] {
-  if (!query.trim()) return tabRows(view, tab);
-  const found = searchRows(view, query);
-  const custom = customRow(view, tab, query, found);
+export function visibleRows(view: AnswerersView, tab: PickerTab, query: string, ui: UILanguage = getUILanguage()): PickerRow[] {
+  if (!query.trim()) return tabRows(view, tab, ui);
+  const found = searchRows(view, query, ui);
+  const custom = customRow(view, tab, query, found, ui);
   return custom ? [...found, custom] : found;
 }
 
@@ -147,8 +160,8 @@ export function tabs(view: AnswerersView): PickerTab[] {
   return [...(view.favorites.length > 0 ? [FAVORITES] : []), ...view.sources.map((source) => source.id)];
 }
 
-export function initialTab(view: AnswerersView): PickerTab {
-  if (favoriteRows(view).length > 0) return FAVORITES;
+export function initialTab(view: AnswerersView, ui: UILanguage = getUILanguage()): PickerTab {
+  if (favoriteRows(view, ui).length > 0) return FAVORITES;
   return view.current.source && view.sources.some((item) => item.id === view.current.source)
     ? view.current.source
     : view.sources[0]?.id ?? FAVORITES;
@@ -161,9 +174,9 @@ export function adjacentTab(view: AnswerersView, tab: PickerTab, step: 1 | -1): 
   return list[(index + step + list.length) % list.length];
 }
 
-export function currentRow(view: AnswerersView): PickerRow | null {
+export function currentRow(view: AnswerersView, ui: UILanguage = getUILanguage()): PickerRow | null {
   const source = view.sources.find((item) => item.id === view.current.source);
-  return source ? rowsOf(view, source).find((row) => row.current) ?? null : null;
+  return source ? rowsOf(view, source, ui).find((row) => row.current) ?? null : null;
 }
 
 export interface KeyLike { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }
@@ -198,9 +211,12 @@ export function choose(view: AnswerersView, row: PickerRow, effort?: string | nu
   return { source: row.source.id, model, effort: next };
 }
 
-export function chipText(view: AnswerersView | null): { model: string; effort: string | null; source: string | null } {
-  const row = view ? currentRow(view) : null;
-  if (!view || !row) return { model: "选择模型", effort: null, source: null };
-  if (row.model.id === DEFAULT_MODEL) return { model: row.source.name, effort: view.current.effort ? effortName(view.current.effort) : null, source: row.source.name };
-  return { model: shortModel(row.model.label), effort: view.current.effort ? effortName(view.current.effort) : null, source: row.source.name };
+export function chipText(
+  view: AnswerersView | null,
+  ui: UILanguage = getUILanguage(),
+): { model: string; effort: string | null; source: string | null } {
+  const row = view ? currentRow(view, ui) : null;
+  if (!view || !row) return { model: MESSAGES[ui].modelSetup.picker.selectModel, effort: null, source: null };
+  if (row.model.id === DEFAULT_MODEL) return { model: row.source.name, effort: view.current.effort ? effortName(view.current.effort, ui) : null, source: row.source.name };
+  return { model: shortModel(row.model.label), effort: view.current.effort ? effortName(view.current.effort, ui) : null, source: row.source.name };
 }

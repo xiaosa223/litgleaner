@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from litgleaner.adapters.blobstore.factory import build_storage
-from litgleaner.adapters.blobstore.s3 import S3BlobStore
 from litgleaner.adapters.common.capture import configured_options
 from litgleaner.adapters.fulltext.academic_browser import AcademicBrowserFullText
 from litgleaner.adapters.images.compat_image import CompatImageGenerator
@@ -28,6 +27,7 @@ from litgleaner.infra.browser_bridge import LocalBrowserBridge
 from litgleaner.infra.chatgpt_oauth import TOKEN_URL, ChatGPTTokens
 from litgleaner.infra.chatgpt_quota import ChatGPTQuota
 from litgleaner.infra.config import CHATGPT_PLAN_PROTOCOL, AdapterConfig, LLMTask, LoadedConfig
+from litgleaner.infra.read_settings import ReadSettings
 from litgleaner.infra.runtime_extensions import (
     runtime_settings,
 )
@@ -47,7 +47,7 @@ __all__ = ["_survey_sources_version", "runtime_settings"]
 CONTACT_EMAIL = "LITGLEANER_CONTACT_EMAIL"
 
 
-def build_blobstore(config: LoadedConfig) -> BlobStore:
+def build_blobstore(config: LoadedConfig | ReadSettings) -> BlobStore:
     return build_storage(
         config.app.storage.backend,
         config.path(config.app.blob_root),
@@ -63,8 +63,7 @@ def upload_configured_snapshot(settings: StorageSettings, path: Path) -> str | N
     try:
         return upload_snapshot(blobs, path)
     finally:
-        if isinstance(blobs, S3BlobStore):
-            blobs.close()
+        blobs.close()
 
 
 def _local_key() -> str | None:

@@ -1,4 +1,5 @@
 // 个性化导读、回答卡片、掌握程度与复习的数据结构和纯逻辑（第 12.7 节）。
+import { formatMessage, getUILanguage, MESSAGES, type UILanguage } from "./i18n/helpers.ts";
 import type { Mastery } from "./types";
 
 export type QuestionKind = "understand" | "compare" | "transfer";
@@ -57,10 +58,15 @@ export interface UserAnswer {
 }
 
 /** 回答旁的评价提示：理解偏了的要明确提醒，避免复习时把错误理解当参照。 */
-export function answerNote(verdict: UserAnswer["verdict"], overall: UserAnswer["overall"] = null): string | null {
-  if (verdict === "misunderstood") return "当时评价：理解偏了，别以这句为准";
-  if (verdict === "missing") return "当时评价：没说错，但漏了要点";
-  if (overall === "partial" || overall === "incorrect") return "这个概念说对了，但这段回答里还有别处不准确";
+export function answerNote(
+  verdict: UserAnswer["verdict"],
+  overall: UserAnswer["overall"] = null,
+  ui: UILanguage = getUILanguage(),
+): string | null {
+  const g = MESSAGES[ui].panel.guidance;
+  if (verdict === "misunderstood") return g.answerNoteMisunderstood;
+  if (verdict === "missing") return g.answerNoteMissing;
+  if (overall === "partial" || overall === "incorrect") return g.answerNoteOtherInaccurate;
   return null;
 }
 export interface RelatedView {
@@ -73,23 +79,34 @@ export interface MergeView {
 }
 
 /** 关系的读法：前置是有方向的，相似、对比不分方向。 */
-export function relationLabel(item: RelatedView): string {
-  if (item.kind === "prerequisite") return item.direction === "out" ? "先懂" : "是它的前置";
-  return item.kind === "similar" ? "相似" : "对比";
+export function relationLabel(item: RelatedView, ui: UILanguage = getUILanguage()): string {
+  const g = MESSAGES[ui].panel.guidance;
+  if (item.kind === "prerequisite") return item.direction === "out" ? g.relationPrereqOut : g.relationPrereqIn;
+  return item.kind === "similar" ? g.relationSimilar : g.relationContrast;
 }
 export type Rating = "remembered" | "fuzzy" | "forgot";
 
-export const KIND_LABEL: Record<QuestionKind, string> = { understand: "理解", compare: "对比", transfer: "迁移" };
-export const KIND_HINT: Record<QuestionKind, string> = {
-  understand: "用自己的话说出核心机制",
-  compare: "和你已经懂的东西比一比",
-  transfer: "想想能不能用到你的课题上",
-};
-export const TREATMENT_LABEL: Record<Treatment, string> = { full: "新概念", remind: "见过", brief: "你已掌握" };
-export const VERDICT_LABEL = { correct: "对", missing: "漏了", misunderstood: "理解偏了" } as const;
-export const OVERALL_LABEL = { correct: "答得对", partial: "部分正确", incorrect: "需要再想想" } as const;
-export const RATING_LABEL: Record<Rating, string> = { remembered: "记得", fuzzy: "模糊", forgot: "忘了" };
 export const RATINGS: Rating[] = ["remembered", "fuzzy", "forgot"];
+
+export const questionKindLabel = (kind: QuestionKind, ui: UILanguage = getUILanguage()): string =>
+  MESSAGES[ui].panel.guidance.kinds[kind];
+
+export const questionKindHint = (kind: QuestionKind, ui: UILanguage = getUILanguage()): string =>
+  MESSAGES[ui].panel.guidance.kindHints[kind];
+
+export const treatmentLabel = (treatment: Treatment, ui: UILanguage = getUILanguage()): string =>
+  MESSAGES[ui].panel.guidance.treatments[treatment];
+
+export const verdictLabel = (
+  verdict: Evaluation["verdicts"][number]["verdict"],
+  ui: UILanguage = getUILanguage(),
+): string => MESSAGES[ui].panel.guidance.verdicts[verdict];
+
+export const overallLabel = (overall: Evaluation["overall"], ui: UILanguage = getUILanguage()): string =>
+  MESSAGES[ui].panel.guidance.overall[overall];
+
+export const ratingLabel = (rating: Rating, ui: UILanguage = getUILanguage()): string =>
+  MESSAGES[ui].panel.guidance.ratings[rating];
 
 /** 后台还在跑、需要继续轮询的状态。 */
 export const waiting = (state: JobState) => state === "queued" || state === "retrying";
@@ -100,26 +117,36 @@ export function guideWaiting(page: GuidePage | null): boolean {
 }
 
 /** 费用提示：有历史平均费用时给出数字，否则只说明会调用模型。 */
-export function costHint(usd: number | null): string {
-  if (usd === null) return "会调用一次模型";
-  if (usd < 0.001) return "费用不到 $0.001";
-  return `约 $${usd < 0.01 ? usd.toFixed(3) : usd.toFixed(2)}`;
+export function costHint(usd: number | null, ui: UILanguage = getUILanguage()): string {
+  const g = MESSAGES[ui].panel.guidance;
+  if (usd === null) return g.costUnknown;
+  if (usd < 0.001) return g.costLessThanMill;
+  return formatMessage(g.costApprox, { amount: usd < 0.01 ? usd.toFixed(3) : usd.toFixed(2) });
 }
 
 /** 字数提示：一到三句话，太长时提醒精简。 */
-export function lengthHint(text: string): string | null {
+export function lengthHint(text: string, ui: UILanguage = getUILanguage()): string | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
   const sentences = trimmed.split(/[。！？.!?]+\s*/).filter(Boolean).length;
-  if (sentences > 4 || trimmed.length > 400) return "写得有点长了，试着压缩到一到三句话，更容易看出自己哪里懂了。";
+  if (sentences > 4 || trimmed.length > 400) return MESSAGES[ui].panel.guidance.lengthTooLong;
   return null;
 }
 
-export function dueLabel(dueAt: string | null, now: Date = new Date()): string {
+export function dueLabel(dueAt: string | null, now: Date = new Date(), ui: UILanguage = getUILanguage()): string {
   if (!dueAt) return "";
+  const g = MESSAGES[ui].panel.guidance;
   const days = Math.ceil((new Date(dueAt).getTime() - now.getTime()) / 86_400_000);
-  if (days <= 0) return "今天复习";
-  return days === 1 ? "明天复习" : `${days} 天后复习`;
+  if (days <= 0) return g.dueToday;
+  return days === 1 ? g.dueTomorrow : formatMessage(g.dueInDays, { days });
+}
+
+export function dueWhen(dueAt: string | null, now: Date = new Date(), ui: UILanguage = getUILanguage()): string {
+  if (!dueAt) return "";
+  const g = MESSAGES[ui].panel.guidance;
+  const days = Math.ceil((new Date(dueAt).getTime() - now.getTime()) / 86_400_000);
+  if (days <= 0) return g.whenToday;
+  return days === 1 ? g.whenTomorrow : formatMessage(g.whenInDays, { days });
 }
 
 /** 一次评价让这个概念达到的等级（与后端 domain/mastery.py 的 evaluation_level 同规则）。 */

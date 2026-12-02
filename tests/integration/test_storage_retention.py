@@ -8,9 +8,9 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
+from litgleaner.adapters.blobstore.local import LocalBlobStore
 from litgleaner.application.documents import document_key, pdf_key
 from litgleaner.domain.errors import ConfigError
-from litgleaner.infra import storage_admin
 from litgleaner.infra.config import load_config, load_read_settings
 from litgleaner.infra.db.database import Database
 from litgleaner.infra.db.migrate import upgrade_database
@@ -18,13 +18,23 @@ from litgleaner.infra.db.retention_repo import SqlRetentionRepo
 from litgleaner.infra.db.search_index import register_search_functions
 from litgleaner.infra.db.store import SqlStore
 from litgleaner.infra.run_lock import try_interactive_lock, try_run_lock
-from litgleaner.infra.storage_admin import GCBusy, run_gc, storage_stats
+from litgleaner.infra.storage_admin import GCBusy
+from litgleaner.infra.storage_admin import run_gc as collect_storage
+from litgleaner.infra.storage_admin import storage_stats as count_storage
 
 NOW = datetime(2026, 11, 28, tzinfo=UTC)
 OLD = (NOW - timedelta(days=300)).isoformat()
 PDF = hashlib.sha256(b"pdf").hexdigest()
 DOC_KEY = document_key(PDF, "parser")
 RAW_KEY = DOC_KEY.replace("doc/", "parser_raw/", 1).replace(".json.zst", ".zst")
+
+
+def run_gc(config, **options):
+    return collect_storage(config, LocalBlobStore(config.path(config.app.blob_root)), **options)
+
+
+def storage_stats(config):
+    return count_storage(config, LocalBlobStore(config.path(config.app.blob_root)))
 
 
 @pytest.fixture
@@ -320,7 +330,7 @@ def test_failed_unlink_leaves_a_retriable_artifact_record(settings, monkeypatch)
         raise PermissionError("denied")
 
     with monkeypatch.context() as patch:
-        patch.setattr(storage_admin._LocalRetentionFiles, "delete", denied)
+        patch.setattr(LocalBlobStore, "delete", denied)
         result = run_gc(settings, dry_run=False, now=NOW)
     assert result.failures == ((pdf_key(PDF), "denied"),)
     assert read(settings, "SELECT pdf_sha256 FROM fulltext") == [(None,)]

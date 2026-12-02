@@ -2,10 +2,12 @@
 import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
+import { useI18n } from "../i18n";
 import type { Annotation } from "../types";
 import { AuthorQuote, UserText, useToast } from "../ui";
 
 function Note({ item, onChange, onJump }: { item: Annotation; onChange: () => void; onJump: () => void }) {
+  const { msg, t } = useI18n();
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(item.body ?? "");
@@ -15,7 +17,7 @@ function Note({ item, onChange, onJump }: { item: Annotation; onChange: () => vo
       toast(done);
       onChange();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "操作失败");
+      toast(error instanceof Error ? error.message : msg.common.actionFailed);
     }
   };
   return (
@@ -23,15 +25,19 @@ function Note({ item, onChange, onJump }: { item: Annotation; onChange: () => vo
       {item.quote ? (
         <AuthorQuote quote={item.quote} page={item.page} onJump={onJump} label={null} />
       ) : (
-        <div className="tag">{item.page !== null ? <>第 {item.page + 1} 页 <span className="link" onClick={onJump}>跳转<ArrowUpRight size={12} aria-hidden /></span></> : "整篇笔记"}</div>
+        <div className="tag">
+          {item.page !== null ? (
+            <>{t(msg.common.pageNumber, { n: item.page + 1 })} <span className="link" onClick={onJump}>{msg.panel.notesTab.jumpBtn}<ArrowUpRight size={12} aria-hidden /></span></>
+          ) : msg.panel.notesTab.wholeNoteLabel}
+        </div>
       )}
       {editing ? (
         <>
-          <label className="tag" htmlFor={`edit-${item.id}`}>笔记</label>
+          <label className="tag" htmlFor={`edit-${item.id}`}>{msg.panel.notesTab.noteLabel}</label>
           <textarea id={`edit-${item.id}`} className="usernote" value={draft} onChange={(e) => setDraft(e.target.value)} />
           <div className="edit-row">
-            <button className="primary sm" onClick={() => void run(async () => { await api.editAnnotation(item.id, draft.trim() || null); setEditing(false); }, "已保存")}>保存</button>
-            <button className="ghost" onClick={() => setEditing(false)}>取消</button>
+            <button className="primary sm" onClick={() => void run(async () => { await api.editAnnotation(item.id, draft.trim() || null); setEditing(false); }, msg.panel.notesTab.savedToast)}>{msg.common.save}</button>
+            <button className="ghost" onClick={() => setEditing(false)}>{msg.common.cancel}</button>
           </div>
         </>
       ) : (
@@ -39,8 +45,8 @@ function Note({ item, onChange, onJump }: { item: Annotation; onChange: () => vo
       )}
       {!editing && (
         <div className="annot-actions">
-          <button className="ghost" onClick={() => setEditing(true)}>{item.body ? "编辑" : "写笔记"}</button>
-          <button className="ghost" onClick={() => void run(() => api.removeAnnotation(item.id), "已删除")}>删除</button>
+          <button className="ghost" onClick={() => setEditing(true)}>{item.body ? msg.common.edit : msg.panel.notesTab.writeNoteBtn}</button>
+          <button className="ghost" onClick={() => void run(() => api.removeAnnotation(item.id), msg.panel.notesTab.deletedToast)}>{msg.common.delete}</button>
         </div>
       )}
     </li>
@@ -50,6 +56,7 @@ function Note({ item, onChange, onJump }: { item: Annotation; onChange: () => vo
 export function NotesTab({ paperId, annotations, onChange, onJump }: {
   paperId: string; annotations: Annotation[]; onChange: () => void; onJump: (a: Annotation) => void;
 }) {
+  const { msg } = useI18n();
   const toast = useToast();
   const [filter, setFilter] = useState("");
   const [draft, setDraft] = useState("");
@@ -59,25 +66,25 @@ export function NotesTab({ paperId, annotations, onChange, onJump }: {
     try {
       await api.addAnnotation(paperId, { kind: "note", body: draft.trim() });
       setDraft("");
-      toast("已记到笔记");
+      toast(msg.reader.notedToast);
       onChange();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "保存失败");
+      toast(error instanceof Error ? error.message : msg.common.saveRetry);
     }
   };
   return (
     <>
-      <label className="sr-only" htmlFor="noteSearch">搜索笔记</label>
-      <input id="noteSearch" className="search" placeholder="搜索笔记和高亮" value={filter} onChange={(e) => setFilter(e.target.value)} />
+      <label className="sr-only" htmlFor="noteSearch">{msg.panel.notesTab.searchLabel}</label>
+      <input id="noteSearch" className="search" placeholder={msg.panel.notesTab.searchPlaceholder} value={filter} onChange={(e) => setFilter(e.target.value)} />
       {list.length ? (
         <ul className="list">{[...list].reverse().map((a) => <Note key={a.id} item={a} onChange={onChange} onJump={() => onJump(a)} />)}</ul>
       ) : (
-        <div className="tag">{filter ? "没有匹配的笔记。" : "选中文字可以高亮或记笔记；悬停段落点“记”也可以。"}</div>
+        <div className="tag">{filter ? msg.panel.notesTab.noMatchingNotes : msg.panel.notesTab.emptyNotesHint}</div>
       )}
       <div className="sec" style={{ marginTop: 16 }}>
-        <div className="lbl"><span className="badge b-user">你</span>整篇笔记</div>
-        <textarea className="usernote" aria-label="整篇笔记" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="对整篇论文的想法" />
-        <div className="row"><button className="primary sm" disabled={!draft.trim()} onClick={() => void add()}>添加</button></div>
+        <div className="lbl"><span className="badge b-user">{msg.common.youBadge}</span>{msg.panel.notesTab.wholeNoteLabel}</div>
+        <textarea className="usernote" aria-label={msg.panel.notesTab.wholeNoteLabel} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={msg.panel.notesTab.wholeNotePlaceholder} />
+        <div className="row"><button className="primary sm" disabled={!draft.trim()} onClick={() => void add()}>{msg.panel.notesTab.addNoteBtn}</button></div>
       </div>
     </>
   );

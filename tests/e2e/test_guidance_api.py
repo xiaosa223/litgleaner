@@ -1,13 +1,20 @@
 """导读 → 回答卡片 → 评价 → 掌握程度 → 复习，贯通接口与按需阶段（第 12.7 节）。"""
 
 import json
+import sqlite3
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
+from typer.testing import CliRunner
 
 from litgleaner.application.export import mine
+from litgleaner.application.stale import report
+from litgleaner.cli import app
 from litgleaner.domain.errors import PermanentError
 from litgleaner.domain.export import export_name
+from litgleaner.infra.config import load_config
+from litgleaner.infra.db.search_index import register_search_functions
 from litgleaner.server.app import create_app
 from litgleaner.server.security import LocalSecurity
 from tests.e2e.conftest import Harness, extraction_answer, paper
@@ -69,6 +76,70 @@ def _generate(harness: Harness, client: TestClient, paper_id: str) -> dict:
     assert harness.llm_calls("guide") == before  # 排队本身不调用模型
     assert harness.run(only="guide").ok
     return client.get(f"/api/papers/{paper_id}/guide").json()
+
+
+def test_stale_reports_guides_and_evaluations_without_calling_models(guided):
+    harness, client, paper_id = guided
+    ctx = harness.ctx
+    guide = _generate(harness, client, paper_id)["view"]["guide"]
+    assert _learning_statuses(ctx) == {"guide": "current"}
+    response = client.post(
+        f"/api/papers/{paper_id}/guide/{guide['id']}/answers",
+        json={"question_index": 0, "text": "My answer to the question"},
+    )
+    assert response.status_code < 300, response.text
+    assert harness.run(only="evaluate").ok
+    before = harness.llm_calls()
+    changed = replace(ctx, settings=replace(ctx.settings, reading_language="ja"))
+    routes = {
+        task: replace(route, model="new-model") if task in {"guide", "evaluate"} else route
+        for task, route in ctx.llm.routes.items()
+    }
+    assert _learning_statuses(ctx)["answer_evaluation"] == "current"
+    assert _learning_statuses(changed) == {"guide": "stale", "answer_evaluation": "stale"}
+    assert _learning_statuses(replace(ctx, llm=replace(ctx.llm, routes=routes))) == {
+        "guide": "stale",
+        "answer_evaluation": "stale",
+    }
+    assert harness.llm_calls() == before
+
+
+def _learning_statuses(ctx):
+    return {
+        item.kind: item.status
+        for item in report(ctx).items
+        if item.kind in {"guide", "answer_evaluation"}
+    }
+
+
+def test_stale_cli_filters_learning_results_and_requires_evaluation_provenance(guided):
+    harness, client, paper_id = guided
+    guide = _generate(harness, client, paper_id)["view"]["guide"]
+    response = client.post(
+        f"/api/papers/{paper_id}/guide/{guide['id']}/answers",
+        json={"question_index": 0, "text": "My answer to the question"},
+    )
+    assert response.status_code < 300, response.text
+    assert harness.run(only="evaluate").ok
+    config = harness.root / "config"
+    before = harness.llm_calls()
+    args = ["stale", "--config", str(config), "--format", "json"]
+    args.extend(["--kind", "guide,answer_evaluation"])
+    with sqlite3.connect(load_config(config).database_path) as db:
+        db.execute("DELETE FROM job WHERE stage = 'evaluate'")
+    response = CliRunner().invoke(app, args)
+    assert response.exit_code == 0, (response.output, response.exception)
+    by_kind = {item["kind"]: item for item in json.loads(response.stdout)["items"]}
+    assert set(by_kind) == {"guide", "answer_evaluation"}
+    assert by_kind["answer_evaluation"]["status"] == "unknown"
+    assert by_kind["answer_evaluation"]["unchecked"] == ["缺少可确认的回答评价请求配置"]
+    with sqlite3.connect(load_config(config).database_path) as db:
+        register_search_functions(db)
+        db.execute("UPDATE paper SET title = ? WHERE id = ?", ("New title", paper_id))
+    response = CliRunner().invoke(app, args)
+    assert response.exit_code == 0, (response.output, response.exception)
+    assert json.loads(response.stdout)["stale"] == 2
+    assert harness.llm_calls() == before
 
 
 def test_guide_is_generated_once_with_three_questions(guided):

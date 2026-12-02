@@ -11,7 +11,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { message:
 
   componentDidCatch(error: unknown, info: ErrorInfo): void {
     // 浏览器控制台是这个本机应用唯一能留下错误现场的地方
-    console.error("界面出错", error, info.componentStack);
+    console.error("UI error", error, info.componentStack);
   }
 
   render(): ReactNode {

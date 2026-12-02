@@ -1,6 +1,7 @@
 // 等待指示：参照 Claude Code 等待时的样子，星形图标循环变化、文字上有一道光扫过、等久了显示用时。
 // 所有需要用户等待的地方都用它，不留一行静止的“正在…”。样式在 motion.css。
 import { useEffect, useState, type ReactNode } from "react";
+import { useI18n } from "./i18n";
 import { elapsedLabel, waitFrame } from "./motion";
 
 const FRAME_MS = 120;
@@ -33,8 +34,9 @@ function useWaitClock(): { tick: number; ms: number } {
 export function Wait({ children, inButton = false, noRole = false, block = false, timer = true }: {
   children: ReactNode; inButton?: boolean; noRole?: boolean; block?: boolean; timer?: boolean;
 }) {
+  const { ui } = useI18n();
   const { tick, ms } = useWaitClock();
-  const elapsed = timer ? elapsedLabel(ms) : null;
+  const elapsed = timer ? elapsedLabel(ms, ui) : null;
   const cls = ["wait", inButton ? "wait-btn" : "", block ? "wait-block" : ""].filter(Boolean).join(" ");
   return (
     <span className={cls} role={inButton || noRole ? undefined : "status"}>

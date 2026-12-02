@@ -1,12 +1,17 @@
+import { formatMessage, getUILanguage, MESSAGES, type UILanguage } from "../i18n/helpers.ts";
 import type { CanvasEdge, CanvasNode, EdgeType, NoteTag, PaperBrief } from "./types";
 
 export const EDGE_TYPES: readonly EdgeType[] = ["support", "rebut", "cause", "premise", "example", "contrast", "related"];
-export const EDGE_LABEL: Record<EdgeType, string> = {
-  support: "支持", rebut: "反驳", cause: "导致", premise: "前提", example: "举例", contrast: "对比", related: "相关",
-};
 export const DIRECTED: ReadonlySet<EdgeType> = new Set<EdgeType>(["support", "rebut", "cause", "premise", "example"]);
 export const NOTE_TAGS: readonly NoteTag[] = ["idea", "question", "gap", "conclusion"];
-export const TAG_LABEL: Record<NoteTag, string> = { idea: "想法", question: "疑问", gap: "空白", conclusion: "结论" };
+
+export function edgeLabel(type: EdgeType, ui: UILanguage = getUILanguage()): string {
+  return MESSAGES[ui].canvas.edgeLabels[type];
+}
+
+export function tagLabel(tag: NoteTag, ui: UILanguage = getUILanguage()): string {
+  return MESSAGES[ui].canvas.tagLabels[tag];
+}
 
 export interface Chain {
   nodes: ReadonlySet<string>;
@@ -48,17 +53,18 @@ export function shortTitle(title: string, max = 24): string {
   return head.length <= max ? head : head.slice(0, max - 1) + "…";
 }
 
-export function paperName(node: Pick<CanvasNode, "label" | "paper_id">, papers: ReadonlyMap<string, PaperBrief>): string {
+export function paperName(node: Pick<CanvasNode, "label" | "paper_id">, papers: ReadonlyMap<string, PaperBrief>, ui: UILanguage = getUILanguage()): string {
   if (node.label) return node.label;
   const paper = node.paper_id ? papers.get(node.paper_id) : undefined;
-  return paper ? shortTitle(paper.title) : "论文";
+  return paper ? shortTitle(paper.title) : MESSAGES[ui].canvas.defaultPaperName;
 }
 
-export function nodeText(node: CanvasNode, papers: ReadonlyMap<string, PaperBrief>): string {
-  if (node.kind === "paper") return paperName(node, papers);
-  if (node.kind === "excerpt") return "“" + (node.quote ?? "") + "”";
-  if (node.kind === "frame") return node.name ?? "区域";
-  return node.text?.trim() || "空白的想法";
+export function nodeText(node: CanvasNode, papers: ReadonlyMap<string, PaperBrief>, ui: UILanguage = getUILanguage()): string {
+  if (node.kind === "paper") return paperName(node, papers, ui);
+  const c = MESSAGES[ui].canvas;
+  if (node.kind === "excerpt") return formatMessage(c.quoteWrap, { quote: node.quote ?? "" });
+  if (node.kind === "frame") return node.name ?? c.defaultFrameName;
+  return node.text?.trim() || c.emptyNoteText;
 }
 
 export interface OutlineItem {

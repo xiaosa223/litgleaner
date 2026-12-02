@@ -7,7 +7,7 @@ import { paths, useQueryField, updateQuery } from "../router";
 import { api } from "../api";
 import { useI18n } from "../i18n";
 import type { StatusFilter } from "../library";
-import { PaperRow, STATUS_LABEL } from "../PaperCard";
+import { PaperRow, libraryStatusLabel } from "../PaperCard";
 import type { ImportantWork } from "../topicExport";
 import type { LibraryItem, LibraryPage } from "../types";
 import { SpaLink, useToast } from "../ui";
@@ -21,21 +21,22 @@ const FILTERS: StatusFilter[] = ["all", "reading", "queued", "new", "read", "aba
 const PAGE_SIZE = 50;
 
 function WorkCard({ work, onAdded }: { work: ImportantWork; onAdded: () => void }) {
+  const { msg, t } = useI18n();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const doi = work.target.aliases.find((a) => a.scheme === "doi")?.value;
   const identifiable = !work.target.paper_id ? identifiedFromAliases(work.target.aliases) : null;
-  const title = work.target.title || (doi ? `doi:${doi}` : "未命名文献");
+  const title = work.target.title || (doi ? `doi:${doi}` : msg.library.untitledWork);
 
   const add = async () => {
     if (!identifiable || busy) return;
     setBusy(true);
     try {
       await api.addPaper(identifiable);
-      toast("已加入文库");
+      toast(msg.library.addedToast);
       onAdded();
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "加入文库失败");
+      toast(cause instanceof Error ? cause.message : msg.library.addFailedToast);
     } finally {
       setBusy(false);
     }
@@ -49,17 +50,17 @@ function WorkCard({ work, onAdded }: { work: ImportantWork; onAdded: () => void 
             ? <SpaLink className="title-link" href={paths.paper(work.target.paper_id)}>{title}</SpaLink>
             : title}
         </h3>
-        <span className="badge b-state">被 {work.citing_count} 篇引用</span>
+        <span className="badge b-state">{t(msg.library.citedByCount, { n: work.citing_count })}</span>
       </div>
       <div className="pcard-actions" style={{ marginTop: 8 }}>
         {work.target.paper_id && (
           <SpaLink className="ghost sm" href={paths.paper(work.target.paper_id)}>
-            在文库中打开 <ArrowUpRight size={12} aria-hidden />
+            {msg.library.openInLibrary} <ArrowUpRight size={12} aria-hidden />
           </SpaLink>
         )}
         {identifiable && (
           <button type="button" className="primary sm" disabled={busy} onClick={() => void add()}>
-            <Plus size={12} aria-hidden />{busy ? "加入中…" : "加入文库"}
+            <Plus size={12} aria-hidden />{busy ? msg.library.adding : msg.library.addToLibrary}
           </button>
         )}
         {doi && (
@@ -70,10 +71,10 @@ function WorkCard({ work, onAdded }: { work: ImportantWork; onAdded: () => void 
       </div>
       {work.citing_papers.length > 0 && (
         <div className="tag" style={{ marginTop: 8, lineHeight: 1.6 }}>
-          引用它的文库论文：
+          {msg.library.citingPapersLabel}
           {work.citing_papers.map((support, idx) => (
             <span key={support.paper.paper_id}>
-              {idx > 0 ? "、" : ""}
+              {idx > 0 ? msg.library.listSeparator : ""}
               <SpaLink className="link" href={paths.paper(support.paper.paper_id)}>{support.paper.title}</SpaLink>
             </span>
           ))}
@@ -84,15 +85,16 @@ function WorkCard({ work, onAdded }: { work: ImportantWork; onAdded: () => void 
 }
 
 function ImportantWorksTab({ version, onAdded }: { version: number; onAdded: () => void }) {
+  const { msg, t } = useI18n();
   const [extra, setExtra] = useState<ImportantWork[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const toast = useToast();
   const [state, reload] = useAsync((signal?: AbortSignal) => api.importantWorks(50, 0, signal), [version]);
   useEffect(() => { setExtra([]); }, [state]);
 
-  if (state.state === "loading") return <div className="view-msg"><Wait>正在加载重要前作…</Wait></div>;
+  if (state.state === "loading") return <div className="view-msg"><Wait>{msg.library.loadingImportant}</Wait></div>;
   if (state.state === "error") {
-    return <div className="view-msg" role="alert">{state.message} <button onClick={reload}>重试</button></div>;
+    return <div className="view-msg" role="alert">{state.message} <button onClick={reload}>{msg.common.retry}</button></div>;
   }
   const data = state.data;
   const works = [...data.works, ...extra];
@@ -103,7 +105,7 @@ function ImportantWorksTab({ version, onAdded }: { version: number; onAdded: () 
       const next = await api.importantWorks(50, works.length);
       setExtra((prev) => [...prev, ...next.works]);
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "加载失败");
+      toast(cause instanceof Error ? cause.message : msg.library.importantLoadFailed);
     } finally {
       setLoadingMore(false);
     }
@@ -112,13 +114,13 @@ function ImportantWorksTab({ version, onAdded }: { version: number; onAdded: () 
   return (
     <div>
       <p className="tag" style={{ marginTop: 8 }}>
-        按精确标识符统计：当前文库共 {data.library_size} 篇，被至少 {data.threshold} 篇不同论文引用的前作列在这里。
+        {t(msg.library.importantIntro, { size: data.library_size, threshold: data.threshold })}
       </p>
       {works.length === 0 ? (
         <div className="empty">
           <span className="ico"><LibraryIcon size={20} aria-hidden /></span>
-          <h2>还没有共同引用的重要前作</h2>
-          <p>导入更多同方向论文并完成参考文献关联后，共同前作会自动出现。</p>
+          <h2>{msg.library.emptyImportantTitle}</h2>
+          <p>{msg.library.emptyImportantBody}</p>
         </div>
       ) : (
         <div className="work-list">
@@ -129,7 +131,7 @@ function ImportantWorksTab({ version, onAdded }: { version: number; onAdded: () 
       )}
       {works.length < data.total && (
         <button type="button" className="ghost" style={{ marginTop: 12 }} disabled={loadingMore} onClick={() => void loadMore()}>
-          {loadingMore ? <Wait inButton>正在加载…</Wait> : "加载更多"}
+          {loadingMore ? <Wait inButton>{msg.common.loading}</Wait> : msg.library.loadMore}
         </button>
       )}
     </div>
@@ -137,14 +139,14 @@ function ImportantWorksTab({ version, onAdded }: { version: number; onAdded: () 
 }
 
 export function Library({ onAdd }: { onAdd: () => void }) {
-  const { ui, msg } = useI18n();
+  const { msg, t } = useI18n();
   const statusLabel = (s: StatusFilter) => (
-    s === "all" ? (ui === "en" ? "All" : "全部")
+    s === "all" ? msg.library.allLabel
     : s === "queued" ? msg.library.statusQueued
     : s === "reading" ? msg.library.statusReading
     : s === "read" ? msg.library.statusRead
     : s === "abandoned" ? msg.library.statusDropped
-    : STATUS_LABEL[s]
+    : libraryStatusLabel(s, msg)
   );
   const [view, setView] = useQueryField<LibraryView>("view", "papers", VIEWS, "push");
   const [status] = useQueryField<StatusFilter>("status", "all", FILTERS);
@@ -159,6 +161,8 @@ export function Library({ onAdd }: { onAdd: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const cache = useRef({ key: "", offset: 0, items: [] as LibraryItem[], total: Infinity });
   const tabsRef = useIndicator<HTMLDivElement>();
+  const loadFailedRef = useRef(msg.library.loadFailed);
+  loadFailedRef.current = msg.library.loadFailed;
 
   useEffect(() => {
     if (view !== "papers") return;
@@ -187,7 +191,7 @@ export function Library({ onAdd }: { onAdd: () => void }) {
     };
     const timer = window.setTimeout(() => {
       load().catch((reason: unknown) => {
-        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "文库加载失败");
+        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : loadFailedRef.current);
       }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, q ? 180 : 0);
     return () => { controller.abort(); window.clearTimeout(timer); };
@@ -217,7 +221,7 @@ export function Library({ onAdd }: { onAdd: () => void }) {
             ))}
             {topics.length > 0 && (
               <select className="pick" aria-label={msg.topics.title} value={filters.topic_id} onChange={(e) => change({ topic: e.target.value })}>
-                <option value="">{ui === "en" ? "All topics" : "全部课题"}</option>
+                <option value="">{msg.library.allTopics}</option>
                 {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
               </select>
             )}
@@ -229,16 +233,16 @@ export function Library({ onAdd }: { onAdd: () => void }) {
           {!loading && !error && items.length === 0 && (
             <div className="empty">
               <span className="ico"><LibraryIcon size={20} aria-hidden /></span>
-              <h2>{filters.status === "all" && !filters.topic_id && !filters.q ? (ui === "en" ? "Library is empty" : "文库还是空的") : (ui === "en" ? "No matching papers" : "没有符合条件的论文")}</h2>
+              <h2>{filters.status === "all" && !filters.topic_id && !filters.q ? msg.library.emptyLibrary : msg.library.emptyFiltered}</h2>
               <p>{msg.library.subtitle}</p>
               <button className="primary" onClick={onAdd}>{msg.library.addPaper}</button>
             </div>
           )}
           {items.map((item) => <PaperRow key={item.paper_id} item={item} onChange={reload} />)}
-          {page && items.length > 0 && <p className="quiet">{ui === "en" ? `Showing ${items.length} of ${page.total}` : `已显示 ${items.length} / ${page.total} 篇`}</p>}
+          {page && items.length > 0 && <p className="quiet">{t(msg.library.shownOfTotal, { shown: items.length, total: page.total })}</p>}
           {page && items.length < page.total && !error && (
             <button className="ghost" disabled={loading} onClick={() => setDepth(String(pages + 1))}>
-              {loading ? <Wait inButton>{msg.common.loading}</Wait> : (ui === "en" ? "Load more" : "加载更多")}
+              {loading ? <Wait inButton>{msg.common.loading}</Wait> : msg.library.loadMore}
             </button>
           )}
         </>

@@ -7,6 +7,7 @@ import { SelectionLayer } from "@embedpdf/plugin-selection/react";
 import { TilingLayer } from "@embedpdf/plugin-tiling/react";
 import { X } from "lucide-react";
 import type { FlowTranslation } from "./FlowView";
+import { useI18n } from "./i18n";
 import type { FacetHighlight } from "./topicExport";
 import { TranslatedLayer, type BlockAction } from "./TranslatedLayer";
 import { ZhText } from "./TranslationView";
@@ -42,9 +43,10 @@ function ParallelPage({ index, width, height, blocks, tr, pairing, onAction }: {
   index: number; width: number; height: number; blocks: Block[]; tr: FlowTranslation; pairing: Pairing;
   onAction: (action: BlockAction, block: Block) => void;
 }) {
+  const { msg, t } = useI18n();
   const onPage = blocks.filter((b) => b.page === index);
   return (
-    <div className="page ppage" style={{ position: "absolute", top: 0, left: width + COLUMN_GAP, width, height }} aria-label={`第 ${index + 1} 页译文`}>
+    <div className="page ppage" style={{ position: "absolute", top: 0, left: width + COLUMN_GAP, width, height }} aria-label={t(msg.reader.parallelPageAria, { n: index + 1 })}>
       <RenderLayer documentId={DOC_ID} pageIndex={index} scale={1} className="pdf-base" />
       <TranslatedLayer variant="parallel" blocks={onPage.filter((b) => b.translatable && b.bbox)} obstacles={obstaclesOf(onPage)}
         pageWidth={width} pageHeight={height} tr={tr} hovered={pairing.hovered} selected={pairing.selected}
@@ -60,6 +62,7 @@ export function PdfPage(props: {
   hovered: number | null; focused: number | null; onAction: (action: BlockAction, block: Block) => void;
   tr: FlowTranslation; pairing: Pairing; canAsk: boolean;
 }) {
+  const { msg, t } = useI18n();
   const { index, width, height, blocks, annotations, facets = [], hovered, focused, onAction, tr, pairing, canAsk } = props;
   const enhanced = tr.overlay || tr.parallel;
   const rects = annotations.filter((a) => a.page === index).flatMap((a) => a.rects.map((r, k) => ({ r, key: `${a.id}-${k}` })));
@@ -88,16 +91,24 @@ export function PdfPage(props: {
           <div key={b.index} id={`o-${b.index}`} className={cls} style={{ left: pct(x0), top: pct(y0), width: pct(x1 - x0), height: pct(y1 - y0) }}>
             {isBody(b) && (
               <div className="acts">
-                {!enhanced && <button disabled={!b.translatable} title={b.translatable ? "翻译这段" : "这段不需要翻译"} onClick={() => tr.onToggle(b.index)}>译</button>}
-                {canAsk && <button onClick={() => onAction("ask", b)}>问</button>}
-                <button onClick={() => onAction("note", b)}>记</button>
+                {!enhanced && (
+                  <button
+                    disabled={!b.translatable}
+                    title={b.translatable ? msg.reader.translateThisBtn : msg.reader.noTranslationNeededBtn}
+                    onClick={() => tr.onToggle(b.index)}
+                  >
+                    {msg.reader.transBtnShort}
+                  </button>
+                )}
+                {canAsk && <button onClick={() => onAction("ask", b)}>{msg.reader.askBtnShort}</button>}
+                <button onClick={() => onAction("note", b)}>{msg.reader.noteBtnShort}</button>
               </div>
             )}
             {pop && (
               <div className="pop" style={{ top: "calc(100% + 8px)" }}>
-                <button className="x iconx" aria-label="关闭" onClick={() => tr.onToggle(b.index)}><X size={15} aria-hidden /></button>
+                <button className="x iconx" aria-label={msg.common.close} onClick={() => tr.onToggle(b.index)}><X size={15} aria-hidden /></button>
                 <div style={{ fontSize: 14.5, lineHeight: 1.75 }}>
-                  <ZhText index={b.index} translations={tr.translations} pairing={tr.pairing} idle={<Wait>正在翻译…</Wait>} />
+                  <ZhText index={b.index} translations={tr.translations} pairing={tr.pairing} idle={<Wait>{msg.reader.translatingInline}</Wait>} />
                 </div>
               </div>
             )}
@@ -109,7 +120,7 @@ export function PdfPage(props: {
           obstacles={obstaclesOf(blocks.filter((b) => b.page === index))} pageWidth={width} pageHeight={height} tr={tr}
           hovered={hovered} selected={null} onHover={pairing.onHover} onSelect={pairing.onSelect} onAction={onAction} />
       )}
-      <span className="no">第 {index + 1} 页</span>
+      <span className="no">{t(msg.common.pageNumber, { n: index + 1 })}</span>
       {tr.parallel && <ParallelPage index={index} width={width} height={height} blocks={blocks} tr={tr} pairing={pairing} onAction={onAction} />}
     </div>
   );

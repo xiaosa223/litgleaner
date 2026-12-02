@@ -1,5 +1,6 @@
 import os
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack, closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -83,6 +84,7 @@ CORE_KEY = "CORE_API_KEY"
 ZOTERO_KEY = "ZOTERO_API_KEY"
 OPENALEX_KEY = "OPENALEX_API_KEY"
 NCBI_KEY = "NCBI_API_KEY"
+_PREPRINT_SCHEMES = frozenset({"preprint", "arxiv", "biorxiv", "medrxiv"})
 
 
 SOURCES: Mapping[str, Callable[[BuildArgs], Source]] = {
@@ -149,7 +151,10 @@ PARSERS: Mapping[str, Callable[[BuildArgs], Parser]] = {
 
 PUBLISHERS: Mapping[str, Callable[[BuildArgs], Publisher]] = {
     "email": lambda a: EmailPublisher(
-        a.options, secret=a.secret(next(iter(a.credentials))) if a.credentials else None
+        a.options,
+        secret=a.secret(str(a.options.get("secret_env", "SMTP_PASSWORD")))
+        if a.options.get("username")
+        else None,
     ),
     "fake_publisher": lambda a: FakePublisher(a.optional_path("output_file")),
     "feishu": lambda a: FeishuPublisher(
@@ -196,17 +201,16 @@ def build_llm(
     }
     routes: dict[str, TaskRoute] = {}
     for task, setting in config.llm.tasks.items():
+        provider = config.llm.providers.get(setting.provider)
+        if provider is None:
+            raise ConfigError(f"LLM 任务 {task} 引用了未知提供方：{setting.provider}")
         if setting.provider not in providers:
-            if allow_missing_keys and setting.provider in config.llm.providers:
-                continue
-            raise ConfigError(f"LLM 任务 {task} 引用了未启用的提供方：{setting.provider}")
+            continue
         routes[task] = TaskRoute(
             providers[setting.provider],
             setting.model,
             prompts[setting.prompt],
-            provider_version=bootstrap_args.llm_provider_version(
-                setting, config.llm.providers[setting.provider]
-            ),
+            provider_version=bootstrap_args.llm_provider_version(setting, provider),
             daily_budget_usd=setting.daily_budget_usd,
             reasoning_effort=setting.reasoning_effort,
         )
@@ -331,6 +335,13 @@ def _build_fulltext(
     )
 
 
+def _build_venue(config: LoadedConfig) -> VenueDirectory | None:
+    venue = config.app.venues
+    if not venue or not venue.enabled:
+        return None
+    return _build(VENUE_DIRECTORIES, "期刊目录", venue.adapter, venue, config.root)
+
+
 def build_context(
     config: LoadedConfig,
     clock: Callable[[], datetime] | None = None,
@@ -339,48 +350,48 @@ def build_context(
     browser_bridge: BrowserBridge | None = None,
     academic_browser: AcademicBrowser | None = None,
 ) -> AppContext:
-    now = clock or (lambda: datetime.now(UTC))
-    store = SqlStore(config.database_url)
-    blobs = bootstrap_args.build_blobstore(config)
-    sources, capture, settings = build_sources_bundle(config, store, blobs, now)
-    bridge = bootstrap_args.configured_browser_bridge(config, browser_bridge)
-    dedicated = bootstrap_args.configured_academic_browser(config, academic_browser)
-    fulltext, institutional = _build_fulltext(
-        config, bridge, dedicated, allow_missing_email=allow_missing_llm_keys
-    )
-    ctx = AppContext(
-        store=store,
-        sources=sources,
-        fulltext=fulltext,
-        institutional_fulltext=institutional,
-        browser_bridge=bridge,
-        academic_browser=dedicated,
-        parser=_build_parser(config),
-        structured_parsers=STRUCTURED_PARSERS,
-        llm=build_llm(config, store, now, allow_missing_keys=allow_missing_llm_keys),
-        channels=_build_channels(config),
-        library=build_library(config),
-        seed_reader=_seed_reader(config.sources, config.app.fulltext, config.app.library),
-        embedder=build_embedder(config),
-        documents=LocalDocumentText(),
-        blobs=blobs,
-        archive=LocalBlobStore(config.path(config.app.archive_dir)),
-        clock=now,
-        settings=settings,
-        topics=config.topics,
-        glossaries=config.glossaries,
-        journal_sets=config.journal_sets,
-        venue_catalog=config.venue_catalog,
-        venue_directory=None
-        if (venues := config.app.venues) is None or not venues.enabled
-        else _build(VENUE_DIRECTORIES, "期刊目录", venues.adapter, venues, config.root),
-        preprint_alias=lambda alias: alias.scheme in {"preprint", "arxiv", "biorxiv", "medrxiv"},
-        rubrics=config.rubrics,
-        routes=config.routes,
-        source_capture=capture,
-        topic_drafts=DraftFiles(config.settings_dir / "topics"),
-    )
-    return bootstrap_args.with_extensions(ctx, config)
+    now, store = clock or (lambda: datetime.now(UTC)), SqlStore(config.database_url)
+    with ExitStack() as cleanup:
+        blobs = cleanup.enter_context(closing(bootstrap_args.build_blobstore(config)))
+        sources, capture, settings = build_sources_bundle(config, store, blobs, now)
+        bridge = bootstrap_args.configured_browser_bridge(config, browser_bridge)
+        dedicated = bootstrap_args.configured_academic_browser(config, academic_browser)
+        fulltext, institutional = _build_fulltext(
+            config, bridge, dedicated, allow_missing_email=allow_missing_llm_keys
+        )
+        ctx = AppContext(
+            store=store,
+            sources=sources,
+            fulltext=fulltext,
+            institutional_fulltext=institutional,
+            browser_bridge=bridge,
+            academic_browser=dedicated,
+            parser=_build_parser(config),
+            structured_parsers=STRUCTURED_PARSERS,
+            llm=build_llm(config, store, now, allow_missing_keys=allow_missing_llm_keys),
+            channels=_build_channels(config),
+            library=build_library(config),
+            seed_reader=_seed_reader(config.sources, config.app.fulltext, config.app.library),
+            embedder=build_embedder(config),
+            documents=LocalDocumentText(),
+            blobs=blobs,
+            archive=LocalBlobStore(config.path(config.app.archive_dir)),
+            clock=now,
+            settings=settings,
+            topics=config.topics,
+            glossaries=config.glossaries,
+            journal_sets=config.journal_sets,
+            venue_catalog=config.venue_catalog,
+            venue_directory=_build_venue(config),
+            preprint_alias=lambda alias: alias.scheme in _PREPRINT_SCHEMES,
+            rubrics=config.rubrics,
+            routes=config.routes,
+            source_capture=capture,
+            topic_drafts=DraftFiles(config.settings_dir / "topics"),
+        )
+        extended = bootstrap_args.with_extensions(ctx, config)
+        cleanup.pop_all()
+    return extended
 
 
 authorize_zotero = bootstrap_args.authorize_zotero

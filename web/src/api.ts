@@ -1,4 +1,5 @@
 // 所有请求同源发出；改变状态的请求带 CSRF 令牌（第 15.5 节）。
+import { formatMessage, getUILanguage, MESSAGES } from "./i18n/helpers.ts";
 import type { ProfileGuess } from "./topicProfile";
 import type {
   Canvas, CanvasChange, CanvasSummary, CanvasView, EdgeCreate, EdgePatch, LayoutItem, NodeCreate, NodePatch,
@@ -10,6 +11,7 @@ import type {
 import type { Identified } from "./identify";
 import type { InstitutionalPdf } from "./institutionalPdf";
 import type { CatalogBody, CatalogResult, ModelBody, ModelSettingsView, ProbeResult } from "./modelForm";
+import type { PrincipleMode, PrincipleView } from "./principle";
 import type { AgentProbeResult, AgentSettingsBody, AgentSettingsView } from "./localAgents";
 import type { AnswerersView, Choice, FavoriteRef } from "./modelPicker";
 import type { CodexModel, CodexSnapshot, CodexTurnBody } from "./chat/codexTypes";
@@ -70,7 +72,7 @@ let csrf: Promise<string> | null = null;
 
 function csrfToken(): Promise<string> {
   csrf ??= get<{ csrf_token: string | null }>("/api/session").then((data) => {
-    if (!data.csrf_token) throw new ApiError(401, "会话已失效，请重新用启动链接打开");
+    if (!data.csrf_token) throw new ApiError(401, MESSAGES[getUILanguage()].common.sessionExpired);
     return data.csrf_token;
   });
   return csrf;
@@ -78,7 +80,7 @@ function csrfToken(): Promise<string> {
 
 async function parse<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    let message = `请求失败（${response.status}）`;
+    let message = formatMessage(MESSAGES[getUILanguage()].common.requestFailedStatus, { status: response.status });
     let code: string | null = null;
     let task: string | null = null;
     try {
@@ -116,8 +118,6 @@ const paperPath = (id: string) => `/api/papers/${encodeURIComponent(id)}`;
 /** 界面先于后端做好的功能：接口还不存在时服务返回 404 或 405。 */
 export const isNotConnected = (error: unknown): boolean =>
   error instanceof ApiError && [404, 405, 501].includes(error.status);
-
-export const NOT_CONNECTED = "这项功能的服务还没有接上，现在只能看界面。";
 
 /** 下载服务端生成的文件（POST + CSRF），返回文件内容，由页面触发保存。 */
 async function download(path: string, body: unknown): Promise<Blob> {
@@ -184,10 +184,10 @@ async function streamTranslation(path: string, body: unknown, handlers: Translat
       if (name === "error") {
         const code = payload.code ?? null;
         const task = payload.task ?? (code === "model_configuration_required" ? "translate" : null);
-        throw new ApiError(code === "model_configuration_required" ? 409 : 400, payload.message ?? "翻译失败", code, task);
+        throw new ApiError(code === "model_configuration_required" ? 409 : 400, payload.message ?? MESSAGES[getUILanguage()].common.translationFailed, code, task);
       }
     }
-    if (done) throw new ApiError(500, "翻译中断，请重试");
+    if (done) throw new ApiError(500, MESSAGES[getUILanguage()].common.translationInterrupted);
   }
 }
 
@@ -224,10 +224,6 @@ export const api = {
   translations: (id: string) => get<BlockTranslation[]>(`${paperPath(id)}/translations`),
   translationPlan: (id: string) => get<TranslationPlan>(`${paperPath(id)}/translation-plan`),
   confirmTranslationPlan: (id: string) => send<TranslationPlan>("POST", `${paperPath(id)}/translation-plan`),
-  generateTranslatedPdf: (id: string, mode: "translated" | "bilingual") =>
-    send<{ blob_key: string; mode: string; page_count: number; block_count: number }>(
-      "POST", `${paperPath(id)}/translated-pdf`, { mode },
-    ),
   downloadTranslatedPdf: (id: string, mode: "translated" | "bilingual") =>
     downloadGet(`${paperPath(id)}/translated-pdf?${new URLSearchParams({ mode })}`),
   /** 翻译这一块所在的整段；同段的其他块也会收到结果。 */
@@ -372,10 +368,13 @@ export const api = {
   dataDir: () => get<DataDirView>("/api/settings/data-dir"),
   saveDataDir: (body: { path: string; copy_existing: boolean }) =>
     send<DataDirView>("PUT", "/api/settings/data-dir", body),
-  principle: (paperId: string) => get<PrinciplePageView>(`${paperPath(paperId)}/principle`),
-  generatePrinciple: (paperId: string, body: { plan_hash: string; mode: "code" | "image_gif" }) =>
-    send<PrinciplePageView>("POST", `${paperPath(paperId)}/principle`, body),
+  principleSetting: () => get<{ enabled: boolean }>("/api/settings/principle"),
   savePrincipleSetting: (enabled: boolean) => send<{ enabled: boolean }>("PUT", "/api/settings/principle", { enabled }),
+  principle: (paperId: string, signal?: AbortSignal) => get<PrincipleView>(`${paperPath(paperId)}/principle`, signal),
+  generatePrinciple: (paperId: string, body: { plan_hash: string; mode: PrincipleMode }) =>
+    send<PrincipleView>("POST", `${paperPath(paperId)}/principle`, body),
+  cancelPrinciple: (paperId: string, body: { plan_hash: string; mode: PrincipleMode }) =>
+    send<PrincipleView>("POST", `${paperPath(paperId)}/principle/cancel`, body),
   zoteroStatus: () => get<ZoteroStatusView>("/api/settings/zotero"),
   saveZotero: (body: { enabled: boolean; collection?: string | null }) =>
     send<ZoteroStatusView>("PUT", "/api/settings/zotero", body),
@@ -443,32 +442,14 @@ export interface DataDirView {
   restart_required: boolean;
 }
 
-export interface PrincipleStepView {
-  step_index: number;
-  title: string;
-  caption: string;
-  formula: string | null;
-  values: { label: string; value: string }[];
-  quote: string;
-  verified: boolean;
-  page: number | null;
-}
-
-export interface PrincipleStoryboardView {
-  id: string;
-  title: string;
-  summary: string;
-  mode: "code" | "image_gif";
-  steps: PrincipleStepView[];
-  gif_url: string | null;
-}
-
-export interface PrinciplePageView {
-  enabled: boolean;
-  plan_hash: string;
-  estimated_cost_usd: number | null;
-  cached: PrincipleStoryboardView | null;
-}
+export type {
+  PrincipleJobState,
+  PrincipleMode,
+  PrincipleResult,
+  PrincipleStep,
+  PrincipleValue,
+  PrincipleView,
+} from "./principle";
 
 export interface ZoteroStatusView {
   configured: boolean;

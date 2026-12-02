@@ -1,5 +1,6 @@
 import { Popover } from "@base-ui/react/popover";
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n";
 import {
   adjacentTab, choose, chipText, FAVORITES, initialTab, jumpIndex, pickerCommand, tabs, toggleFavorite, visibleRows,
   type AnswerersView, type Choice, type FavoriteRef, type PickerRow, type PickerTab,
@@ -28,6 +29,8 @@ export interface ModelPickerProps {
 }
 
 export function ModelPicker({ view, label, placeholder, onChoose, onFavorites, onOpen, onManage, disabled = false }: ModelPickerProps) {
+  const { ui, msg, t } = useI18n();
+  const mp = msg.modelSetup.picker;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<PickerTab>(FAVORITES);
   const [query, setQuery] = useState("");
@@ -37,16 +40,16 @@ export function ModelPicker({ view, label, placeholder, onChoose, onFavorites, o
   const search = useRef<HTMLInputElement>(null);
   const effortRef = useRef<HTMLDivElement>(null);
   const effortFirst = useRef(false);
-  const rows = view ? visibleRows(view, tab, query) : [];
+  const rows = view ? visibleRows(view, tab, query, ui) : [];
   const highlighted: PickerRow | null = rows[Math.min(active, rows.length - 1)] ?? null;
   const searching = query.trim().length > 0;
   const showRail = Boolean(view) && !searching && tabs(view!).length > 1;
-  const chip = view || !placeholder ? chipText(view) : { model: placeholder, effort: null, source: null };
+  const chip = view || !placeholder ? chipText(view, ui) : { model: placeholder, effort: null, source: null };
 
   const show = (focusEffort = false) => {
     if (!view || disabled) return;
-    const start = initialTab(view);
-    const index = visibleRows(view, start, "").findIndex((row) => row.current);
+    const start = initialTab(view, ui);
+    const index = visibleRows(view, start, "", ui).findIndex((row) => row.current);
     setTab(start);
     setQuery("");
     setActive(Math.max(index, 0));
@@ -129,8 +132,9 @@ export function ModelPicker({ view, label, placeholder, onChoose, onFavorites, o
   const source = view?.sources.find((item) => item.id === tab);
   return (
     <Popover.Root open={open} onOpenChange={(next) => (next ? show() : setOpen(false))}>
-      <Popover.Trigger ref={trigger} className="mp-chip" disabled={disabled || !view} aria-label={`${label}：${chip.source ?? ""} ${chip.model}`}
-        title={`切换模型和思考强度（${MOD}⇧M）`}>
+      <Popover.Trigger ref={trigger} className="mp-chip" disabled={disabled || !view}
+        aria-label={t(mp.chipAria, { label, source: chip.source ?? "", model: chip.model })}
+        title={t(mp.chipTitle, { mod: MOD })}>
         {view && <SourceIcon kind={view.sources.find((item) => item.id === view.current.source)?.kind ?? "api"} size={13} />}
         <span className="mp-chip-model">{chip.model}</span>
         {chip.effort && <span className="mp-chip-effort">{chip.effort}</span>}
@@ -144,7 +148,7 @@ export function ModelPicker({ view, label, placeholder, onChoose, onFavorites, o
                 {showRail && <Rail view={view} tab={tab} onTab={(next) => { setTab(next); setActive(0); }} onLeave={() => search.current?.focus()} />}
                 <div className="mp-main">
                   <input ref={search} className="mp-search" type="text" role="combobox" aria-expanded="true" aria-controls="mp-list"
-                    aria-activedescendant={highlighted ? `mp-${highlighted.key}` : undefined} placeholder="搜索模型…" value={query}
+                    aria-activedescendant={highlighted ? `mp-${highlighted.key}` : undefined} placeholder={mp.searchPlaceholder} value={query}
                     onChange={(event) => { setQuery(event.target.value); setActive(0); }}
                     onKeyDown={(event) => {
                       if (event.nativeEvent.isComposing) return;
@@ -162,16 +166,16 @@ export function ModelPicker({ view, label, placeholder, onChoose, onFavorites, o
                         focusRail();
                       }
                     }} />
-                  <div className="mp-list" id="mp-list" role="listbox" aria-label="模型" aria-busy={busy}>
+                  <div className="mp-list" id="mp-list" role="listbox" aria-label={mp.listAria} aria-busy={busy}>
                     {rows.map((row, index) => (
                       <Row key={row.key} row={row} index={index} highlighted={row === highlighted} showSource={searching || tab === FAVORITES}
                         onHover={() => setActive(index)} onPick={() => void pick(row)} onStar={star && !row.key.includes("custom:") ? () => star(row) : null} />
                     ))}
-                    {rows.length === 0 && <div className="mp-empty">{view.sources.length === 0 ? "还没有可用的模型" : "没有匹配的模型"}</div>}
+                    {rows.length === 0 && <div className="mp-empty">{view.sources.length === 0 ? mp.emptyNoSources : mp.emptyNoMatch}</div>}
                   </div>
                   <div className="mp-foot">
-                    {source?.error ? <span>读不到模型列表，只显示已配置的模型</span> : <span>↑↓ 选择 · → 思考强度 · {MOD}1–9 直接选</span>}
-                    {onManage && <button type="button" className="linkbtn" onClick={() => { setOpen(false); onManage(); }}>管理模型…</button>}
+                    {source?.error ? <span>{mp.catalogUnavailable}</span> : <span>{t(mp.shortcutFoot, { mod: MOD })}</span>}
+                    {onManage && <button type="button" className="linkbtn" onClick={() => { setOpen(false); onManage(); }}>{mp.manageBtn}</button>}
                   </div>
                 </div>
                 {highlighted && highlighted.model.efforts.length > 0 && (

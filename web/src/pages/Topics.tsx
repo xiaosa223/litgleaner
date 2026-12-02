@@ -23,30 +23,31 @@ import { TopicAuditTab } from "./TopicAudit";
 import { Wait } from "../Wait";
 import { CanvasList } from "../canvas/CanvasList";
 
-function createError(error: unknown): string {
-  if (error instanceof ApiError && error.message === "topic_save_failed") return "课题没有保存成功：数据目录可能不可写，检查后再试。";
-  if (error instanceof ApiError && error.message === "topic_exists") return "刚好有同名的课题文件，再点一次创建即可。";
-  return error instanceof Error ? error.message : "创建失败";
+function createError(error: unknown, topicsMsg: ReturnType<typeof useI18n>["msg"]["topics"]): string {
+  if (error instanceof ApiError && error.message === "topic_save_failed") return topicsMsg.createErrorSaveFailed;
+  if (error instanceof ApiError && error.message === "topic_exists") return topicsMsg.createErrorExists;
+  return error instanceof Error ? error.message : topicsMsg.createErrorFallback;
 }
 
 /** 拖入或选择任务书、开题报告、比赛文档，推断画像后预填表单（ADR 0012）。 */
 function DocumentDrop({ onGuess }: { onGuess: (form: ReturnType<typeof profileForm>, name: string) => void }) {
+  const { ui, msg, t } = useI18n();
   const requireModel = useModelSetup();
   const [state, setState] = useState<{ busy: boolean; text: string | null; bad: boolean }>({ busy: false, text: null, bad: false });
   const [over, setOver] = useState(false);
   const read = async (file: File) => {
-    const problem = documentProblem(file);
+    const problem = documentProblem(file, ui);
     if (problem) { setState({ busy: false, text: problem, bad: true }); return; }
-    setState({ busy: true, text: `正在读取“${file.name}”并整理研究画像，通常十几秒到一分钟…`, bad: false });
+    setState({ busy: true, text: t(msg.topics.docReadingProgress, { name: file.name }), bad: false });
     try {
       const guess = await topicApi.profileFromDocument(file);
       onGuess(profileForm(guess), file.name);
-      setState({ busy: false, text: `已根据“${file.name}”填好下面的内容，看一眼没问题就可以创建。`, bad: false });
+      setState({ busy: false, text: t(msg.topics.docFilledToast, { name: file.name }), bad: false });
     } catch (error) {
       const task = missingModel(error);
       if (task !== null) { setState({ busy: false, text: null, bad: false }); requireModel(task || "profile", () => void read(file)); return; }
       const code = error instanceof ApiError ? error.message : "";
-      setState({ busy: false, text: documentError(code), bad: true });
+      setState({ busy: false, text: documentError(code, ui), bad: true });
     }
   };
   const pick = (files: FileList | null) => { if (files?.[0] && !state.busy) void read(files[0]); };
@@ -55,8 +56,8 @@ function DocumentDrop({ onGuess }: { onGuess: (form: ReturnType<typeof profileFo
       <label htmlFor="t-doc" className={`drop${over ? " over" : ""}`} style={{ display: "block", border: "1px dashed var(--line, #ccc)", borderRadius: 8, padding: "14px 12px", textAlign: "center", cursor: state.busy ? "progress" : "pointer" }}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files); }}>
-        <b>{state.busy ? <Wait>正在读取…</Wait> : "把任务书、开题报告或比赛文档拖到这里"}</b>
-        <div className="tag">也可以点这里选择文件。支持 PDF、Word（.docx）、Markdown、纯文本，不超过 20 MB；会调用一次模型。</div>
+        <b>{state.busy ? <Wait>{msg.topics.docReadingBtn}</Wait> : msg.topics.createDrop}</b>
+        <div className="tag">{msg.topics.createDropHint}</div>
       </label>
       <input id="t-doc" type="file" accept={DOCUMENT_ACCEPT} hidden disabled={state.busy} onChange={(e) => { pick(e.target.files); e.target.value = ""; }} />
       {state.text && <div className={`hint-line${state.bad ? " bad" : " ok"}`} role={state.bad ? "alert" : "status"}>{state.text}</div>}
@@ -82,7 +83,7 @@ function NewTopic({ onClose }: { onClose: () => void }) {
       onClose();
       navigate(paths.topic(created.id));
     } catch (error) {
-      setMessage(createError(error));
+      setMessage(createError(error, msg.topics));
     } finally {
       setBusy(false);
     }
@@ -92,7 +93,7 @@ function NewTopic({ onClose }: { onClose: () => void }) {
       <p className="tag" style={{ margin: "-6px 0 12px", fontSize: 12 }}>{msg.topics.createLead}</p>
       <DocumentDrop onGuess={(guess) => { setForm(guess); setFromDocument(true); setMessage(null); }} />
       <div className="form-row"><label htmlFor="t-name">{msg.topics.nameLabel}</label>
-        <input id="t-name" className="field" autoFocus value={form.name} onChange={set("name")} placeholder="e.g. EEG foundation model" /></div>
+        <input id="t-name" className="field" autoFocus value={form.name} onChange={set("name")} placeholder={msg.topics.namePlaceholder} /></div>
       <div className="form-row"><label htmlFor="t-bg">{msg.topics.bgLabel}</label>
         <textarea id="t-bg" className="field" value={form.background} onChange={set("background")} /></div>
       <div className="form-row"><label htmlFor="t-ct">{msg.topics.ctLabel}</label>
@@ -117,7 +118,7 @@ function Goals({ topic }: { topic: Pick<TopicSummary, "goals"> }) {
 }
 
 export function Topics({ inbox }: { inbox: Async<Inbox> }) {
-  const { msg, t } = useI18n();
+  const { ui, msg, t } = useI18n();
   const [list] = useAsync(() => topicApi.list(), []);
   const [creating, setCreating] = useState(window.location.hash === "#new");
   useEffect(() => {
@@ -151,7 +152,7 @@ export function Topics({ inbox }: { inbox: Async<Inbox> }) {
         </div>
       )}
       {list.data.map((topic) => {
-        const { label, hint } = topicStatus(topic);
+        const { label, hint } = topicStatus(topic, ui);
         return (
         <button key={topic.id} className="pcard topic-card" onClick={() => navigate(paths.topic(topic.id))}>
           <div className="pcard-top">
@@ -172,7 +173,7 @@ type Tab = "query" | "survey" | "route" | "map" | "desk" | "export" | "rubric" |
 const TAB_ORDER: Tab[] = ["survey", "route", "map", "desk", "export", "query", "rubric", "papers", "audit", "settings"];
 
 export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: Async<Inbox>; reload: () => void }) {
-  const { msg, t } = useI18n();
+  const { ui, msg, t } = useI18n();
   const hash = useLocationHash();
   const chosen = TAB_ORDER.find(tab => tab === hash) ?? null;
   const setTab = (tab: Tab) => { if (tab !== chosen) navigate(paths.topic(topicId) + "#" + tab); };
@@ -195,7 +196,7 @@ export function TopicPage({ topicId, inbox, reload }: { topicId: string; inbox: 
   };
   const tabs = TAB_ORDER.map((key): [Tab, string] => [key, labels[key]]);
   const tab = chosen ?? (topic.terms === 0 ? "query" : "survey");
-  const { label } = topicStatus(topic);
+  const { label } = topicStatus(topic, ui);
   return (
     <div className="screen-in">
       <GoalProfiles.Provider value={[topic]}>

@@ -18,6 +18,7 @@ from litgleaner.application.guide_input import document
 from litgleaner.application.library import build_entry, find_paper
 from litgleaner.application.library_sync import current_library, sync_read_states
 from litgleaner.application.llm_gateway import Prompt, TaskRoute
+from litgleaner.application.pipeline import run_interactive
 from litgleaner.application.stages.publish import PublishStage
 from litgleaner.cli import app as cli_app
 from litgleaner.domain.digest import public_text
@@ -241,7 +242,7 @@ def test_principle_gif_retention_uses_its_own_policy(harness):
         ctx.now_iso(),
     )
     settings = load_read_settings(harness.root / "config")
-    report = run_gc(settings, now=ctx.clock() + timedelta(days=31), dry_run=False)
+    report = run_gc(settings, ctx.blobs, now=ctx.clock() + timedelta(days=31), dry_run=False)
     assert key in {item.key for item in report.deleted}
     assert not ctx.blobs.exists(key)
 
@@ -322,9 +323,14 @@ def test_principle_opt_in_plan_quote_verification_and_cache(harness, client):
     assert client.post(f"/api/papers/{pid}/principle", json=body).status_code == 422
     assert client.put("/api/settings/principle", json={"enabled": True}).json() == {"enabled": True}
     response = client.post(f"/api/papers/{pid}/principle", json=body)
-    assert response.status_code == 200, response.text
-    cached = response.json()["cached"]
+    assert response.status_code == 202, response.text
+    assert response.json()["jobs"]["code"] == "queued"
+    assert harness.llm_calls("principle") == 0
+    assert client.post(f"/api/papers/{pid}/principle", json=body).json() == response.json()
+    run_interactive(harness.ctx)
+    cached = client.get(f"/api/papers/{pid}/principle").json()["cached"]
     assert cached["steps"][0]["verified"] and not cached["steps"][1]["verified"]
+    assert (cached["steps"][1]["quote"], cached["steps"][1]["page"]) == ("", None)
     assert "image_prompt" not in cached["steps"][0]
     assert (
         client.post(f"/api/papers/{pid}/principle", json=body).json()["cached"]["id"]
@@ -336,14 +342,27 @@ def test_principle_opt_in_plan_quote_verification_and_cache(harness, client):
         == 422
     )
     gif = client.post(f"/api/papers/{pid}/principle", json={**body, "mode": "image_gif"})
-    assert gif.status_code == 200, gif.text
-    assert gif.json()["cached"]["gif_url"].endswith("/principle/gif")
-    assert client.get(gif.json()["cached"]["gif_url"]).content.startswith(b"GIF89a")
-    assert harness.llm_calls("principle") == 1
+    assert gif.status_code == 202, gif.text
+    run_interactive(harness.ctx)
+    gif_url = client.get(f"/api/papers/{pid}/principle").json()["cached"]["gif_url"]
+    assert gif_url.endswith("/principle/gif")
+    assert client.get(gif_url).content.startswith(b"GIF89a")
+    assert harness.llm_calls("principle") == 4
     assert all("principle" not in entry.name for entry in mine(harness.ctx))
     assert (harness.root / "config" / "app.local.yaml").is_file()
     harness.rebuild()
     assert principle.enabled(harness.ctx)
+
+
+def test_principle_requires_configured_route(harness, client):
+    pid = prepare_principle(harness)
+    harness.ctx.llm.routes.pop("principle")
+    client.put("/api/settings/principle", json={"enabled": True})
+    response = client.post(
+        f"/api/papers/{pid}/principle", json={"plan_hash": "missing", "mode": "code"}
+    )
+    assert response.status_code == 409
+    assert response.json()["task"] == "principle"
 
 
 def test_library_entry_includes_annotations_and_read_sync_preserves_abandoned(harness):

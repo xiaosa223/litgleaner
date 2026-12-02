@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import { ConceptStance } from "./ConceptStance";
 import type { GuideConcept } from "./guidance";
+import { useI18n } from "./i18n";
 import { doiUrl, type Identified } from "./identify";
-import { kindLabel, ROLE_LABEL, translation, type PaperConceptState } from "./knowledgeBase";
+import { translation, type PaperConceptState } from "./knowledgeBase";
 import { paths } from "./router";
 import type { PaperCitationItem, ReferenceAlias } from "./topicExport";
 import { AuthorQuote, ModelText, SpaLink, useToast } from "./ui";
@@ -47,6 +48,7 @@ export function ConceptTip({
   onChanged: () => void;
   onClose: () => void;
 }) {
+  const { msg, t } = useI18n();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
 
@@ -72,6 +74,7 @@ export function ConceptTip({
     if (!concept) return null;
     const zh = translation(concept);
     const g = guideConcepts.get(concept.concept_id) ?? guideConcepts.get(concept.root_id);
+    const kindText = concept.kind ? msg.knowledge.conceptKinds[concept.kind] : msg.knowledge.conceptKinds.unclassified;
     return (
       <div className="tip" style={pos} role="dialog" aria-label={concept.name}>
         <div className="zhname">
@@ -79,8 +82,8 @@ export function ConceptTip({
           {zh && <span className="z" style={{ marginLeft: 6, color: "var(--muted)", fontWeight: 400 }}>{zh}</span>}
         </div>
         <div className="row" style={{ marginTop: 4, gap: 6 }}>
-          <span className="role">{ROLE_LABEL[concept.role]}</span>
-          <span className="role">{kindLabel(concept.kind)}</span>
+          <span className="role">{msg.knowledge.conceptRoles[concept.role]}</span>
+          <span className="role">{kindText}</span>
         </div>
         {concept.definition && (
           <div style={{ marginTop: 8 }}>
@@ -95,7 +98,7 @@ export function ConceptTip({
         )}
         {concept.other_papers && concept.other_papers.length > 0 && (
           <div className="tag" style={{ marginTop: 8 }}>
-            也见于：{" "}
+            {msg.conceptTip.alsoSeenIn}{" "}
             {concept.other_papers.map((item, idx) => (
               <span key={item.paper_id}>
                 {idx > 0 && " · "}
@@ -121,42 +124,46 @@ export function ConceptTip({
     setAdding(true);
     try {
       await api.addPaper(identifiable);
-      toast("已加入文库");
+      toast(msg.conceptTip.addedToLibrary);
       onChanged();
       onClose();
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "加入文库失败");
+      toast(cause instanceof Error ? cause.message : msg.conceptTip.addToLibraryFailed);
     } finally {
       setAdding(false);
     }
   };
 
   return (
-    <div className="tip" style={pos} role="dialog" aria-label={`参考文献 [${tip.refPos}]`}>
+    <div className="tip" style={pos} role="dialog" aria-label={t(msg.conceptTip.citationAria, { ref: tip.refPos })}>
       <div className="zhname">
         <span className="tag" style={{ marginRight: 6 }}>[{tip.refPos}]</span>
-        {citation.cited_title ?? citation.citation.cited_title ?? "参考文献"}
+        {citation.cited_title ?? citation.citation.cited_title ?? msg.conceptTip.referenceFallbackTitle}
       </div>
       <p className="tag" style={{ marginTop: 6, lineHeight: 1.5 }}>{citation.citation.raw_text}</p>
       {citation.note_excerpt && (
         <div className="tag" style={{ marginTop: 6 }}>
-          <span className="badge b-user">笔记</span> {citation.note_excerpt}
+          <span className="badge b-user">{msg.conceptTip.noteBadge}</span> {citation.note_excerpt}
         </div>
       )}
       <div className="tip-foot">
         {citation.cited_reading_status && (
           <span className="tag">
-            {citation.cited_reading_status === "read" ? "已读" : citation.cited_reading_status === "reading" ? "在读" : "已在库"}
+            {citation.cited_reading_status === "read"
+              ? msg.library.statusRead
+              : citation.cited_reading_status === "reading"
+                ? msg.library.statusReading
+                : msg.conceptTip.statusInLibrary}
           </span>
         )}
         {citation.cited_paper_id && (
           <SpaLink className="link" href={paths.paper(citation.cited_paper_id)}>
-            在文库中打开 <ArrowUpRight size={12} aria-hidden />
+            {msg.conceptTip.openInLibrary} <ArrowUpRight size={12} aria-hidden />
           </SpaLink>
         )}
         {identifiable && (
           <button type="button" className="ghost sm" disabled={adding} onClick={() => void add()}>
-            <Plus size={12} aria-hidden />{adding ? "加入中…" : "加入文库"}
+            <Plus size={12} aria-hidden />{adding ? msg.conceptTip.addingToLibrary : msg.conceptTip.addToLibrary}
           </button>
         )}
         {doi && (

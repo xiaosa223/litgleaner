@@ -2,57 +2,64 @@ import { ArrowUpRight, NotebookPen } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
 import { useI18n } from "../i18n";
-import { reviewBar } from "../knowledgeBase";
+import { reviewBar, type ReviewSummary } from "../knowledgeBase";
 import { paperPageLink } from "../pageLink";
 import { navigate, paths, useQueryField } from "../router";
-import type { Mastery } from "../types";
 import { SpaLink, UserText } from "../ui";
 import { useAsync } from "../useAsync";
 import { useIndicator, usePaneSlide } from "../useMotion";
 import { KnowledgePending } from "./KnowledgePending";
 import { MyConcepts } from "./MyConcepts";
 
-export const LEVELS: Record<Mastery, string> = { 0: "没见过", 1: "见过", 2: "能解释", 3: "能应用" };
 type Tab = "concepts" | "notes";
 const TAB_ORDER: Tab[] = ["concepts", "notes"];
 
-import type { ReviewSummary } from "../knowledgeBase";
-
 function ReviewBar({ summary }: { summary: ReviewSummary | null }) {
+  const { msg, ui } = useI18n();
   if (!summary) return null;
-  const bar = reviewBar(summary);
+  const bar = reviewBar(summary, new Date(), ui);
   return (
     <div className={`review-bar rb-${bar.kind}`} role="status">
       <span className="rb-text">{bar.text}</span>
-      {bar.kind === "due" && <button className="primary sm" onClick={() => navigate(paths.review)}>开始复习</button>}
+      {bar.kind === "due" && <button className="primary sm" onClick={() => navigate(paths.review)}>{msg.knowledge.startReviewBtn}</button>}
     </div>
   );
 }
 
 function Notes() {
+  const { msg, t } = useI18n();
   const [loaded] = useAsync((signal?: AbortSignal) => api.notes(signal), []);
   const [query, setQuery] = useQueryField<string>("notes", "");
-  if (loaded.state === "loading") return <div className="skeleton" aria-busy aria-label="正在加载笔记" />;
+  if (loaded.state === "loading") return <div className="skeleton" aria-busy aria-label={msg.knowledge.loadingNotesAria} />;
   if (loaded.state === "error") return <div className="view-msg">{loaded.message}</div>;
   const q = query.trim().toLowerCase();
   const shown = loaded.data.filter(({ annotation: a, paper_title }) =>
     !q || `${a.quote ?? ""} ${a.body ?? ""} ${paper_title}`.toLowerCase().includes(q));
   if (loaded.data.length === 0) {
-    return <div className="empty"><span className="ico"><NotebookPen size={20} aria-hidden /></span><h2>还没有笔记</h2><p>读论文时选中文字，点“记”就能高亮或写笔记；问答也可以存成笔记。它们都会汇总到这里。</p></div>;
+    return (
+      <div className="empty">
+        <span className="ico"><NotebookPen size={20} aria-hidden /></span>
+        <h2>{msg.knowledge.emptyNotesTitle}</h2>
+        <p>{msg.knowledge.emptyNotesBody}</p>
+      </div>
+    );
   }
   return (
     <div>
       <div className="filters">
-        <input className="field" type="search" placeholder="查笔记" aria-label="查笔记" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <span className="tag">{shown.length} 条</span>
+        <input className="field" type="search" placeholder={msg.knowledge.searchNotesPlaceholder} aria-label={msg.knowledge.searchNotesPlaceholder} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <span className="tag">{t(msg.knowledge.notesCount, { n: shown.length })}</span>
       </div>
-      {shown.length === 0 && <div className="empty"><p>没有符合条件的笔记。</p></div>}
+      {shown.length === 0 && <div className="empty"><p>{msg.knowledge.noMatchingNotes}</p></div>}
       {shown.map(({ annotation: a, paper_title }) => (
         <div className="note-item" key={a.id} data-workspace-anchor={a.id}>
           <div className="from">
-            <SpaLink className="link" href={paperPageLink(a.paper_id, a.page)}>《{paper_title}》{a.page !== null ? ` · 第 ${a.page + 1} 页` : ""}<ArrowUpRight size={12} aria-hidden /></SpaLink>
+            <SpaLink className="link" href={paperPageLink(a.paper_id, a.page)}>
+              {a.page !== null ? t(msg.knowledge.paperPageCompact, { title: paper_title, page: a.page + 1 }) : t(msg.knowledge.paperWrap, { title: paper_title })}
+              <ArrowUpRight size={12} aria-hidden />
+            </SpaLink>
           </div>
-          {a.quote && <blockquote className="author">“{a.quote}”</blockquote>}
+          {a.quote && <blockquote className="author">{t(msg.canvas.quoteWrap, { quote: a.quote })}</blockquote>}
           {a.body && <UserText text={a.body} />}
         </div>
       ))}
@@ -61,7 +68,7 @@ function Notes() {
 }
 
 export function Knowledge() {
-  const { msg, ui } = useI18n();
+  const { msg } = useI18n();
   const [tab, setTab] = useQueryField<Tab>("tab", "concepts", TAB_ORDER, "push");
   const [version, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);
@@ -70,12 +77,12 @@ export function Knowledge() {
   const firstUse = summary !== null && summary.learning + summary.mastered === 0 && summary.pending > 0;
   const tabsRef = useIndicator<HTMLDivElement>();
   const panesRef = usePaneSlide<HTMLDivElement>(TAB_ORDER, tab);
-  const tabs: [Tab, string][] = [["concepts", ui === "en" ? "Concepts" : "概念"], ["notes", msg.reader.tabNotes]];
+  const tabs: [Tab, string][] = [["concepts", msg.knowledge.tabConcepts], ["notes", msg.reader.tabNotes]];
   return (
     <div className="screen-in">
       <div className="screen-head">
         <h1>{msg.knowledge.title}</h1><span className="sub">{msg.knowledge.subtitle}</span>
-        <SpaLink className="ghost head-action" href={`${paths.settings}#export`}>{ui === "en" ? "Export Markdown" : "导出 Markdown"}</SpaLink>
+        <SpaLink className="ghost head-action" href={`${paths.settings}#export`}>{msg.knowledge.exportMarkdown}</SpaLink>
       </div>
       <ReviewBar summary={summary} />
       <div className="subtabs" role="tablist" ref={tabsRef}>

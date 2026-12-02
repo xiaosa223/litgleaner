@@ -1,4 +1,5 @@
-import { dueLabel, type AnswerCard, type Evaluation, type JobState, type MasteryState, type MergeView, type Rating, type RelatedView, type UserAnswer } from "./guidance.ts";
+import { dueWhen, type AnswerCard, type Evaluation, type JobState, type MasteryState, type MergeView, type Rating, type RelatedView, type UserAnswer } from "./guidance.ts";
+import { formatMessage, getUILanguage, MESSAGES, type UILanguage } from "./i18n/helpers.ts";
 import type { Mastery } from "./types";
 
 export type ConceptStatus = "index" | "pending" | "learning" | "mastered" | "dismissed";
@@ -82,27 +83,31 @@ export interface PersonalDetail extends Named {
   user_note?: ConceptNoteView | null;
 }
 
-export const STATUS_LABEL: Record<ConceptStatus, string> = {
-  index: "未整理", pending: "待整理", learning: "在学", mastered: "已掌握", dismissed: "不用记",
-};
-export const KIND_LABEL: Record<ConceptKind, string> = {
-  method: "方法", dataset: "数据集", metric: "指标", task: "任务", theory: "理论", tool: "工具", other: "其他",
-};
-
-export function kindLabel(kind: ConceptKind | null | ""): string {
-  return kind ? KIND_LABEL[kind] : "未分类";
+export function conceptStatusLabel(status: ConceptStatus, ui: UILanguage = getUILanguage()): string {
+  return MESSAGES[ui].knowledge.conceptStatuses[status];
 }
 
-export function mergeSourceLabel(source: MergeView["source"]): string {
-  return source === "rule" ? "规则提示" : "模型提议";
+export function kindLabel(kind: ConceptKind | null | "", ui: UILanguage = getUILanguage()): string {
+  const kinds = MESSAGES[ui].knowledge.conceptKinds;
+  return kind ? kinds[kind] : kinds.unclassified;
 }
 
-export const ROLE_LABEL: Record<ConceptRole, string> = { core: "核心", prerequisite: "前置", mentioned: "提到" };
-export const RATING_MEANING: Record<Rating, string> = {
-  remembered: "不看参照能说全",
-  fuzzy: "想起来了，但不完整或很吃力",
-  forgot: "说不出来",
-};
+export function mergeSourceLabel(source: MergeView["source"], ui: UILanguage = getUILanguage()): string {
+  const k = MESSAGES[ui].knowledge;
+  return source === "rule" ? k.mergeSourceRule : k.mergeSourceModel;
+}
+
+export function conceptRoleLabel(role: ConceptRole, ui: UILanguage = getUILanguage()): string {
+  return MESSAGES[ui].knowledge.conceptRoles[role];
+}
+
+export function ratingMeaning(rating: Rating, ui: UILanguage = getUILanguage()): string {
+  return MESSAGES[ui].knowledge.ratingMeaning[rating];
+}
+
+export function masteryLevelLabel(level: Mastery, ui: UILanguage = getUILanguage()): string {
+  return MESSAGES[ui].knowledge.levels[`l${level}`];
+}
 
 export function hasMore(page: Page, shown: number): boolean {
   return page.offset + shown < page.total;
@@ -118,20 +123,23 @@ function dayDiff(from: Date, to: Date): number {
   return Math.round((start(to) - start(from)) / 86_400_000);
 }
 
-export function weekLabel(weekStart: string, now: Date = new Date()): string {
-  if (!weekStart) return "更早";
+export function weekLabel(weekStart: string, now: Date = new Date(), ui: UILanguage = getUILanguage()): string {
+  const k = MESSAGES[ui].knowledge;
+  if (!weekStart) return k.weekEarlier;
   const [y, m, d] = weekStart.split("-").map(Number);
   const start = new Date(y, m - 1, d);
   const days = dayDiff(start, now);
-  if (days < 7) return "本周";
-  if (days < 14) return "上周";
-  return `${m} 月 ${d} 日那周`;
+  if (days < 7) return k.weekThis;
+  if (days < 14) return k.weekLast;
+  const monthKey = `m${m}` as keyof typeof k.monthsShort;
+  return formatMessage(k.weekOfDate, { month: k.monthsShort[monthKey] ?? String(m), day: d });
 }
 
-export function groupLabel(row: MyConceptRow, grouping: Grouping, now: Date = new Date()): string {
-  if (grouping === "recent") return weekLabel(row.group, now);
-  if (grouping === "kind") return kindLabel(row.group as ConceptKind | "");
-  return row.group ? `《${row.group_title}》` : "没有对应的已读论文";
+export function groupLabel(row: MyConceptRow, grouping: Grouping, now: Date = new Date(), ui: UILanguage = getUILanguage()): string {
+  if (grouping === "recent") return weekLabel(row.group, now, ui);
+  if (grouping === "kind") return kindLabel(row.group as ConceptKind | "", ui);
+  const k = MESSAGES[ui].knowledge;
+  return row.group ? formatMessage(k.paperWrap, { title: row.group_title }) : k.noReadPaperGroup;
 }
 
 export type ReviewBar =
@@ -139,26 +147,29 @@ export type ReviewBar =
   | { kind: "later"; text: string }
   | { kind: "empty"; text: string };
 
-export function reviewBar(summary: ReviewSummary, now: Date = new Date()): ReviewBar {
-  if (summary.due > 0) return { kind: "due", text: `${summary.due} 个概念到了复习时间` };
+export function reviewBar(summary: ReviewSummary, now: Date = new Date(), ui: UILanguage = getUILanguage()): ReviewBar {
+  const k = MESSAGES[ui].knowledge;
+  if (summary.due > 0) return { kind: "due", text: formatMessage(k.reviewBarDue, { n: summary.due }) };
   if (summary.learning + summary.mastered > 0) {
-    const next = dueLabel(summary.next_due_at, now);
-    return { kind: "later", text: next ? `今天没有要复习的，下次：${next.replace(/复习$/, "")}` : "今天没有要复习的" };
+    const when = dueWhen(summary.next_due_at, now, ui);
+    return { kind: "later", text: when ? formatMessage(k.reviewBarLaterNext, { when }) : k.reviewBarLaterNone };
   }
   return {
     kind: "empty",
-    text: summary.pending > 0 ? "还没有在学的概念，从下面的待整理里挑几个“要学”" : "还没有在学的概念。读论文时在导读或读后卡片里点“要学”",
+    text: summary.pending > 0 ? k.reviewBarEmptyPending : k.reviewBarEmptyFresh,
   };
 }
 
 export const RATING_KEYS: Record<string, Rating> = { "1": "remembered", "2": "fuzzy", "3": "forgot" };
 
-export function promptTitle(item: ReviewItem): string {
+export function promptTitle(item: ReviewItem, ui: UILanguage = getUILanguage()): string {
+  const r = MESSAGES[ui].review;
   const zh = translation(item);
-  const name = zh ? `${zh}（${item.name}）` : item.name;
-  if (item.prompt.form === "reanswer") return item.prompt.prompt ?? `用自己的话说说：${name}`;
-  if (item.prompt.form === "recognize") return "下面这段定义说的是哪个概念？";
-  return `用自己的话说说：${name}${/[A-Za-z0-9)]$/.test(name) ? " " : ""}是什么？`;
+  const name = zh ? formatMessage(r.nameWithAlias, { zh, name: item.name }) : item.name;
+  if (item.prompt.form === "reanswer") return item.prompt.prompt ?? formatMessage(r.reanswerFallback, { name });
+  if (item.prompt.form === "recognize") return r.recognizePrompt;
+  const sep = ui === "zh-CN" && /[A-Za-z0-9)]$/.test(name) ? " " : "";
+  return `${r.explainPrefix}${name}${sep}${r.explainSuffix}`;
 }
 
 export interface SessionTally { remembered: number; fuzzy: number; forgot: number; skipped: number }

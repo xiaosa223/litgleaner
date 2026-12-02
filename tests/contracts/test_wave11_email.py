@@ -3,9 +3,10 @@ from email import message_from_bytes
 
 import pytest
 
-from litgleaner.adapters.email.inbox_drain import EmailInboxDrain, drain_eml_dir
 from litgleaner.adapters.email.smtp import EmailPublisher
-from litgleaner.domain.errors import PermanentError, TransientError
+from litgleaner.bootstrap import PUBLISHERS
+from litgleaner.bootstrap_args import BuildArgs
+from litgleaner.domain.errors import ConfigError, PermanentError, TransientError
 from litgleaner.ports.publisher import Rendered
 
 OPTIONS = {"host": "smtp.invalid", "sender": "from@example.org", "recipients": ["to@example.org"]}
@@ -83,54 +84,32 @@ def test_authentication_is_permanent_and_bad_config_is_rejected():
             EmailPublisher({**OPTIONS, **invalid})
 
 
-def test_eml_drain_only_marks_after_enqueued(tmp_path):
-    path = tmp_path / "alert.eml"
-    path.write_bytes(
-        b"Subject: paper\nContent-Type: text/plain\n\nhttps://doi.org/10.1000/abc and https://arxiv.org/abs/2401.12345\n"
-    )
-    found = []
-    assert drain_eml_dir(tmp_path, found.append) == 2
-    assert sorted(found) == ["10.1000/abc", "2401.12345"]
-    assert drain_eml_dir(tmp_path, found.append) == 0
+@pytest.mark.parametrize("plaintext", [False, True])
+def test_adapter_cannot_obtain_password_from_environment_or_options(monkeypatch, plaintext):
+    monkeypatch.setenv("SMTP_PASSWORD", "environment-password")
+    options = {**OPTIONS, "username": "user"}
+    if plaintext:
+        monkeypatch.delenv("SMTP_PASSWORD")
+        options["secret"] = "plaintext-password"
+    with pytest.raises(PermanentError, match="缺少密码"):
+        EmailPublisher(options)
 
 
-def test_bare_preprint_and_failed_enqueue_do_not_lose_mail(tmp_path):
-    path = tmp_path / "alert.eml"
-    path.write_bytes(b"Subject: 2401.12345\n\n10.1000/new")
+def test_email_assembly_looks_up_the_named_declared_secret(tmp_path, monkeypatch):
+    client = SMTP()
+    logins = []
+    monkeypatch.setattr(client, "login", lambda *credentials: logins.append(credentials))
+    monkeypatch.setattr(smtplib, "SMTP", lambda *args, **kwargs: client)
 
-    def unavailable(identifier):
-        raise RuntimeError("inbox unavailable")
+    class Secrets:
+        def get(self, name):
+            assert name == "MAIL_PASSWORD"
+            return "secret-store-password"
 
-    with pytest.raises(RuntimeError):
-        drain_eml_dir(tmp_path, unavailable)
-    assert path.is_file()
-    found = []
-    assert drain_eml_dir(tmp_path, found.append) == 2
-    assert "2401.12345" in found
-
-
-def test_imap_peek_acknowledges_after_enqueue():
-    calls, found = [], []
-
-    class IMAP:
-        def login(self, *args):
-            pass
-
-        def select(self, mailbox):
-            return "OK", []
-
-        def uid(self, *args):
-            calls.append(args)
-            if args[0] == "search":
-                return "OK", [b"42"]
-            if args[0] == "fetch":
-                return "OK", [(b"42", b"Subject: doi\n\n10.1000/test")]
-            assert found == ["10.1000/test"]
-            return "OK", []
-
-        def logout(self):
-            pass
-
-    drain = EmailInboxDrain(found.append, client_factory=lambda host: IMAP())
-    assert drain.drain_imap("imap.invalid", "user", "offline-credential") == 1
-    assert calls[1][2] == "(BODY.PEEK[])"
+    options = {**OPTIONS, "username": "user", "secret_env": "MAIL_PASSWORD"}
+    args = BuildArgs("mail", options, tmp_path, {"OTHER": ""}, secrets=Secrets())
+    with pytest.raises(ConfigError, match=r"credentials_env.*MAIL_PASSWORD"):
+        PUBLISHERS["email"](args)
+    args.credentials["MAIL_PASSWORD"] = ""
+    PUBLISHERS["email"](args).publish(Rendered("title", "body"))
+    assert logins == [("user", "secret-store-password")]

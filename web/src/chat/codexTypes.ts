@@ -1,3 +1,4 @@
+import { getUILanguage, MESSAGES, type UILanguage } from "../i18n/helpers.ts";
 import type { QaAttachment } from "../qa";
 
 export interface CodexModel {
@@ -55,12 +56,17 @@ const images: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg"
 export const codexAccept = (includeImages: boolean) =>
   [...extensions.map((suffix) => `.${suffix}`), ...(includeImages ? Object.keys(images) : [])].join(",");
 
-export async function readCodexAttachment(file: File, includeImages: boolean): Promise<QaAttachment> {
+export async function readCodexAttachment(
+  file: File,
+  includeImages: boolean,
+  ui: UILanguage = getUILanguage(),
+): Promise<QaAttachment> {
+  const codex = MESSAGES[ui].chat.codex;
   const image = images[file.type];
   const extension = file.name.split(".").pop()?.toLowerCase();
   const suffix = image ?? extension;
-  if (!suffix || (image ? !includeImages : !extensions.includes(suffix))) throw new Error("当前模型或工作区不支持此附件格式");
-  if (file.size === 0 || file.size > 4 * 1024 * 1024) throw new Error("附件需为 4 MB 以内的非空文件");
+  if (!suffix || (image ? !includeImages : !extensions.includes(suffix))) throw new Error(codex.unsupportedAttachment);
+  if (file.size === 0 || file.size > 4 * 1024 * 1024) throw new Error(codex.invalidAttachmentSize);
   const bytes = new Uint8Array(await file.arrayBuffer());
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 0x8000) {

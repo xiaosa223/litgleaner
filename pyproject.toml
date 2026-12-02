@@ -104,12 +104,15 @@ name = "依赖方向只能向内"
 type = "layers"
 containers = ["litgleaner"]
 layers = [
-  "cli : browser_host",
-  "cli_library",
-  "cli_shared",
-  "service : service_models",
-  "server",
-  "bootstrap : bootstrap_args",
+  "cli | browser_host",
+  "cli_library | cli_offline | cli_topic",
+  "cli_shared | cli_logging",
+  "service",
+  "service_models",
+  "server | service_agents | mcp_server | source_replay",
+  "bootstrap",
+  "bootstrap_llm",
+  "bootstrap_args",
   "adapters | infra",
   "application",
   "ports",

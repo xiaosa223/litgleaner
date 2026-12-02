@@ -118,3 +118,10 @@ class AppContext:
 
     def now_iso(self) -> str:
         return self.clock().isoformat()
+
+    def close(self) -> None:
+        try:
+            if self.images is not None:
+                self.images.close()
+        finally:
+            self.blobs.close()

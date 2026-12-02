@@ -2,6 +2,7 @@ import { Copy, MessageSquare, NotebookPen, RotateCw } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fitFontSize, overlayBaseSize, pageFontSize } from "./fit";
 import type { FlowTranslation } from "./FlowView";
+import { useI18n } from "./i18n";
 import { rich } from "./text";
 import { columnRights, layoutTranslated, overlayLineHeight, type LayoutItem } from "./transLayout";
 import type { BBox, Block } from "./types";
@@ -66,6 +67,7 @@ function arrange(root: HTMLElement, pageWidth: number, pageHeight: number, obsta
 function Toolbar({ shown, onAction, onRetranslate }: {
   shown: Shown; onAction: (action: BlockAction, block: Block) => void; onRetranslate: () => void;
 }) {
+  const { msg } = useI18n();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -75,12 +77,12 @@ function Toolbar({ shown, onAction, onRetranslate }: {
   const copy = () => void navigator.clipboard.writeText(shown.sentences.join("")).then(() => setCopied(true), () => undefined);
   const [x0, , x1] = shown.block.bbox!;
   return (
-    <div className="tl-bar" role="toolbar" aria-label="这一段" style={{ left: pct(x0), width: pct(x1 - x0) }}
+    <div className="tl-bar" role="toolbar" aria-label={msg.reader.layerToolbarAria} style={{ left: pct(x0), width: pct(x1 - x0) }}
       onMouseDown={(event) => event.stopPropagation()}>
-      <button onClick={onRetranslate} title="重新翻译这段，会产生模型费用"><RotateCw size={14} aria-hidden />重译</button>
-      <button onClick={() => onAction("ask", shown.block)}><MessageSquare size={14} aria-hidden />问这段</button>
-      <button onClick={copy}><Copy size={14} aria-hidden />{copied ? "已复制" : "复制译文"}</button>
-      <button onClick={() => onAction("note", shown.block)}><NotebookPen size={14} aria-hidden />记笔记</button>
+      <button onClick={onRetranslate} title={msg.reader.layerRetranslateTitle}><RotateCw size={14} aria-hidden />{msg.reader.layerRetranslate}</button>
+      <button onClick={() => onAction("ask", shown.block)}><MessageSquare size={14} aria-hidden />{msg.reader.layerAsk}</button>
+      <button onClick={copy}><Copy size={14} aria-hidden />{copied ? msg.reader.layerCopied : msg.reader.layerCopy}</button>
+      <button onClick={() => onAction("note", shown.block)}><NotebookPen size={14} aria-hidden />{msg.reader.layerNote}</button>
     </div>
   );
 }
@@ -90,6 +92,7 @@ export function TranslatedLayer({ blocks, obstacles, pageWidth, pageHeight, tr, 
   hovered: number | null; selected: number | null; onHover: (index: number | null) => void;
   onSelect: (index: number | null) => void; onAction: (action: BlockAction, block: Block) => void;
 }) {
+  const { msg, t: format } = useI18n();
   const root = useRef<HTMLDivElement>(null);
   const t = tr.translations;
   const shown = shownBlocks(blocks, tr);
@@ -123,8 +126,8 @@ export function TranslatedLayer({ blocks, obstacles, pageWidth, pageHeight, tr, 
           style={{ left: pct(x0), top: pct(y0), width: pct(x1 - x0), height: pct(y1 - y0) }} />;
       })}
       {pending.length > 0 && (
-        <button className="ghost tl-page" onClick={() => t.translateAll(pending.map((b) => b.index))} title="按段落分批翻译，会产生模型费用">
-          翻译本页 {pending.length} 段
+        <button className="ghost tl-page" onClick={() => t.translateAll(pending.map((b) => b.index))} title={msg.reader.layerTranslatePageTitle}>
+          {format(msg.reader.layerTranslatePageBtn, { n: pending.length })}
         </button>
       )}
       {shown.map(({ block }) => {
@@ -154,7 +157,7 @@ export function TranslatedLayer({ blocks, obstacles, pageWidth, pageHeight, tr, 
       })}
       {blocks.filter((b) => t.errors.has(b.index)).map((b) => (
         <button key={`e${b.index}`} className="tl-mark" style={{ left: pct(b.bbox![2]), top: pct(b.bbox![1]) }}
-          title={t.errors.get(b.index)} onClick={() => t.translate(b.index)}>重试</button>
+          title={t.errors.get(b.index)} onClick={() => t.translate(b.index)}>{msg.common.retry}</button>
       ))}
       {active && variant === "parallel" && (
         <div className="tl-bar-anchor" ref={anchor}>

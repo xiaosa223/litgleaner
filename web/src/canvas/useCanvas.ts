@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { canvasApi } from "../api";
+import { useI18n } from "../i18n";
 import { DIRECTED, freeSpot } from "./graph";
 import { diffPatch, emptyHistory, record, stepBack, stepForward, type Command, type History } from "./history";
 import type { CanvasChange, CanvasEdge, CanvasNode, CanvasView, EdgeCreate, EdgePatch, LayoutItem, NodeCreate, NodePatch } from "./types";
@@ -39,6 +40,7 @@ function restores(command: Command): boolean {
 }
 
 export function useCanvas(canvasId: string, onError: (message: string) => void) {
+  const { msg, t } = useI18n();
   const [load, setLoad] = useState<CanvasLoad>({ state: "loading" });
   const [history, setHistoryState] = useState<History>(emptyHistory);
   const historyRef = useRef<History>(emptyHistory);
@@ -47,6 +49,10 @@ export function useCanvas(canvasId: string, onError: (message: string) => void) 
   const pendingLayout = useRef(new Map<string, Geometry>());
   const errorRef = useRef(onError);
   errorRef.current = onError;
+  const canvasMsgRef = useRef(msg.canvas);
+  canvasMsgRef.current = msg.canvas;
+  const formatRef = useRef(t);
+  formatRef.current = t;
 
   const setHistory = useCallback((update: (h: History) => History) => {
     historyRef.current = update(historyRef.current);
@@ -65,8 +71,8 @@ export function useCanvas(canvasId: string, onError: (message: string) => void) 
       viewRef.current = view;
       setLoad({ state: "ready", view });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "画布打不开";
-      if (viewRef.current) errorRef.current(`没能从服务端刷新画布：${message}`);
+      const message = error instanceof Error ? error.message : canvasMsgRef.current.openFailed;
+      if (viewRef.current) errorRef.current(formatRef.current(canvasMsgRef.current.refreshFailed, { message }));
       else setLoad({ state: "error", message });
     }
   }, [canvasId]);
@@ -75,7 +81,7 @@ export function useCanvas(canvasId: string, onError: (message: string) => void) 
 
   const enqueue = useCallback(<T,>(task: () => Promise<T>): Promise<T | null> => {
     const next = queue.current.then(task).catch(async (error: unknown) => {
-      errorRef.current(error instanceof Error ? error.message : "没有保存成功");
+      errorRef.current(error instanceof Error ? error.message : canvasMsgRef.current.saveFailed);
       await reload();
       return null;
     });

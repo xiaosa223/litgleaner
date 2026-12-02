@@ -4,6 +4,7 @@ import { ArrowRight, Compass } from "lucide-react";
 import { useEffect, useState } from "react";
 import "./surveyFlow.css";
 import { topicApi } from "./api";
+import { useI18n } from "./i18n";
 import { navigate, paths } from "./router";
 import { homeSurvey } from "./surveyHome";
 import type { SurveyStatus, TopicSummary } from "./topicView";
@@ -33,15 +34,16 @@ function useRun(topicId: string, runId: string | null, onFinished: () => void): 
 }
 
 function Row({ topic, runId }: { topic: TopicSummary; runId: string | null }) {
+  const { ui, msg, t } = useI18n();
   const [rounds, reload] = useAsync(() => topicApi.rounds(topic.id), [topic.id]);
   const run = useRun(topic.id, runId, reload);
   if (rounds.state === "loading") {
-    return <div className="pcard sh-row"><div className="sh-main"><b>{topic.name}</b><div className="pcard-by"><Wait timer={false}>正在读取调研记录…</Wait></div></div></div>;
+    return <div className="pcard sh-row"><div className="sh-main"><b>{topic.name}</b><div className="pcard-by"><Wait timer={false}>{msg.homeSurvey.loadingRecords}</Wait></div></div></div>;
   }
   if (rounds.state === "error") {
     return <div className="pcard sh-row"><div className="sh-main"><b>{topic.name}</b><div className="pcard-by">{rounds.message}</div></div></div>;
   }
-  const state = homeSurvey(topic.terms, rounds.data, runId && !run ? { run_id: runId, status: "pending", rounds: [], last_error: null } : run);
+  const state = homeSurvey(topic.terms, rounds.data, runId && !run ? { run_id: runId, status: "pending", rounds: [], last_error: null } : run, ui);
   const go = (tab: "survey" | "route") => navigate(topicTab(topic.id, tab));
   return (
     <div className="pcard sh-row">
@@ -52,20 +54,20 @@ function Row({ topic, runId }: { topic: TopicSummary; runId: string | null }) {
           <>
             <div className="sh-doing" role="status">{state.round && <span className="sh-round">{state.round}</span>}<Wait noRole timer={false}>{state.text}</Wait></div>
             {state.total > 0
-              ? <div className="sflow-bar" role="progressbar" aria-valuemin={0} aria-valuemax={state.total} aria-valuenow={state.done} aria-label="当前步骤进度"><i style={{ width: `${Math.min(100, (state.done / state.total) * 100)}%` }} /></div>
+              ? <div className="sflow-bar" role="progressbar" aria-valuemin={0} aria-valuemax={state.total} aria-valuenow={state.done} aria-label={msg.homeSurvey.stepProgressLabel}><i style={{ width: `${Math.min(100, (state.done / state.total) * 100)}%` }} /></div>
               : <div className="sflow-bar indeterminate"><i /></div>}
           </>
         )}
         {state.kind === "done" && (
           <>
-            <div className="sh-found">找到 <b>{state.relevant}</b> 篇相关论文 · {state.title}</div>
+            <div className="sh-found">{t(msg.homeSurvey.foundSummary, { n: state.relevant, title: state.title })}</div>
             <div className="pcard-by">{state.text}</div>
           </>
         )}
       </div>
-      {state.kind === "never" && <button className="primary sm" onClick={() => go("survey")}>{topic.terms === 0 ? "起草检索词" : "开始调研"}</button>}
-      {state.kind === "running" && <button className="ghost" onClick={() => go("survey")}>查看进度</button>}
-      {state.kind === "done" && <button className="ghost" onClick={() => go("route")}>阅读路线<ArrowRight size={14} aria-hidden /></button>}
+      {state.kind === "never" && <button className="primary sm" onClick={() => go("survey")}>{topic.terms === 0 ? msg.homeSurvey.draftTermsBtn : msg.homeSurvey.startSurveyBtn}</button>}
+      {state.kind === "running" && <button className="ghost" onClick={() => go("survey")}>{msg.homeSurvey.viewProgressBtn}</button>}
+      {state.kind === "done" && <button className="ghost" onClick={() => go("route")}>{msg.homeSurvey.readingRouteBtn}<ArrowRight size={14} aria-hidden /></button>}
     </div>
   );
 }
@@ -81,24 +83,25 @@ async function load() {
 
 /** hideEmpty：首页已经显示了“读一篇论文 / 调研一个课题”欢迎卡片时，不再重复入口。 */
 export function HomeSurvey({ hideEmpty }: { hideEmpty: boolean }) {
+  const { msg, t } = useI18n();
   const [state] = useAsync(load, []);
   if (state.state !== "ready") return null; // 首页其余内容先出来；课题读不到时不占位
-  const active = state.data.topics.filter((t) => t.status === "active");
+  const active = state.data.topics.filter((topic) => topic.status === "active");
   if (active.length === 0 && hideEmpty) return null;
   const idle = state.data.topics.length - active.length;
   return (
     <section>
-      <h2 className="block-title">课题调研</h2>
+      <h2 className="block-title">{msg.homeSurvey.sectionTitle}</h2>
       {active.map((topic) => <Row key={topic.id} topic={topic} runId={state.data.active.get(topic.id) ?? null} />)}
       {active.length === 0 && (
         <div className="pcard sh-row">
           <span className="sh-ico"><Compass size={18} aria-hidden /></span>
           <div className="sh-main">
-            <b>调研一个课题</b>
-            <div className="pcard-by">写下研究背景和目标，系统帮你找这个方向的论文，告诉你先读哪几篇。{idle > 0 ? `已有 ${idle} 个课题还没启用。` : ""}</div>
+            <b>{msg.homeSurvey.emptyTitle}</b>
+            <div className="pcard-by">{msg.homeSurvey.emptyDesc}{idle > 0 ? t(msg.homeSurvey.idleTopicsSuffix, { n: idle }) : ""}</div>
           </div>
-          {idle > 0 && <button className="ghost" onClick={() => navigate(paths.topics)}>查看课题</button>}
-          <button className="primary sm" onClick={() => navigate(`${paths.topics}#new`)}>新建课题</button>
+          {idle > 0 && <button className="ghost" onClick={() => navigate(paths.topics)}>{msg.homeSurvey.viewTopicsBtn}</button>}
+          <button className="primary sm" onClick={() => navigate(`${paths.topics}#new`)}>{msg.homeSurvey.newTopicBtn}</button>
         </div>
       )}
     </section>

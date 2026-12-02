@@ -1,4 +1,28 @@
-import { surveySteps, type SurveyProgress } from "./surveySteps.ts";
+import type { Attention, FulltextCount, PaperProgress } from "./surveyPapers.ts";
+
+export interface StageProgress { name: string; done: number; pending: number; dead: number; workers?: number }
+
+export interface SurveyProgress {
+  iteration: number; rounds: number; candidates: number; collected: boolean; stages: StageProgress[];
+  papers?: PaperProgress[]; fulltext?: FulltextCount[]; attention?: Attention[];
+}
+
+export const SURVEY_STEP_COUNT = 8;
+
+export function activeSurveyStepIndex(progress: SurveyProgress): number {
+  if (!progress.collected) return 0;
+  const stages = progress.stages;
+  const pending = stages.findIndex((s) => s.pending > 0);
+  if (pending >= 0) return pending + 1;
+  let last = -1;
+  stages.forEach((s, i) => { if (s.done + s.dead > 0) last = i; });
+  return last + 2;
+}
+
+function activeBoundedStep(progress: SurveyProgress): number {
+  const active = activeSurveyStepIndex(progress);
+  return active >= 0 && active < SURVEY_STEP_COUNT ? active : -1;
+}
 
 export const GATES = 6;
 export const COLUMNS = GATES + 2;
@@ -66,7 +90,7 @@ export function stageScene(progress: SurveyProgress): StageScene {
     leftBehind[pile.done(gate)] = next >= 0;
   });
   const scaled = scale(papers, Math.max(progress.candidates, ...papers), lanes);
-  const step = surveySteps(progress).findIndex((s) => s.state === "active");
+  const step = activeBoundedStep(progress);
   const activeGate = step >= 1 && step <= stages.length ? step - 1 : null;
   const cards = [...scaled.cards];
   if (activeGate !== null) {
@@ -84,7 +108,7 @@ export function stageScene(progress: SurveyProgress): StageScene {
 }
 
 export function papersInProgress(progress: SurveyProgress): number {
-  const step = surveySteps(progress).findIndex((s) => s.state === "active");
+  const step = activeBoundedStep(progress);
   const stage = step >= 1 ? progress.stages[step - 1] : undefined;
   return stage ? Math.min(stage.workers ?? 1, stage.pending) : 0;
 }

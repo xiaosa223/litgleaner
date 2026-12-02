@@ -2,14 +2,15 @@
 
 import json
 import sys
+from contextlib import closing
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 import typer
 
-from litgleaner.adapters.blobstore.local import LocalBlobStore
 from litgleaner.application import audit, public_review
 from litgleaner.application.library import sync_saved
+from litgleaner.bootstrap_args import build_blobstore
 from litgleaner.cli_shared import (
     DEFAULT_CONFIG,
     ConfigOption,
@@ -111,7 +112,15 @@ def rubric_eval(
 @friendly
 def stats(config: ConfigOption = DEFAULT_CONFIG) -> None:
     """查看各类数据量、存储大小和信号源贡献。"""
-    counts = storage_stats(load_read_settings(config))
+    loaded = load_read_settings(config)
+    try:
+        with closing(build_blobstore(loaded)) as blobs:
+            counts = storage_stats(loaded, blobs)
+    except ConfigError:
+        raise
+    except LitGleanerError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
     source_lines = [key for key in sorted(counts) if key.startswith("source:")]
     lines = [*sorted(counts.keys() - {*source_lines, "llm_calls"}), *source_lines, "llm_calls"]
     for key in lines:
@@ -120,9 +129,11 @@ def stats(config: ConfigOption = DEFAULT_CONFIG) -> None:
 
 @friendly
 def gc(dry_run: DryRunOption = True, config: ConfigOption = DEFAULT_CONFIG) -> None:
-    """预览或清理超过保留期限的本地文件。"""
+    """预览或清理超过保留期限的存储对象。"""
     try:
-        report = run_gc(load_read_settings(config), dry_run=dry_run)
+        loaded = load_read_settings(config)
+        with closing(build_blobstore(loaded)) as blobs:
+            report = run_gc(loaded, blobs, dry_run=dry_run)
     except ConfigError:
         raise
     except LitGleanerError as error:
@@ -146,10 +157,12 @@ def replay(
     dry_run: DryRunOption = True,
     config: ConfigOption = DEFAULT_CONFIG,
 ) -> None:
-    """离线校验并重放来源录制。"""
+    """从配置的存储读取录制内容，离线解析并重放来源。"""
     loaded = load_read_settings(config)
-    blobs = LocalBlobStore(loaded.path(loaded.app.blob_root))
-    with open_current_store(loaded, read_only=dry_run) as store:
+    with (
+        open_current_store(loaded, read_only=dry_run) as store,
+        closing(build_blobstore(loaded)) as blobs,
+    ):
         try:
             report = replay_sources(
                 store, blobs, source, since.date().isoformat() if since else None, dry_run=dry_run

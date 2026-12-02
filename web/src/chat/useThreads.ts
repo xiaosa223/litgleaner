@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { useI18n } from "../i18n";
 import type { QaScope, QaThread } from "../qa";
 
 type Choice = string | null | undefined;
 
 export function useThreads(scope: QaScope) {
+  const { msg } = useI18n();
+  const readFailedRef = useRef(msg.chat.qa.threadsReadFailed);
+  readFailedRef.current = msg.chat.qa.threadsReadFailed;
   const key = scope.scope === "paper" ? `paper:${scope.paperId}` : scope.scope === "canvas" ? `canvas:${scope.canvasId}` : "library";
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
@@ -21,7 +25,7 @@ export function useThreads(scope: QaScope) {
       setError(null);
       setChosen((selected) => (selected === undefined ? list[0]?.id ?? null : selected));
     }, (cause: unknown) => {
-      if (request === sequence.current) setError(cause instanceof Error ? cause.message : "会话列表读取失败");
+      if (request === sequence.current) setError(cause instanceof Error ? cause.message : readFailedRef.current);
     }).finally(() => { if (request === sequence.current) setLoaded(true); });
   }, [key]);
   useEffect(() => { setChosen(undefined); setThreads([]); setLoaded(false); reload(); }, [reload]);

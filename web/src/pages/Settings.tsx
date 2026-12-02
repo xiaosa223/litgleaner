@@ -27,33 +27,23 @@ function Seg<T extends string>({ value, options, onChange, label }: {
   );
 }
 
-const SOURCE_LABELS: Record<string, [string, string]> = {
-  openalex: ["OpenAlex", "综合学术检索、课题调研、引文扩展与篇数统计（免费免密钥）"],
-  crossref: ["Crossref", "DOI 注册机构与期刊追踪（免费免密钥）"],
-  semantic_scholar: ["Semantic Scholar", "计算机与跨学科检索、引文与参考文献扩展"],
-  arxiv: ["arXiv", "物理、数学、计算机预印本"],
-  openreview: ["OpenReview", "机器学习会议投稿与评审论文"],
-  pubmed: ["PubMed", "生物医学文献"],
-  europe_pmc: ["Europe PMC", "生命科学与开放获取预印本"],
-  core: ["CORE", "全球开放知识库聚合（需配置 CORE_API_KEY）"],
-  zotero: ["Zotero 本地文献库", "同步本机 Zotero 中新加入的文献"],
-  academic_rss: ["RSS / Atom 订阅", "自定义期刊或检索提醒订阅源"],
-};
-
 function SourcesSettings() {
   const toast = useToast();
+  const { msg, t } = useI18n();
   const [state, reload] = useAsync(() => api.sources(), []);
   const [saving, setSaving] = useState<string | null>(null);
   if (state.state === "error") return null;
 
+  const sourceMap = msg.settings.sources as Record<string, { name: string; desc: string }>;
   const toggle = async (name: string, next: boolean) => {
     setSaving(name);
     try {
       await api.saveSources({ [name]: next });
-      toast(next ? `已启用 ${SOURCE_LABELS[name]?.[0] ?? name}` : `已停用 ${SOURCE_LABELS[name]?.[0] ?? name}`);
+      const title = sourceMap[name]?.name ?? name;
+      toast(t(next ? msg.settings.sourceEnabledToast : msg.settings.sourceDisabledToast, { name: title }));
       reload();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "保存失败");
+      toast(error instanceof Error ? error.message : msg.settings.sourceSaveFailed);
     } finally {
       setSaving(null);
     }
@@ -61,11 +51,13 @@ function SourcesSettings() {
 
   return (
     <>
-      <h2 className="block-title">学术数据源</h2>
+      <h2 className="block-title">{msg.settings.sourcesSection}</h2>
       <div className="group">
-        {state.state === "loading" && <div className="setting"><span><Wait>正在读取数据源…</Wait></span></div>}
+        {state.state === "loading" && <div className="setting"><span><Wait>{msg.settings.sourcesLoading}</Wait></span></div>}
         {state.state === "ready" && state.data.sources.map((item) => {
-          const [title, desc] = SOURCE_LABELS[item.name] ?? [item.name, item.adapter];
+          const entry = sourceMap[item.name];
+          const title = entry?.name ?? item.name;
+          const desc = entry?.desc ?? item.adapter;
           const blocked = !item.enabled && !item.can_enable;
           return (
             <div className="setting" key={item.name}>
@@ -76,7 +68,7 @@ function SourcesSettings() {
               </div>
               <button className={item.enabled ? "ghost sm" : "primary sm"} disabled={saving === item.name || blocked}
                 onClick={() => void toggle(item.name, !item.enabled)}>
-                {item.enabled ? (item.active ? "已启用 · 停用" : "已开启（未就绪）") : "启用"}
+                {item.enabled ? (item.active ? msg.settings.sourceEnabledDisable : msg.settings.sourceEnabledNotReady) : msg.settings.sourceEnable}
               </button>
             </div>
           );
@@ -310,9 +302,44 @@ function DataDirSettings() {
   );
 }
 
+function PrincipleSettings() {
+  const toast = useToast();
+  const { msg, errorText } = useI18n();
+  const [state, reload] = useAsync(() => api.principleSetting(), []);
+  const [busy, setBusy] = useState(false);
+
+  if (state.state !== "ready") return null;
+
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      const saved = await api.savePrincipleSetting(!state.data.enabled);
+      toast(saved.enabled ? msg.settings.principleSavedOn : msg.settings.principleSavedOff);
+      reload();
+    } catch (error) {
+      toast(error instanceof Error ? errorText(error.message) : msg.common.unknownError);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="setting">
+      <div>
+        <b>{msg.settings.principleTitle}</b>
+        <span className="d">{msg.settings.principleDesc}</span>
+      </div>
+      <button className={state.data.enabled ? "ghost sm" : "primary sm"} disabled={busy} onClick={() => void toggle()}>
+        {state.data.enabled ? msg.settings.principleDisable : msg.settings.principleEnable}
+      </button>
+    </div>
+  );
+}
+
 /** 导出我的数据：只导出，不读回；用户写的、模型生成的、作者原文在文件里分开标明。 */
 function ExportData() {
   const toast = useToast();
+  const { msg } = useI18n();
   const [pdfs, setPdfs] = useState(false);
   const [busy, setBusy] = useState(false);
   const run = async () => {
@@ -324,7 +351,7 @@ function ExportData() {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "导出失败，请重试");
+      toast(cause instanceof Error ? cause.message : msg.settings.exportFailed);
     } finally {
       setBusy(false);
     }
@@ -332,13 +359,13 @@ function ExportData() {
   return (
     <div className="setting" id="export">
       <div>
-        <b>导出我的数据</b>
-        <span className="d">每篇论文、每个概念一个 Markdown 文件：笔记和高亮、你写的回答（含每次修改）、评价、掌握程度，另附 BibTeX。不调用模型。</span>
+        <b>{msg.settings.exportTitle}</b>
+        <span className="d">{msg.settings.exportDesc}</span>
         <label className="d" style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6 }}>
-          <input type="checkbox" checked={pdfs} onChange={(e) => setPdfs(e.target.checked)} />一并导出 PDF（文件会大很多）
+          <input type="checkbox" checked={pdfs} onChange={(e) => setPdfs(e.target.checked)} />{msg.settings.exportWithPdfs}
         </label>
       </div>
-      <button className="ghost" onClick={() => void run()} disabled={busy}>{busy ? <Wait inButton>正在打包…</Wait> : "导出 zip"}</button>
+      <button className="ghost" onClick={() => void run()} disabled={busy}>{busy ? <Wait inButton>{msg.settings.exportBusy}</Wait> : msg.settings.exportBtn}</button>
     </div>
   );
 }
@@ -465,7 +492,7 @@ export function Settings() {
   const [langBusy, setLangBusy] = useState(false);
   const [langError, setLangError] = useState<string | null>(null);
   useEffect(() => { setReadingDraft(reading); }, [reading]);
-  const rows = models.state === "ready" ? taskSummary(models.data).map((row) => {
+  const rows = models.state === "ready" ? taskSummary(models.data, ui).map((row) => {
     const provider = models.data.tasks.find((task) => task.task === row.task)?.provider;
     const agent = provider === "local_qoder"
       ? "Qoder"
@@ -480,7 +507,7 @@ export function Settings() {
               : provider === "local_acp_dsh"
                 ? "DeepSeek Harness (ACP)"
                 : null;
-    const defaultLabel = ui === "en" ? "default" : "默认模型";
+    const defaultLabel = msg.settings.defaultModelLabel;
     return agent ? { ...row, model: `${agent} · ${!row.model || row.model === "default" ? defaultLabel : row.model}` } : row;
   }) : [];
   const configured = rows.some((row) => row.status === "ready");
@@ -611,7 +638,7 @@ export function Settings() {
       <div className="group">
       <div className="setting">
         <div><b>{msg.settings.uiLanguageTitle}</b><span className="d">{msg.settings.uiLanguageDesc}</span></div>
-        <Seg label={msg.settings.uiLanguageTitle} value={ui} onChange={(val) => void applyUiLanguage(val)} options={[["zh-CN", "简体中文"], ["en", "English"]]} />
+        <Seg label={msg.settings.uiLanguageTitle} value={ui} onChange={(val) => void applyUiLanguage(val)} options={[["zh-CN", msg.settings.uiLanguageZh], ["en", msg.settings.uiLanguageEn]]} />
       </div>
       <div className="setting">
         <div>
@@ -621,7 +648,7 @@ export function Settings() {
             <select aria-label={msg.settings.readingLanguageTitle} className="pick"
               value={READING_LANGUAGE_PRESETS.some((p) => p.code === readingDraft) ? readingDraft : ""}
               onChange={(e) => { if (e.target.value) setReadingDraft(e.target.value); }}>
-              <option value="">{ui === "en" ? "Custom BCP 47" : "自定义标签"}</option>
+              <option value="">{msg.settings.readingLanguageCustomOption}</option>
               {READING_LANGUAGE_PRESETS.map((p) => <option key={p.code} value={p.code}>{p.label}</option>)}
             </select>
             <input className="field" style={{ width: 170 }} value={readingDraft} placeholder={msg.settings.readingLanguagePlaceholder}
@@ -651,6 +678,7 @@ export function Settings() {
         <div><b>{msg.settings.translateDefaultTitle}</b><span className="d">{msg.settings.translateDefaultDesc}</span></div>
         <Seg label={msg.settings.translateDefaultTitle} value={mode} onChange={setMode} options={[["off", msg.settings.translateOff], ["parallel", msg.settings.translateParallel], ["overlay", msg.settings.translateOverlay], ["column", msg.settings.translateColumn]]} />
       </div>
+      <PrincipleSettings />
       </div>
 
       <h2 className="block-title">{msg.settings.dataSection}</h2>

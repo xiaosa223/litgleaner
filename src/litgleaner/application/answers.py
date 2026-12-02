@@ -10,7 +10,6 @@ from typing import Any
 from ulid import ULID
 
 from litgleaner.application.context import AppContext
-from litgleaner.application.documents import load_chunks
 from litgleaner.application.guide import (
     JobState,
     enqueue_or_retry,
@@ -24,6 +23,8 @@ from litgleaner.application.llm_gateway import LLMOutputInvalid
 from litgleaner.application.paper_mentions import save_card
 from litgleaner.application.qa_context import select_context
 from litgleaner.application.stages.base import Stage
+from litgleaner.domain.chunker import ChunkedDocument, chunk_document
+from litgleaner.domain.document import NormalizedDocument
 from litgleaner.domain.errors import InvalidRequest, NotFound, PermanentError
 from litgleaner.domain.guidance import (
     EVALUATE_SCHEMA_VERSION,
@@ -34,6 +35,7 @@ from litgleaner.domain.guidance import (
     GuideQuestion,
 )
 from litgleaner.domain.hashing import stable_hash
+from litgleaner.domain.knowledge import Concept, ConceptOccurrence
 from litgleaner.domain.language import language_name
 from litgleaner.domain.mastery import MasteryEvent
 from litgleaner.ports.feedback import FeedbackRecord
@@ -84,7 +86,15 @@ def question_for(ctx: AppContext, card: AnswerCard) -> GuideQuestion:
         return card.review_question
     if card.explanation_id is None:
         raise NotFound("回答的题目不存在")
-    return _guide(ctx, card.paper_id, card.explanation_id).questions[card.question_index]
+    return saved_question(card, _guide(ctx, card.paper_id, card.explanation_id))
+
+
+def saved_question(card: AnswerCard, guide: Guide | None) -> GuideQuestion:
+    if card.review_question is not None:
+        return card.review_question
+    if guide is None or guide.paper_id != card.paper_id:
+        raise NotFound("回答的题目不存在")
+    return guide.questions[card.question_index]
 
 
 def cards(ctx: AppContext, paper_id: str, guide_id: str) -> tuple[CardView, ...]:
@@ -144,31 +154,56 @@ def submit(
 
 
 def _inputs(ctx: AppContext, card: AnswerCard) -> Mapping[str, Any]:
-    question = question_for(ctx, card)
     guide = ctx.store.learning.guide(card.explanation_id) if card.explanation_id else None
-    concepts = {c.concept_id: c for c in guide.concepts} if guide else {}
+    occurrences = ctx.store.knowledge.for_paper(card.paper_id)
+    concepts = ctx.store.knowledge.get_many(
+        evaluation_concept_ids(saved_question(card, guide), guide)
+    )
+    doc = document(ctx, card.paper_id)
+    paper = ctx.store.papers.get(card.paper_id)
+    return render_evaluation_input(
+        card,
+        guide,
+        occurrences,
+        concepts,
+        title=paper.title if paper else "",
+        doc=doc,
+        chunks=chunk_document(doc, ctx.settings.chunker),
+    )
+
+
+def evaluation_concept_ids(question: GuideQuestion, guide: Guide | None) -> tuple[str, ...]:
+    return question.concept_ids or (
+        tuple(row.concept_id for row in guide.concepts[:3]) if guide else ()
+    )
+
+
+def render_evaluation_input(
+    card: AnswerCard,
+    guide: Guide | None,
+    occurrences: Iterable[ConceptOccurrence],
+    concepts: Mapping[str, Concept],
+    *,
+    title: str,
+    doc: NormalizedDocument,
+    chunks: ChunkedDocument,
+) -> Mapping[str, Any]:
+    question = saved_question(card, guide)
+    by_concept = {row.concept_id: row for row in occurrences}
     rows = []
-    for cid in question.concept_ids or tuple(concepts)[:3]:
-        occurrence = next(
-            (o for o in ctx.store.knowledge.for_paper(card.paper_id) if o.concept_id == cid), None
-        )
-        concept = ctx.store.knowledge.get(cid)
+    for cid in evaluation_concept_ids(question, guide):
+        occurrence = by_concept.get(cid)
+        concept = concepts.get(cid)
         if concept is not None:
             definition = occurrence.definition if occurrence and occurrence.verified else None
             rows.append({"concept_id": cid, "name": concept.name, "definition": definition})
-    state = ctx.store.papers.get_fulltext(card.paper_id)
-    if state is None or state.doc_key is None:
-        raise InvalidRequest("这篇论文还没有解析出正文，无法评价")
-    doc = document(ctx, card.paper_id)
     query = " ".join([question.text, card.text, *(str(r["name"]) for r in rows)])
-    sources = select_context(
-        doc, load_chunks(ctx, state.doc_key), query, token_budget=SOURCE_TOKENS
-    )
+    sources = select_context(doc, chunks, query, token_budget=SOURCE_TOKENS)
     return {
         "question": {"kind": question.kind, "text": question.text, "goal_id": question.goal_id},
         "user_answer": card.text,
         "concepts": rows,
-        "paper_title": (p.title if (p := ctx.store.papers.get(card.paper_id)) else ""),
+        "paper_title": title,
         "paper_sources": sources.text,
     }
 

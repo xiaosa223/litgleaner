@@ -2,6 +2,7 @@
 // 修改立即生效并写回服务。同一个偏好在多个组件里使用时保持同步（设置页改了，其他页面立即生效）。
 import { useCallback, useSyncExternalStore } from "react";
 import { api } from "./api";
+import { getUILanguage, MESSAGES } from "./i18n/helpers.ts";
 
 const cache = new Map<string, unknown>();
 const listeners = new Set<() => void>();
@@ -39,7 +40,7 @@ export function writePref(key: string, value: unknown): void {
   notify();
   const saved = value === null ? api.deletePreference(key) : api.setPreference(key, value);
   saved.catch((cause: unknown) => {
-    const message = cause instanceof Error ? cause.message : "偏好没有保存";
+    const message = cause instanceof Error ? cause.message : MESSAGES[getUILanguage()].common.prefsLocalFallback;
     failures.forEach((listener) => listener(message));
   });
 }

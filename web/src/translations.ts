@@ -1,6 +1,7 @@
 // 本篇的译文：已缓存的、正在生成的、出错的。翻译以段落为单位，一次请求可能返回同段的几块。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, missingModel, type TranslationHandlers } from "./api";
+import { useI18n } from "./i18n";
 import { useModelSetup } from "./ModelSetup";
 import type { BlockTranslation } from "./types";
 
@@ -27,6 +28,7 @@ const withAll = <T,>(map: Map<number, T>, keys: Iterable<number>, value: T) => {
 };
 
 export function useTranslations(paperId: string, enabled: boolean, onSpent: () => void): Translations {
+  const { msg } = useI18n();
   const [done, setDone] = useState(new Map<number, BlockTranslation>());
   const [live, setLive] = useState(new Map<number, string>());
   const [errors, setErrors] = useState(new Map<number, string>());
@@ -79,7 +81,7 @@ export function useTranslations(paperId: string, enabled: boolean, onSpent: () =
             setErrors((m) => withAll(m, fresh, error.message));
             return;
           }
-          setErrors((m) => withAll(m, fresh, "还没有配置翻译模型"));
+          setErrors((m) => withAll(m, fresh, msg.reader.translationNotConfigured));
           requireModel(task || "translate", () => runRef.current(indices, request));
         })
         .finally(() => {
@@ -89,7 +91,7 @@ export function useTranslations(paperId: string, enabled: boolean, onSpent: () =
           onSpent();
         });
     },
-    [onSpent, requireModel],
+    [msg.reader.translationNotConfigured, onSpent, requireModel],
   );
   runRef.current = run;
 

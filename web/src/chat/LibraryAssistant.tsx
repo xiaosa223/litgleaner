@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { assistantSuggestions, type AssistantContext } from "./assistantContext";
 import { api } from "../api";
+import { useI18n } from "../i18n";
 import type { QaScope } from "../qa";
 import { useAsync } from "../useAsync";
 import { ChatView } from "./ChatView";
@@ -27,6 +28,8 @@ export function useLibraryChat() {
 }
 
 function RecentMaterials({ insert }: { insert: (text: string) => void }) {
+  const { msg, t } = useI18n();
+  const a = msg.chat.assistant;
   const [papers] = useAsync(() => Promise.all([
     api.library({ status: "reading", limit: 3 }),
     api.library({ status: "read", limit: 3 }),
@@ -37,15 +40,15 @@ function RecentMaterials({ insert }: { insert: (text: string) => void }) {
   if (titles.length === 0 && written.length === 0) return null;
   return (
     <details className="assistant-materials" open>
-      <summary>最近读过的论文和笔记</summary>
+      <summary>{a.recentMaterialsSummary}</summary>
       {titles.map(item => (
-        <button key={item.paper_id} className="chat-thread" onClick={() => insert(`关于《${item.title}》，`)}>
+        <button key={item.paper_id} className="chat-thread" onClick={() => insert(t(a.insertPaperPrompt, { title: item.title }))}>
           <span>{item.title}</span>
         </button>
       ))}
       {written.map(({ annotation, paper_title }) => (
         <button key={annotation.id} className="chat-thread"
-          onClick={() => insert(`结合我在《${paper_title}》的笔记“${annotation.body!.slice(0, 360)}”，`)}>
+          onClick={() => insert(t(a.insertNotePrompt, { title: paper_title, excerpt: annotation.body!.slice(0, 360) }))}>
           <span>{annotation.body}</span><small>{paper_title}</small>
         </button>
       ))}
@@ -54,9 +57,10 @@ function RecentMaterials({ insert }: { insert: (text: string) => void }) {
 }
 
 export function LibraryAssistant({ context = null, scopeSwitch }: { context?: AssistantContext; scopeSwitch?: ReactNode }) {
+  const { ui } = useI18n();
   const chat = useLibraryChat();
   return (
-    <ChatView scope={LIBRARY} threads={chat.threads} composer={chat} suggestions={assistantSuggestions(context)} scopeSwitch={scopeSwitch}
+    <ChatView scope={LIBRARY} threads={chat.threads} composer={chat} suggestions={assistantSuggestions(context, ui)} scopeSwitch={scopeSwitch}
       quote={null} onClearQuote={null} onJump={null} showThreads
       materials={insert => <RecentMaterials insert={insert} />} />
   );

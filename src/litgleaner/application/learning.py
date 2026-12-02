@@ -8,7 +8,7 @@ from ulid import ULID
 from litgleaner.application import concept_links, corrections
 from litgleaner.application.context import AppContext
 from litgleaner.domain.errors import InvalidRequest, NotFound
-from litgleaner.domain.guidance import AnswerCard, Guide
+from litgleaner.domain.guidance import AnswerCard, Evaluation, Guide
 from litgleaner.domain.mastery import (
     DEFAULT_POLICY,
     MasteryEvent,
@@ -21,7 +21,7 @@ from litgleaner.domain.mastery import (
 
 RATINGS: tuple[Rating, ...] = ("remembered", "fuzzy", "forgot")
 STANCES: tuple[Stance, ...] = ("track", "dismiss")
-_REVIEW_SCAN = 2000
+REVIEW_SCAN = 2000
 
 
 @dataclass(frozen=True)
@@ -62,7 +62,15 @@ def states(
     every = {m for group in members.values() for m in group}
     events = ctx.store.learning.events(every)
     seen = ctx.store.learning.seen(every, before_paper)
-    answered = answered_at(ctx)
+    return mastery_states(members, events, seen, answered_at(ctx))
+
+
+def mastery_states(
+    members: Mapping[str, tuple[str, ...]],
+    events: Mapping[str, tuple[MasteryEvent, ...]],
+    seen: frozenset[str],
+    answered: Mapping[str, str],
+) -> dict[str, MasteryState]:
     return {
         cid: compute_mastery(
             [e for m in members[cid] for e in events.get(m, ())],
@@ -70,13 +78,19 @@ def states(
             answered_at=min((answered[m] for m in members[cid] if m in answered), default=None),
             policy=DEFAULT_POLICY,
         )
-        for cid in ids
+        for cid in members
     }
 
 
 def answered_at(ctx: AppContext) -> dict[str, str]:
     first = ctx.store.learning.first_answers()
     guides = ctx.store.learning.guides({explanation_id for explanation_id, _, _ in first})
+    return first_answer_times(first, guides, ctx.store.learning.first_recalls())
+
+
+def first_answer_times(
+    first: Iterable[tuple[str, int, str]], guides: Mapping[str, Guide], recalls: Mapping[str, str]
+) -> dict[str, str]:
     result: dict[str, str] = {}
     for explanation_id, index, created_at in first:
         guide = guides.get(explanation_id)
@@ -86,7 +100,7 @@ def answered_at(ctx: AppContext) -> dict[str, str]:
             current = result.get(concept_id)
             if current is None or created_at < current:
                 result[concept_id] = created_at
-    for concept_id, created_at in ctx.store.learning.first_recalls().items():
+    for concept_id, created_at in recalls.items():
         result[concept_id] = min(result.get(concept_id, created_at), created_at)
     return result
 
@@ -96,10 +110,20 @@ def answers_by_concept(ctx: AppContext) -> dict[str, tuple[UserAnswer, ...]]:
     复习时不把错误理解当作参照。
     """
     mapping = concept_links.canonical(ctx)
-    cards = ctx.store.learning.latest_cards(_REVIEW_SCAN)
+    cards = ctx.store.learning.latest_cards(REVIEW_SCAN)
     guides = ctx.store.learning.guides(c.explanation_id for c in cards if c.explanation_id)
     evaluations = ctx.store.learning.evaluations(card.id for card in cards)
     titles = corrections.titles(ctx, (card.paper_id for card in cards))
+    return group_answers(cards, guides, evaluations, titles, mapping)
+
+
+def group_answers(
+    cards: Iterable[AnswerCard],
+    guides: Mapping[str, Guide],
+    evaluations: Mapping[str, Evaluation],
+    titles: Mapping[str, str],
+    mapping: Mapping[str, str],
+) -> dict[str, tuple[UserAnswer, ...]]:
     grouped: dict[str, list[UserAnswer]] = {}
     for card in cards:
         guide = guides.get(card.explanation_id) if card.explanation_id else None

@@ -1,28 +1,34 @@
 // 通用小部件：作者原话、模型内容、提示、弹窗。
 import { ArrowUpRight, CircleQuestionMark, FileX, PenLine, Quote, Sparkles, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useI18n } from "./i18n";
 import { navigate } from "./router";
 
 export function MissingPdf() {
-  return <span className="pdf-missing"><FileX size={12} aria-hidden />未找到 PDF 原文</span>;
+  const { msg } = useI18n();
+  return <span className="pdf-missing"><FileX size={12} aria-hidden />{msg.common.missingPdf}</span>;
 }
 
-export function AuthorQuote({ quote, page, onJump, label = "作者原话" }: {
+export function AuthorQuote({ quote, page, onJump, label }: {
   quote: string; page: number | null; onJump?: () => void; label?: string | null;
 }) {
+  const { msg, t } = useI18n();
+  const badge = label === undefined ? msg.common.authorQuote : label;
   return (
     <blockquote className="author">
-      {label && <><span className="badge b-author"><Quote size={10} aria-hidden />{label}</span> </>}“{quote}”
-      {page !== null && onJump && <button className="pg" onClick={onJump}>第 {page + 1} 页<ArrowUpRight size={12} aria-hidden /></button>}
+      {badge && <><span className="badge b-author"><Quote size={10} aria-hidden />{badge}</span> </>}“{quote}”
+      {page !== null && onJump && <button className="pg" onClick={onJump}>{t(msg.common.pageNumber, { n: page + 1 })}<ArrowUpRight size={12} aria-hidden /></button>}
     </blockquote>
   );
 }
 
 export function ModelText({ text, kind = "model" }: { text: string; kind?: "model" | "inferred" }) {
+  const { msg } = useI18n();
   return (
     <div className={kind === "inferred" ? "infer" : "model"}>
       <span className={`badge ${kind === "inferred" ? "b-infer" : "b-model"}`}>
-        {kind === "inferred" ? <CircleQuestionMark size={10} aria-hidden /> : <Sparkles size={10} aria-hidden />}{kind === "inferred" ? "模型推断" : "模型概括"}
+        {kind === "inferred" ? <CircleQuestionMark size={10} aria-hidden /> : <Sparkles size={10} aria-hidden />}
+        {kind === "inferred" ? msg.common.modelInferred : msg.common.modelSummary}
       </span>{" "}
       <span className="mt">{text}</span>
     </div>
@@ -30,9 +36,10 @@ export function ModelText({ text, kind = "model" }: { text: string; kind?: "mode
 }
 
 export function UserText({ text }: { text: string }) {
+  const { msg } = useI18n();
   return (
     <div className="model" style={{ borderColor: "var(--user)", background: "var(--user-soft)" }}>
-      <span className="badge b-user"><PenLine size={10} aria-hidden />你</span> {text}
+      <span className="badge b-user"><PenLine size={10} aria-hidden />{msg.common.youBadge}</span> {text}
     </div>
   );
 }
@@ -76,6 +83,7 @@ export function Modal({ children, onClose, width, title, top = false, bare = fal
   bare?: boolean;
   dismissible?: boolean;
 }) {
+  const { msg } = useI18n();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = dismissible ? onClose : () => {};
   useEffect(() => {
@@ -100,13 +108,13 @@ export function Modal({ children, onClose, width, title, top = false, bare = fal
         {title && !bare && (
           <div className="dialog-head">
             <h3 className="dialog-title">{title}</h3>
-            {dismissible && <button className="iconx" aria-label="关闭" onClick={onClose}><X size={16} aria-hidden /></button>}
+            {dismissible && <button className="iconx" aria-label={msg.common.close} onClick={onClose}><X size={16} aria-hidden /></button>}
           </div>
         )}
         {children}
         {!bare && !title && dismissible && (
           <div style={{ textAlign: "right", marginTop: 12 }}>
-            <button className="ghost" onClick={onClose}>关闭</button>
+            <button className="ghost" onClick={onClose}>{msg.common.close}</button>
           </div>
         )}
       </div>
