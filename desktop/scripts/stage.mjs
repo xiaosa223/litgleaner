@@ -1,19 +1,22 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const PYTHON_VERSION = "3.12";
 const EXTRAS = ["feishu"];
-const TEMPLATE_CONFIG = [
+export const TEMPLATE_CONFIG_FILES = Object.freeze([
   "app.yaml",
   "channels.yaml",
   "llm.yaml",
   "memory.yaml",
+  "retention.yaml",
   "sources.yaml",
-  "journals",
-  "rubrics",
-];
+  "journals/core.yaml",
+  "rubrics/default.json",
+  "topics/demo-topic.yaml",
+]);
 const PRUNE_STDLIB = ["test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3"];
 const PRUNE_ROOT = ["include", "share"];
 const UV_PLATFORMS = {
@@ -27,16 +30,28 @@ const repo = resolve(desktop, "..");
 const build = join(desktop, "build");
 const stage = join(build, "stage");
 
-const { values } = parseArgs({
-  options: {
-    arch: { type: "string", default: process.arch },
-    "skip-web": { type: "boolean", default: false },
-  },
-});
-const platformKey = `${process.platform}-${values.arch}`;
-const platform = UV_PLATFORMS[platformKey];
-if (platform === undefined) {
-  throw new Error(`不支持的打包平台 ${platformKey}，可选：${Object.keys(UV_PLATFORMS).join("、")}`);
+export function stageConfigTemplates(sourceConfigDir, targetConfigDir, files = TEMPLATE_CONFIG_FILES) {
+  const copied = [];
+  for (const rel of files) {
+    const src = join(sourceConfigDir, rel);
+    if (!existsSync(src) || !statSync(src).isFile()) {
+      throw new Error(`配置白名单文件缺失或不是常规文件：${src}`);
+    }
+    const dest = join(targetConfigDir, rel);
+    mkdirSync(dirname(dest), { recursive: true });
+    copyFileSync(src, dest);
+    copied.push(rel);
+  }
+  return copied;
+}
+
+function resolvePlatform(arch) {
+  const platformKey = `${process.platform}-${arch}`;
+  const platform = UV_PLATFORMS[platformKey];
+  if (platform === undefined) {
+    throw new Error(`不支持的打包平台 ${platformKey}，可选：${Object.keys(UV_PLATFORMS).join("、")}`);
+  }
+  return { platformKey, platform };
 }
 
 function run(command, args, options = {}) {
@@ -48,8 +63,8 @@ function capture(command, args) {
   return execFileSync(command, args, { cwd: repo, encoding: "utf-8" }).trim();
 }
 
-function buildWeb() {
-  if (!values["skip-web"]) {
+function buildWeb(skipWeb) {
+  if (!skipWeb) {
     const cli = process.env.npm_execpath;
     if (cli) {
       run(process.execPath, [cli, "--dir", "web", "build"]);
@@ -73,7 +88,7 @@ function buildWheel() {
   return join(out, wheels[0]);
 }
 
-function stagePython() {
+function stagePython(platform) {
   run("uv", ["python", "install", platform.python]);
   const executable = realpathSync(capture("uv", ["python", "find", "--system", "--managed-python", platform.python]));
   const home = process.platform === "win32" ? dirname(executable) : dirname(dirname(executable));
@@ -98,7 +113,7 @@ function stagePython() {
   return process.platform === "win32" ? join(target, "python.exe") : join(target, "bin", "python3");
 }
 
-function installPackages(python, wheel) {
+function installPackages(python, wheel, platform) {
   const requirements = join(build, "requirements.txt");
   const extras = EXTRAS.flatMap((extra) => ["--extra", extra]);
   run("uv", ["export", "--frozen", "--no-dev", ...extras, "--no-emit-project", "--format", "requirements-txt", "-o", requirements]);
@@ -110,26 +125,39 @@ function installPackages(python, wheel) {
 
 function stageBundle() {
   const bundle = join(stage, "bundle");
-  for (const name of TEMPLATE_CONFIG) {
-    cpSync(join(repo, "config", name), join(bundle, "config", name), { recursive: true });
-  }
+  stageConfigTemplates(join(repo, "config"), join(bundle, "config"));
   cpSync(join(repo, "prompts"), join(bundle, "prompts"), { recursive: true });
   writeFileSync(join(bundle, "VERSION"), `${capture("git", ["describe", "--always", "--dirty"])}\n`);
 }
 
-function smokeTest(python) {
+function smokeTest(python, platformKey) {
   if (`${process.platform}-${process.arch}` !== platformKey) {
     return;
   }
   run(python, ["-I", "-c", "import litgleaner.cli, litgleaner.service, lark_oapi; print('runtime ok')"]);
 }
 
-rmSync(stage, { recursive: true, force: true });
-mkdirSync(stage, { recursive: true });
-buildWeb();
-const wheel = buildWheel();
-const python = stagePython();
-installPackages(python, wheel);
-stageBundle();
-smokeTest(python);
-process.stdout.write(`已准备好 ${platformKey} 的运行时：${stage}\n`);
+function main() {
+  const { values } = parseArgs({
+    options: {
+      arch: { type: "string", default: process.arch },
+      "skip-web": { type: "boolean", default: false },
+    },
+  });
+  const { platformKey, platform } = resolvePlatform(values.arch);
+  rmSync(stage, { recursive: true, force: true });
+  mkdirSync(stage, { recursive: true });
+  buildWeb(values["skip-web"]);
+  const wheel = buildWheel();
+  const python = stagePython(platform);
+  installPackages(python, wheel, platform);
+  stageBundle();
+  smokeTest(python, platformKey);
+  process.stdout.write(`已准备好 ${platformKey} 的运行时：${stage}\n`);
+}
+
+const isCli =
+  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+if (isCli) {
+  main();
+}

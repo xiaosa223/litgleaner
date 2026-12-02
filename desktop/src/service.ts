@@ -3,6 +3,7 @@ import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
+import { desktopMessages, formatDesktopMessage, type DesktopLocale } from "./i18n.ts";
 import { serveArguments, type DataLayout, type RuntimeLayout } from "./layout.ts";
 import { launchUrlFrom } from "./links.ts";
 import { rotateLogFiles, stopChildProcess } from "./service-control.ts";
@@ -27,20 +28,23 @@ export class ServiceProcess {
   private readonly runtime: RuntimeLayout;
   private readonly data: DataLayout;
   private readonly env: NodeJS.ProcessEnv;
+  private readonly locale: DesktopLocale;
 
-  constructor(runtime: RuntimeLayout, data: DataLayout, env: NodeJS.ProcessEnv) {
+  constructor(runtime: RuntimeLayout, data: DataLayout, env: NodeJS.ProcessEnv, locale: DesktopLocale = "zh-CN") {
     this.runtime = runtime;
     this.data = data;
     this.env = env;
+    this.locale = locale;
     this.logFile = join(data.logs, "service.log");
   }
 
   start(onUnexpectedExit: (code: number | null) => void): Promise<string> {
+    const m = desktopMessages(this.locale);
     mkdirSync(this.data.logs, { recursive: true });
     rotateLogFiles(this.logFile);
     const log = createWriteStream(this.logFile, { flags: "a" });
     log.on("error", () => undefined);
-    log.write(`\n--- ${new Date().toISOString()} 启动服务 ---\n`);
+    log.write(`\n${formatDesktopMessage(m.logStarting, { timestamp: new Date().toISOString() })}\n`);
     const child = spawn(this.runtime.python, serveArguments(this.runtime, this.data), {
       env: serviceEnvironment(this.env),
       stdio: ["pipe", "pipe", "pipe"],
@@ -51,13 +55,13 @@ export class ServiceProcess {
     child.stderr?.pipe(log, { end: false });
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        reject(new ServiceStartError("服务在规定时间内没有就绪", this.logFile));
+        reject(new ServiceStartError(m.startTimeout, this.logFile));
         void this.stop();
       }, READY_TIMEOUT_MS);
       let ready = false;
       createInterface({ input: child.stdout! }).on("line", (line) => {
         const url = launchUrlFrom(line);
-        log.write(url ? "领读器启动链接已就绪\n" : `${line}\n`);
+        log.write(url ? `${m.launchUrlReady}\n` : `${line}\n`);
         if (url && !ready) {
           ready = true;
           clearTimeout(timer);
@@ -66,14 +70,14 @@ export class ServiceProcess {
       });
       child.on("error", (error) => {
         clearTimeout(timer);
-        reject(new ServiceStartError(`无法启动内置 Python：${error.message}`, this.logFile));
+        reject(new ServiceStartError(formatDesktopMessage(m.pythonSpawnFailed, { reason: error.message }), this.logFile));
       });
       child.on("close", (code) => {
         clearTimeout(timer);
         this.child = null;
-        log.end(`--- 服务退出，代码 ${code} ---\n`, () => {
+        log.end(`${formatDesktopMessage(m.logExited, { code: String(code) })}\n`, () => {
           if (!ready) {
-            reject(new ServiceStartError(`服务启动失败（退出代码 ${code}）`, this.logFile));
+            reject(new ServiceStartError(formatDesktopMessage(m.startFailedExit, { code: String(code) }), this.logFile));
           } else if (!this.stopping) {
             onUnexpectedExit(code);
           }
