@@ -112,7 +112,7 @@
 | 12.3 | 已按段落翻译（跨页、跨栏、隔着图表的段落先拼回一段、断词重连、支持小节标题翻译）、按句 `[[n]]` 编号分批、占位符保护、逐段校验、字符宽度精确估算、覆盖层行高微调，以及矢量译文/双语对照 PDF 导出（`/api/papers/{id}/translated-pdf`）。 |
 | 15.2、ADR 0005、0008、0018、0039 | 本机 Agent（Claude Code / Qoder / Codex）与开放 ACP（JSON-RPC 2.0 over stdio：`codex-acp` / `claude-agent-acp` / `dsh --profile acp` / custom）均已实现，强制仅用于 `ask` 并启用空工作目录、拒绝权限及 `tool_call` 即时杀进程熔断防护；真机付费订阅条款仍需用户自测。 |
 | 12.7、ADR 0007 | 概念、导读、引导问题、回答卡片、评价、掌握程度、复习和每周主题回顾已实现；Wave 8 起增设概念降噪规则与“我的理解笔记”/`paper_mention`；Thresholds 保留工程初值待真实用户体验微调。 |
-| 12.7 | **待确认的两处做法**：① 第 12.2、12.7 节写导读“第一次打开时生成”，实现为打开后点“生成我的导读”才调用模型（按第 12.1 节“会产生费用的操作事先说明”）；② `mastery_state` 未落表，掌握程度在读取时由事件算出（事件只存评价事实与自评，规则变了同样零费用重算，读取约 4 ms）。如需按文档改回，再补实现 |
+| 12.7 | 导读由读者显式确认后排队生成。`mastery_state` 由读取时的纯函数从评价事实与自评计算。架构文档与实现已对齐。 |
 | 9.3、9.4、14 | 完整提取事实及证据核验、课题对比表（含 `--read-only` / `only_read`）、BibTeX/CSL-JSON/GB/T 7714 引用导出、已读综述骨架及统一 `stale` 命令已实现；原文 PDF 分色高亮与矢量双语 PDF 导出已接通。 |
 | 7.2 | 起草检索式已补全（含种子 DOI、本地只读文献库分组与 YAML 注释保留）；重新筛选已有论文支持在课题设置触发。 |
 | 15.5 | 已接入 GitHub Actions 跨平台 CI（`.github/workflows/ci.yml`：Linux / macOS / Windows 矩阵，含无头 Chrome 端到端测试）与无签名打包工作流（`.github/workflows/package.yml`，设置 `CSC_IDENTITY_AUTO_DISCOVERY: "false"`）。 |

@@ -133,9 +133,14 @@ class Harness:
 
 
 def copy_checked_in_config(destination: Path) -> Path:
-    shutil.copytree(
-        ROOT / "config", destination, ignore=shutil.ignore_patterns("*.local.yaml", "*.bak")
-    )
+    ignored = shutil.ignore_patterns("*.local.yaml", "*.bak")
+
+    def template_only(directory: str, names: list[str]) -> set[str]:
+        if Path(directory) == ROOT / "config" / "topics":
+            return set(names) - {"demo-topic.yaml"}
+        return ignored(directory, names)
+
+    shutil.copytree(ROOT / "config", destination, ignore=template_only)
     return destination
 
 

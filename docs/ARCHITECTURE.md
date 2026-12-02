@@ -248,7 +248,7 @@ class Source(Protocol):
 | `JournalWatch` | Crossref、配置了 ISSN 的 RSS/Atom feed |
 | `KeywordSearch`：`terms` 任一命中；`required` 是若干组词，组内任一、组间全部（锚点词，第 7.1 节）。翻译成各家检索语法集中在 `adapters/common/query.py`，不支持布尔检索的来源逐词查询后在本地按同一规则过滤 | arXiv、OpenAlex、PubMed、Europe PMC、CORE、RSS/Atom |
 | `CitationWatch`（谁引用了它）、`ReferenceList`（它引用了谁）、`AuthorWatch` | Semantic Scholar、OpenAlex |
-| `InboxDrain` | Zotero 新加入的条目、邮件提醒 |
+| `InboxDrain` | Zotero 新加入的条目 |
 | `IdentifierLookup`（按 DOI 或 arXiv 编号查一篇） | Crossref、arXiv；用户添加论文时使用（第 12.8 节），一次性查询，不用游标 |
 | `HistoricalSearch` | 调研预览按显式出版日期和类别检索，适配器覆盖见 [信号源](SOURCES.md#显式历史检索) |
 
@@ -856,12 +856,12 @@ LLM 输出来自不可信的论文内容：所有输出都限制长度；发给�
 | 读后 | **回答卡片**：逐题写下自己的理解，提交后看评价和参考答案，沉淀进知识库（第 12.7 节）<br>**读后卡片**（第 9.4 节）：可编辑，包含用户的回答卡片；可以导出为组会汇报提纲 |
 | 侧栏 | 按阅读顺序排四个标签页：导读、问答、笔记、读后；笔记支持高亮和文字笔记。侧栏和目录都可以折叠（第 12.8 节） |
 
-- **原理动画默认关闭**：生成分镜要消耗较多 token，不同模型效果差距大。用户在设置中开启后，每篇论文仍需手动点“生成”，生成前显示预估费用。
-  - **分镜**：模型只负责写分镜，以结构化数据存入 `explanation`（`kind = principle`），内容包括选哪个机制、几个步骤、每步说明、引用的原文、玩具例子的输入。引用按第 12.1 节核验。机制无法用小例子说明时（如纯定性的论文），不生成分镜。
+- **原理动画默认关闭**：在设置中开启后，每篇论文仍需手动确认生成。确认只入队，客户端轮询当前计划的状态与结果。分镜与图片费用分开预估。
+  - **分镜**：正文按块顺序截断至 24,000 字符，分镜以结构化数据存入 `explanation`（`kind = principle`）。引用按声明的原文页核验，API 对未核验步骤返回 `verified: false`、空 `quote` 与 `page: null`。
   - **两种渲染方式**，在设置中选择：
     - `code`（推荐）：数值由代码按论文公式计算，前端用 HTML 或 SVG 逐步播放，可以暂停、单步、放大。
-    - `image_gif`：把分镜交给 `ImageGenerator`（默认 GPT Image 系列）生成 GIF 动图，结果作为 `artifact` 缓存。图像模型可能画错文字、公式和数字，所以动图旁边固定标注“AI 生成动图，图中文字和数值未经核验，以原文为准”，并附上分镜的原文引用。动图不作为证据，不进入读后卡片和导出。
-- 背景卡、章节导读和前置阅读指引在第一次打开时生成并缓存到 `explanation`。`must_read` 论文可以在推送前预生成，由配置决定。
+    - `image_gif`：把分镜交给已配置的 `ImageGenerator` 生成 GIF，结果作为 `artifact` 缓存。`images.generator.options.frame_cost_usd` 指定每帧美元价格，逐帧计入 `principle` 的费用记录和预算。动图旁边标注“AI 生成动图，图中文字和数值未经核验，以原文为准”，并附核验通过的分镜原文引用。读后卡片和导出排除动图。
+- 打开论文时读取已有导读、状态和费用预览。读者点击「生成我的导读」等显式确认后才排队调用模型，结果缓存到 `explanation`。
 - 解析质量为 `degraded` 时，段落视图顶部提示“结构识别不完整，以原版视图为准”。
 - 论文语言和阅读语言相同时（如中文读者读中文论文）：翻译自动跳过，其余功能照常。
 
@@ -935,16 +935,16 @@ LLM 输出来自不可信的论文内容：所有输出都限制长度；发给�
 
 | 工具 | 返回 |
 |---|---|
-| `get_profile(topic)` | 研究背景、内容、目标、术语表 |
+| `get_profile()` | 汇总已配置课题及其研究背景、内容、目标和评分准则 |
 | `list_recommendations(topic, since)` | 推荐过的论文、分数和等级 |
 | `get_paper(id 或 DOI)` | 元数据、各维度等级与证据、目标对照、读后卡片、用户批注 |
 | `search_archive(query)` | 已归档论文的全文检索（FTS5），带页码 |
 | `related_papers(paper)` | 同主题下方法、数据或引用相近的论文 |
-| `comparison_table(topic)` | 第 14 节的方法对比表 |
+| `comparison_table(paper_ids, topic_id?)` | 对比 2 至 10 篇不同论文的已有评价，可按课题限制 |
 
 - 只读：不提供任何写入或执行工具，不监听网络端口。
 - 返回的论文内容用分隔标记包裹，并注明是不可信数据。
-- 查询逻辑在 `application`，`mcp_server.py` 只做协议适配。
+- 查询实现位于 `infra/db/mcp_read.py`，`mcp_server.py` 仅使用标准库处理 stdio 协议与参数验证。
 
 ### 12.7 知识库与个性化引导
 
@@ -978,7 +978,7 @@ LLM 输出来自不可信的论文内容：所有输出都限制长度；发给�
 | 能解释 | 用户写的回答经评价，对该概念的解释正确 |
 | 能应用 | 对比题或迁移题回答正确，或复习中多次记得 |
 
-- 等级由 `domain` 中的纯函数从 `mastery_event` 算出，写入 `mastery_state`（键含 `policy_hash`，规则变了可以零费用重算，同 `rubric rescore`）。用户修改优先，修改本身也是一条事件。
+- 读取时由 `domain` 中的纯函数使用当前规则从 `mastery_event` 计算 `mastery_state`。数据库只存评价事实和自评，规则改变后下一次读取零费用重算。用户修改优先，修改本身也是一条事件。
 - 打开讲解、读过论文本身只能把概念记为“见过”。只有用户自己写出来、经过评价的内容，或用户直接改等级，才能提高到“能解释”及以上；复习自评不能单独把概念升到“能解释”。
 - 掌握程度四级保留，导读按它定制；知识库页不显示“没见过”的概念。
 
@@ -991,7 +991,7 @@ LLM 输出来自不可信的论文内容：所有输出都限制长度；发给�
 | 能解释、能应用 | 一句带过，引用用户自己写过的话作锚点；或者直接跳过 |
 
 - 输入：这篇的提取结果和背景卡；关键概念各自的掌握程度；用户对这些概念写过的回答（原话片段）；论文间记忆给出的已核实关系和用户在那些论文上写过的笔记（第 12.9 节）。只发送这篇论文涉及的概念，不发整个知识库。
-- 导读和引导问题第一次打开时生成并缓存在 `explanation`（`kind = guide`）。指纹包含“相关概念的掌握状态”。知识库变化后不自动重新生成，再次打开时提示“你的知识库已更新，要不要重新生成”。
+- 读者显式确认生成后，导读和引导问题排队生成并缓存在 `explanation`（`kind = guide`）。指纹包含“相关概念的掌握状态”。知识库变化后不自动重新生成，再次打开时提示“你的知识库已更新，要不要重新生成”。
 - 知识库为空（新用户）时退化为通用导读。首次向导可以让用户勾选熟悉的概念，作为初始的修改事件。
 
 **3 个引导问题和回答卡片**
@@ -1285,10 +1285,10 @@ litgleaner export outline --topic example-topic   # 综述骨架
 
 - 用 SQLite 的 `job` 表做任务队列，每个阶段自己定义幂等键。重复运行不会重复处理，也不会重复收费。
 - 阶段顺序：discover → triage → acquire → parse → extract → assess → score → archive → select → publish → library。所有阶段都能单独运行：`litgleaner run --stage <name>`。
-- 领读器的讲解、翻译、问答和双语 PDF 导出是按需任务，由用户操作触发，走同一个任务队列和预算；`must_read` 论文的背景卡可按配置在 `archive` 之后预生成。例外：单段翻译在请求里即时执行并流式返回，照常检查预算、记录费用（[ADR 0004](adr/0004-streaming-translation.md)）。
+- 领读器的讲解、翻译、问答和双语 PDF 导出是按需任务，由用户操作触发，走同一个任务队列和预算。单段翻译在请求里即时执行并流式返回，照常检查预算、记录费用（[ADR 0004](adr/0004-streaming-translation.md)）。
 - 课题调研（第 7.5 节）和用户添加的论文（第 12.8 节）同样是用户触发的任务，走同一个队列和预算；添加的论文排在后台任务之前。
 - 历史重提取（第 9.4 节）使用独立按需阶段 `reextract`，只消费显式确认的冻结任务，沿用 `extract` 模型路由和预算；不自动规划历史，也不恢复全文状态。
-- 同一时间只允许一个后台流程运行（`database.lock` 文件锁），定时任务重叠时后者直接退出。常驻服务把交互式按需阶段（`ask`、`guide`、`evaluate`、`topic_draft`、`topic_map`、`outline`）放在独立的交互通道（`interactive.lock`）中消费，避免问答或导读被长时调研、整篇翻译或定时流水线阻塞；两次定时运行之间只消费批量按需阶段与用户新添加论文的取文/解析/提取，不提前触发全量日常抓取。命令行 `litgleaner run` 同时获取两把锁，保证跨进程互斥。
+- 同一时间只允许一个后台流程运行（`database.lock` 文件锁），定时任务重叠时后者直接退出。常驻服务把交互式按需阶段（`ask`、`guide`、`evaluate`、`topic_draft`、`topic_map`、`outline`、`principle`）放在独立的交互通道（`interactive.lock`）中消费，避免问答或导读被长时调研、整篇翻译或定时流水线阻塞；两次定时运行之间只消费批量按需阶段与用户新添加论文的取文/解析/提取，不提前触发全量日常抓取。命令行 `litgleaner run` 同时获取两把锁，保证跨进程互斥。
 - 阶段内并发（[ADR 0015](adr/0015-survey-speed-and-entry.md)）：以等待外部服务为主的阶段（triage、acquire、parse、extract、assess）同时处理最多 `jobs.concurrency` 个任务（默认 4，1 为串行）；只有 `process` 在工作线程执行，队列状态写入在调度线程逐个提交。同一来源的最小请求间隔对所有线程生效。
 - 调研优先：有进行中的调研时，定时流程的日常初筛到评分阶段让路，检索、推送以及用户主动添加论文（`inbox`）的全文获取、解析与提取照常。常驻服务在课题查看和每轮定时调度前重读磁盘上的 `config/topics/`，外部编辑或新建的课题无需重启进程即可生效。
 - HTTP 429 先在请求内按 `Retry-After` 等待重试，最多 2 次、单次不超过 30 秒，仍失败才抛 `RateLimited` 由调度推迟。
@@ -1314,7 +1314,7 @@ tasks:
   review:      { provider: main, model: STRONG_MODEL, prompt: review }
   explain:     { provider: main, model: STRONG_MODEL, prompt: explain }     # 背景卡、章节导读、前置阅读
   translate:   { provider: main, model: CHEAP_MODEL,  prompt: translate }
-  principle:   { provider: main, model: STRONG_MODEL, prompt: principle, enabled: false }   # 原理动画分镜，默认关闭
+  principle:   { provider: main, model: STRONG_MODEL, prompt: principle }    # 功能开关默认关闭
   ask:         { provider: main, model: STRONG_MODEL, prompt: ask }
   guide:       { provider: main, model: STRONG_MODEL, prompt: guide }       # 个性化导读和 3 个引导问题（第 12.7 节）
   evaluate:    { provider: main, model: STRONG_MODEL, prompt: evaluate }    # 评价用户的回答卡片

@@ -12,6 +12,8 @@ data/
 
 # 界面保存的本机设置覆盖（ADR 0034）
 config/*.local.yaml
+/config/topics/*
+!/config/topics/demo-topic.yaml
 
 # Python
 .venv/

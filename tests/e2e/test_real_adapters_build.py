@@ -78,6 +78,7 @@ def test_every_template_entry_builds(config: Path):
     template_sources = set(yaml.safe_load((config / "sources.yaml").read_text())["sources"])
     assert set(ctx.sources) == template_sources
     assert all(source.capabilities for source in ctx.sources.values())
+    assert ctx.llm.routes == {}
     assert [p.name for p in ctx.fulltext] == [
         "zotero",
         "arxiv",

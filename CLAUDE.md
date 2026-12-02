@@ -108,7 +108,7 @@ uv run pytest tests/architecture
 ### 分层与强制机制
 
 ```text
-入口：cli → cli_library → cli_shared → service（组合 server、调度、可选渠道监听）→ server；mcp_server（待实现）
+入口：cli → cli_library → cli_shared → service（组合 server、调度、可选渠道监听）→ server；`mcp_server` 提供只读 stdio 传输
   → bootstrap : bootstrap_args → adapters | infra → application → ports → domain
 ```
 

@@ -6,7 +6,7 @@
 
 每天从多个信号源发现文献，按研究主题筛选和评分，把值得读的归档并推送。设计依据见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
-> 当前阶段：流程、存储、解析器，以及 10 个信号源和 9 个全文来源已经是真实实现；大模型已支持 Anthropic Messages、OpenAI Chat Completions / Responses、Gemini 四种协议（默认关闭，配置见 `config/llm.yaml`）。推送已支持飞书卡片，卡片上可以一键加入本机 Zotero（默认关闭，见 [docs/CHANNELS.md](docs/CHANNELS.md)），这部分只做过离线测试。`config/` 默认是演示配置，真实来源都已列出但默认关闭，启用方法见 [docs/SOURCES.md](docs/SOURCES.md)。
+> `config/` 提供可分发的基底配置。模型提供方默认关闭，可在领读器设置页启用。设置页将本机覆盖写入 `config/*.local.yaml`。示例课题为 `config/topics/demo-topic.yaml`，个人课题及其草稿和术语表保留在本机。来源与渠道的配置见 [docs/SOURCES.md](docs/SOURCES.md) 和 [docs/CHANNELS.md](docs/CHANNELS.md)。
 
 ## 快速开始
 
@@ -34,7 +34,7 @@ macOS 桌面应用（内置 Python 运行时和领读器，双击即用）：安
 |---|---|
 | 检查配置和密钥 | `litgleaner doctor` |
 | 增减信号源 | 改 `config/sources.yaml`，各来源的能力和限制见 [docs/SOURCES.md](docs/SOURCES.md) |
-| 查询来源留档 | 四个生产入口在解析前保存原始输入及用途，内部读取接口见 [docs/SOURCE-CAPTURE.md](docs/SOURCE-CAPTURE.md)；离线 `replay` 尚待接通 |
+| 查询来源留档 | 四个生产入口在解析前保存原始输入及用途，`litgleaner replay <来源> --since <日期>` 可从配置的存储重放已留档响应。见 [docs/SOURCE-CAPTURE.md](docs/SOURCE-CAPTURE.md) |
 | 调整全文来源和顺序 | 改 `config/app.yaml` 的 `fulltext` |
 | 真实网络联调 | `uv run python scripts/probe_sources.py`（不写数据库） |
 | 切换研究主题 | 新建 `config/topics/<id>.yaml`，执行 `topic activate`、`topic pause` |
