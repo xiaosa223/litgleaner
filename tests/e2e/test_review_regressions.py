@@ -94,8 +94,12 @@ class _BrokenOnDead(Stage):
 
 def test_failing_on_dead_hook_does_not_abort_stage(harness: Harness):
     report = run_stage(harness.ctx, _BrokenOnDead())
-    assert report.dead == 2
-    assert any("cleanup failed" in error for error in report.errors)
+    assert (report.dead, report.retried) == (0, 2)
+    assert len(report.errors) == 2 and all("cleanup failed" in error for error in report.errors)
+    assert [job.key for job in harness.ctx.store.jobs.list_by_status("pending")] == [
+        "broken:1",
+        "broken:2",
+    ]
 
 
 def test_dead_jobs_are_reported_on_every_run(harness: Harness):

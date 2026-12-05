@@ -3,6 +3,7 @@ import pytest
 from litgleaner.application.job_runner import run_stage
 from litgleaner.application.stages.discover import DiscoverStage
 from litgleaner.application.stages.fulltext import AcquireStage, ParseStage
+from litgleaner.domain.errors import PermanentError
 from tests.e2e.conftest import Harness, paper
 
 
@@ -52,3 +53,54 @@ def test_restart_after_stage_effect_commits_only_acknowledges_job(
     monkeypatch.setattr(adapter, entry, reran_effect)
     assert run_stage(ctx, stage, specs=(), allowed_keys=scope).done == 1
     assert ctx.store.jobs.get(spec.key).status == "done"
+
+
+@pytest.mark.parametrize("cleanup_error", [RuntimeError, ProcessExit])
+def test_cleanup_failure_rolls_back_and_resumes_without_reprocessing(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, cleanup_error: type[BaseException]
+):
+    harness.write_papers([paper("Replay Paper", 5)])
+    for prerequisite in ("discover", "triage", "acquire"):
+        assert harness.run(prerequisite).ok
+    ctx = harness.ctx
+    stage = ParseStage()
+    (spec,) = stage.plan(ctx)
+    scope = frozenset({spec.key})
+    paper_id = spec.payload["paper_id"]
+    original = ctx.store.papers.get_fulltext(paper_id)
+    save = ctx.store.papers.save_fulltext
+
+    def fail_parse(*_args):
+        raise PermanentError("parser down")
+
+    def fail_cleanup(state, now):
+        save(state, now)
+        raise cleanup_error("cleanup broke")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(ctx.parser), "parse", fail_parse)
+        patch.setattr(ctx.store.papers, "save_fulltext", fail_cleanup)
+        if cleanup_error is ProcessExit:
+            with pytest.raises(ProcessExit):
+                run_stage(ctx, stage, specs=(spec,), allowed_keys=scope)
+        else:
+            report = run_stage(ctx, stage, specs=(spec,), allowed_keys=scope)
+            assert (report.dead, report.retried) == (0, 1)
+            assert "cleanup broke" in report.errors[0]
+            assert run_stage(ctx, stage, specs=(), allowed_keys=scope).dead == 0
+            harness.clock.advance(seconds=ctx.settings.backoff_seconds)
+
+    pending = ctx.store.jobs.get(spec.key)
+    assert pending.status == "pending" and pending.attempts == 0
+    assert ctx.store.papers.get_fulltext(paper_id) == original
+
+    ctx = harness.rebuild()
+
+    def reran_parse(*_args):
+        pytest.fail("the failed stage ran again while resuming cleanup")
+
+    monkeypatch.setattr(type(ctx.parser), "parse", reran_parse)
+    assert run_stage(ctx, stage, specs=(), allowed_keys=scope).dead == 1
+    dead = ctx.store.jobs.get(spec.key)
+    assert dead.status == "dead" and dead.attempts == 1 and "parser down" in dead.last_error
+    assert ctx.store.papers.get_fulltext(paper_id).status == "failed"

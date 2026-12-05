@@ -45,17 +45,24 @@ def _deferred_too_long(ctx: AppContext, job: Job, now: datetime) -> bool:
     return now - started > timedelta(hours=ctx.settings.max_defer_hours)
 
 
-def _bury(ctx: AppContext, stage: Stage, job: Job, message: str, now: str) -> str:
-    """标记死信和善后要么都成功，要么都不生效；善后出错也不能中断其他任务。"""
+def _bury(ctx: AppContext, stage: Stage, job: Job, message: str, now: datetime) -> tuple[bool, str]:
     try:
         with ctx.store.atomic():
-            ctx.store.jobs.mark_dead(job.key, message, now)
             stage.on_dead(ctx, job.payload)
+            ctx.store.jobs.mark_dead(job.key, message, now.isoformat())
     except Exception as error:
         logger.exception("任务 %s 的善后失败", job.key)
-        message = f"{message}；善后失败：{type(error).__name__}: {error}"[:_ERROR_LIMIT]
-        ctx.store.jobs.mark_dead(job.key, message, now)
-    return message
+        later = ctx.clock() + timedelta(seconds=ctx.settings.backoff_seconds)
+        ctx.store.jobs.delay_cleanup(job.key, later.isoformat(), now.isoformat())
+        return False, f"善后失败：{type(error).__name__}: {error}；{message}"[:_ERROR_LIMIT]
+    return True, message
+
+
+def _terminal_failure(
+    ctx: AppContext, stage: Stage, job: Job, message: str, now: datetime
+) -> tuple[bool, str]:
+    ctx.store.jobs.record_terminal_failure(job.key, message, now.isoformat())
+    return _bury(ctx, stage, job, message, now)
 
 
 def _fail(ctx: AppContext, stage: Stage, job: Job, error: Exception) -> tuple[bool, str]:
@@ -66,8 +73,8 @@ def _fail(ctx: AppContext, stage: Stage, job: Job, error: Exception) -> tuple[bo
     if isinstance(error, Deferred):
         if not isinstance(error, WaitingForWork) and _deferred_too_long(ctx, job, now):
             hours = ctx.settings.max_defer_hours
-            return True, _bury(
-                ctx, stage, job, f"推迟超过 {hours} 小时仍未完成：{message}", now.isoformat()
+            return _terminal_failure(
+                ctx, stage, job, f"推迟超过 {hours} 小时仍未完成：{message}", now
             )
         later = (now + timedelta(seconds=error.retry_after_seconds)).isoformat()
         with ctx.store.atomic():
@@ -82,7 +89,7 @@ def _fail(ctx: AppContext, stage: Stage, job: Job, error: Exception) -> tuple[bo
                 ctx.store.jobs.clear_external_wait(job.key)
         return False, message
     if isinstance(error, PermanentError) or attempts >= ctx.settings.max_attempts:
-        return True, _bury(ctx, stage, job, message, now.isoformat())
+        return _terminal_failure(ctx, stage, job, message, now)
     delay = ctx.settings.backoff_seconds * 2 ** (attempts - 1)
     next_run = (now + timedelta(seconds=delay)).isoformat()
     ctx.store.jobs.mark_retry(job.key, message, next_run, now.isoformat())
@@ -145,6 +152,12 @@ class _Tally:
     retried: int = 0
     dead: int = 0
 
+    def failure(self, stage: Stage, job: Job, outcome: tuple[bool, str]) -> None:
+        is_dead, message = outcome
+        self.dead += is_dead
+        self.retried += not is_dead
+        self.errors.append(f"{stage.name} [{job.key}]：{message}")
+
 
 def _activity_paper(ctx: AppContext, job: Job) -> str | None:
     if isinstance(paper_id := job.payload.get("paper_id"), str):
@@ -166,7 +179,7 @@ def _register_activity(ctx: AppContext, stage: Stage, job: Job) -> None:
 
 
 def _attempt(ctx: AppContext, stage: Stage, job: Job) -> Exception | None:
-    if job.pending_outcome == "done":
+    if job.pending_outcome is not None:
         return None
     token = current_job_key.set(job.key)
     try:
@@ -183,6 +196,10 @@ def _attempt(ctx: AppContext, stage: Stage, job: Job) -> Exception | None:
 def _settle(
     ctx: AppContext, stage: Stage, job: Job, error: Exception | None, tally: _Tally
 ) -> str | None:
+    if job.pending_outcome == "dead":
+        assert job.last_error is not None
+        tally.failure(stage, job, _bury(ctx, stage, job, job.last_error, ctx.clock()))
+        return None
     if error is None:
         ctx.store.jobs.mark_done(job.key, ctx.now_iso())
         tally.done += 1
@@ -196,10 +213,7 @@ def _settle(
         logger.warning("%s", error)
         return _STOP_BUDGET
     logger.warning("任务失败 %s", job.key, exc_info=not isinstance(error, PermanentError))
-    is_dead, message = _fail(ctx, stage, job, error)
-    tally.dead += is_dead
-    tally.retried += not is_dead
-    tally.errors.append(f"{stage.name} [{job.key}]：{message}")
+    tally.failure(stage, job, _fail(ctx, stage, job, error))
     if isinstance(error, RateLimited):
         tally.errors.append(f"{stage.name} 触发限频或额度用完，本轮剩余任务稍后再处理")
         return _STOP_RATE

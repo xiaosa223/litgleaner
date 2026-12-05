@@ -144,6 +144,26 @@ class SqlJobRepo:
             .values(pending_outcome="done")
         )
 
+    def record_terminal_failure(self, key: str, error: str, now: str) -> None:
+        self._db.write(
+            update(job)
+            .where(job.c.key == key, job.c.status == "pending")
+            .values(
+                pending_outcome="dead",
+                last_error=error,
+                updated_at=now,
+                first_deferred_at=None,
+                wait_source=None,
+            )
+        )
+
+    def delay_cleanup(self, key: str, next_run_at: str, now: str) -> None:
+        self._db.write(
+            update(job)
+            .where(job.c.key == key, job.c.pending_outcome == "dead")
+            .values(next_run_at=next_run_at, updated_at=now)
+        )
+
     def mark_retry(self, key: str, error: str, next_run_at: str, now: str) -> None:
         self._db.write(
             update(job)
@@ -189,6 +209,7 @@ class SqlJobRepo:
                 last_error=error,
                 updated_at=now,
                 wait_source=None,
+                pending_outcome=None,
             )
         )
 
