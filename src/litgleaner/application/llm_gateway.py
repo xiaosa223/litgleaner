@@ -28,12 +28,12 @@ from litgleaner.ports.llm import (
     LLMImage,
     LLMRequest,
     LLMResponse,
+    RunRepo,
     StreamDone,
     TextDelta,
     TextRequest,
     Thinking,
 )
-from litgleaner.ports.store import RunRepo
 
 __all__ = [
     "LLMGateway",

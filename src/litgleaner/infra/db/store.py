@@ -18,7 +18,7 @@ from litgleaner.infra.db.embedding_repo import SqlEmbeddingRepo
 from litgleaner.infra.db.export_repo import SqlExportRepo
 from litgleaner.infra.db.feedback_repo import SqlFeedbackRepo
 from litgleaner.infra.db.inbox_repo import SqlInboxRepo
-from litgleaner.infra.db.jobs_repo import SqlJobRepo, SqlRunRepo
+from litgleaner.infra.db.jobs_repo import SqlJobRepo
 from litgleaner.infra.db.judgments_repo import SqlJudgmentRepo
 from litgleaner.infra.db.knowledge_repo import SqlKnowledgeRepo
 from litgleaner.infra.db.learning_repo import SqlLearningRepo
@@ -38,6 +38,7 @@ from litgleaner.infra.db.reading_route_repo import SqlReadingRouteRepo
 from litgleaner.infra.db.reextract_repo import SqlReextractRepo
 from litgleaner.infra.db.relation_repo import SqlRelationRepo
 from litgleaner.infra.db.retention_repo import SqlRetentionRepo
+from litgleaner.infra.db.runs_repo import SqlRunRepo
 from litgleaner.infra.db.schema import (
     annotation,
     artifact,

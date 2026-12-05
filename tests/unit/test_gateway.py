@@ -14,8 +14,7 @@ from litgleaner.domain.errors import (
     SchemaChanged,
     TransientError,
 )
-from litgleaner.ports.llm import LLM
-from litgleaner.ports.store import RunRepo
+from litgleaner.ports.llm import LLM, RunRepo
 
 
 @pytest.mark.parametrize("operation", ["call", "stream", "prompt_version"])

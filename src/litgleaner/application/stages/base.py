@@ -1,10 +1,20 @@
 """阶段约定：plan 找出待办，process 处理一项。两者都不感知调度和重试。"""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any
 
+from litgleaner.application.activity import current_job_key
 from litgleaner.application.context import AppContext
 from litgleaner.ports.store import JobSpec
+
+
+@contextmanager
+def commit_job_effect(ctx: AppContext) -> Iterator[None]:
+    with ctx.store.atomic():
+        yield
+        if key := current_job_key.get():
+            ctx.store.jobs.record_completion(key)
 
 
 class Stage:

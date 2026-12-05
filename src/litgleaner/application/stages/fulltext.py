@@ -20,7 +20,7 @@ from litgleaner.application.documents import (
     structured_parser,
 )
 from litgleaner.application.paper_mentions import index_body
-from litgleaner.application.stages.base import Stage
+from litgleaner.application.stages.base import Stage, commit_job_effect
 from litgleaner.application.topics import active_topics
 from litgleaner.domain.errors import LitGleanerError, PermanentError, WaitingForWork
 from litgleaner.ports.fulltext import (
@@ -177,7 +177,7 @@ class AcquireStage(Stage):
         source_artifact = save_input(ctx, source) if source is not None else None
         primary = pdf or source
         now = ctx.now_iso()
-        with ctx.store.atomic():
+        with commit_job_effect(ctx):
             current = ctx.store.papers.get_fulltext(paper_id)
             if not _needs_acquisition(current) or (_has_input(current) and pdf is None):
                 return
@@ -239,7 +239,7 @@ class ParseStage(Stage):
         chunked = load_chunks(ctx, key)
         now = ctx.now_iso()
         sha256 = document_digest(document, alignment_sha256)
-        with ctx.store.atomic():
+        with commit_job_effect(ctx):
             if ctx.store.papers.get_fulltext(state.paper_id) != state:
                 return
             ctx.store.papers.add_artifact(

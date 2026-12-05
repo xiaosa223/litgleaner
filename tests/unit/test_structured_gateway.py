@@ -8,12 +8,12 @@ from litgleaner.domain.errors import BudgetExceeded, ModelUsage, TransientError
 from litgleaner.ports.llm import (
     LLM,
     LLMResponse,
+    RunRepo,
     StructuredDone,
     StructuredStream,
     TextDelta,
     Thinking,
 )
-from litgleaner.ports.store import RunRepo
 
 SCHEMA = {"type": "object", "required": ["text"], "properties": {"text": {"type": "string"}}}
 

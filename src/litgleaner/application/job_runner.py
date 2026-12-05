@@ -166,6 +166,8 @@ def _register_activity(ctx: AppContext, stage: Stage, job: Job) -> None:
 
 
 def _attempt(ctx: AppContext, stage: Stage, job: Job) -> Exception | None:
+    if job.pending_outcome == "done":
+        return None
     token = current_job_key.set(job.key)
     try:
         _register_activity(ctx, stage, job)

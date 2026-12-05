@@ -7,8 +7,7 @@ import pytest
 
 from litgleaner.application.llm_gateway import LLMGateway, Prompt, TaskRoute
 from litgleaner.domain.errors import BudgetExceeded
-from litgleaner.ports.llm import LLM, LLMResponse
-from litgleaner.ports.store import RunRepo
+from litgleaner.ports.llm import LLM, LLMResponse, RunRepo
 
 NOW = datetime(2026, 11, 14, 9, tzinfo=UTC)
 

@@ -21,7 +21,7 @@ def test_replay_migration_keeps_capture_and_roundtrips_receipts(tmp_path):
         captured = attempt()
         store.source_captures.start(captured)
         command.upgrade(config, "head")
-        assert current_revision(url) == head_revision() == "0041"
+        assert current_revision(url) == head_revision()
         with store._db._engine.connect() as connection:
             context = MigrationContext.configure(
                 connection, opts={"include_object": include_schema_object}

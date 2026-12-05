@@ -14,8 +14,7 @@ from litgleaner.domain.errors import (
     TaskBudgetExceeded,
     WaitingForWork,
 )
-from litgleaner.ports.llm import LLM, LLMResponse
-from litgleaner.ports.store import RunRepo
+from litgleaner.ports.llm import LLM, LLMResponse, RunRepo
 
 
 def gateway(*, cap=None, now=None, global_budget=2):

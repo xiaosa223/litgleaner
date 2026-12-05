@@ -13,7 +13,7 @@ from litgleaner.application.citations import ingest_source_citations
 from litgleaner.application.codec import compress
 from litgleaner.application.context import AppContext
 from litgleaner.application.source_fetch import fetch, scopes
-from litgleaner.application.stages.base import Stage
+from litgleaner.application.stages.base import Stage, commit_job_effect
 from litgleaner.application.topics import active_topics
 from litgleaner.domain.identity import (
     MIN_TITLE_KEY_LENGTH,
@@ -150,7 +150,7 @@ class DiscoverStage(Stage):
             raw_key = _raw_key(source.name, moment, result.raw)
             ctx.blobs.put(raw_key, compress(result.raw))
         now = moment.isoformat()
-        with ctx.store.atomic():
+        with commit_job_effect(ctx):
             for record in result.records:
                 paper_id = resolve_record(ctx.store.papers, record, now)
                 ctx.store.papers.record_sighting(paper_id, source.name, query.hash, raw_key, now)

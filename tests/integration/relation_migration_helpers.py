@@ -238,16 +238,6 @@ def _assert_unpriced_cost_definition(before, current):
     assert current_rootpage == rootpage
 
 
-def _assert_wait_source_definition(before, current):
-    original, rootpage = before
-    upgraded, current_rootpage = current
-    extension = ", wait_source VARCHAR"
-    assert original.count(extension) == 0
-    assert upgraded.count(extension) == 1
-    assert upgraded.replace(extension, "", 1) == original
-    assert current_rootpage == rootpage
-
-
 _KIND_EXTENSION = (
     ", kind VARCHAR CONSTRAINT ck_concept_kind CHECK "
     "(kind IS NULL OR kind IN ('method','dataset','metric','task','theory','tool','other'))"
@@ -261,7 +251,7 @@ _FULLTEXT_EXTENSION = (
     "CHECK (source_format IS NULL OR source_format IN ('html', 'jats_xml')), "
     "source_provider VARCHAR"
 )
-ADDED_COLUMN_VALUES = {"job": None, "concept_occurrence": None, "concept_merge_candidate": "model"}
+ADDED_COLUMN_VALUES = {"concept_occurrence": None, "concept_merge_candidate": "model"}
 
 
 def _assert_extended_definition(before, current, extension, rewrites=()):
@@ -277,7 +267,9 @@ def _assert_extended_definition(before, current, extension, rewrites=()):
 
 
 def assert_added_columns(table, before, after):
-    if table == "fulltext":
+    if table == "job":
+        assert after == [(*row, None, None) for row in before]
+    elif table == "fulltext":
         assert after == [(*row, None, None, None) for row in before]
     elif table in ADDED_COLUMN_VALUES:
         assert after == [(*row, ADDED_COLUMN_VALUES[table]) for row in before]
@@ -291,7 +283,9 @@ def _assert_definition(table, before, current):
     elif table == "llm_call":
         _assert_unpriced_cost_definition(before, current)
     elif table == "job":
-        _assert_wait_source_definition(before, current)
+        _assert_extended_definition(
+            before, current, ", wait_source VARCHAR, pending_outcome VARCHAR"
+        )
     elif table == "concept_occurrence":
         _assert_extended_definition(before, current, _KIND_EXTENSION)
     elif table == "concept_merge_candidate":
