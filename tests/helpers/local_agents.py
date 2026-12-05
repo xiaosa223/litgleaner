@@ -26,7 +26,8 @@ def install_fake_agent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         executable = tmp_path / "agent"
         executable.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n')
         executable.chmod(0o755)
-    log = tmp_path / "agent.log"
+    log = tmp_path / "agent-events"
+    log.mkdir()
     monkeypatch.setenv("FAKE_AGENT_LOG", str(log))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     monkeypatch.setattr(local_agent, "_executable", lambda _: str(executable))
@@ -43,8 +44,7 @@ def write_stream(tmp_path: Path, events: list[dict[str, Any]] | list[str]) -> Pa
 def logged(log: Path, kind: str | None = None, *, at_least: int = 0) -> list[dict[str, Any]]:
     deadline = time.monotonic() + 5
     while True:
-        lines = log.read_text().splitlines() if log.exists() else []
-        rows = [json.loads(line) for line in lines]
+        rows = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(log.glob("*.json"))]
         found = [row for row in rows if kind is None or row["event"] == kind]
         if len(found) >= at_least or time.monotonic() > deadline:
             return found

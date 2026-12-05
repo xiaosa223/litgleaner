@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -11,9 +12,18 @@ RECORDED_THREAD = "01a1f69e-4fd6-78f2-be79-ec8221b1c4ac"
 def log(event: str, **fields: object) -> None:
     target = os.environ.get("FAKE_AGENT_LOG")
     if target:
-        record = {"event": event, "pid": os.getpid(), "at": time.monotonic(), **fields}
-        with open(target, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+        record = {"event": event, "pid": os.getpid(), **fields}
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target,
+            prefix=f"{time.monotonic_ns():020d}-",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            json.dump(record, handle, ensure_ascii=False)
+        path = Path(handle.name)
+        path.rename(path.with_suffix(".json"))
 
 
 def emit(message: object) -> None:
@@ -93,8 +103,9 @@ def run_turn(message: dict, thread: str, turns: int) -> None:
             time.sleep(delay)
             if os.environ.get("FAKE_CRASH_MID_TURN") == "1":
                 os._exit(3)
+        if event.get("method") == "turn/completed":
+            log("turn_end", thread=thread)
         emit(event)
-    log("turn_end", thread=thread)
     limit = int(os.environ.get("FAKE_EXIT_AFTER_TURNS") or 0)
     if limit and turns >= limit:
         sys.exit(0)

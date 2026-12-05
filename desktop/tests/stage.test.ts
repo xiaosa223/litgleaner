@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, matchesGlob, relative } from "node:path";
+import { dirname, join, posix, relative } from "node:path";
 import { test } from "node:test";
 
 import { stageConfigTemplates, TEMPLATE_CONFIG_FILES } from "../scripts/stage.mjs";
@@ -36,17 +36,22 @@ test("TEMPLATE_CONFIG_FILES matches the exact 9-file whitelist", () => {
   assert.equal(TEMPLATE_CONFIG_FILES.length, 9);
 });
 
-test("Electron Builder packages the loading pages for both locales", () => {
-  const root = join(import.meta.dirname, "..");
-  const config = readFileSync(join(root, "electron-builder.yml"), "utf-8");
-  const files = config.match(/^files:\s*\n((?:[ \t]+- .*\n)+)/m)?.[1] ?? "";
-  const patterns = [...files.matchAll(/^\s*- (\S+)\s*$/gm)].map((match) => match[1]);
-  for (const page of ["assets/loading.html", "assets/loading-en.html"]) {
-    const matching = patterns.findLast((pattern) => matchesGlob(page, pattern.replace(/^!/, "")));
-    assert.ok(matching && !matching.startsWith("!"), `${page} is missing from the package`);
-    assert.ok(readFileSync(join(root, page), "utf-8").length > 0, `${page} is empty`);
-  }
-});
+for (const [name, newline] of [["LF", "\n"], ["CRLF", "\r\n"]]) {
+  test(`Electron Builder packages the loading pages for both locales (${name})`, () => {
+    const root = join(import.meta.dirname, "..");
+    const config = readFileSync(join(root, "electron-builder.yml"), "utf-8")
+      .replace(/\r?\n/g, newline);
+    const files = config.match(/^files:[ \t]*\r?\n((?:[ \t]+- [^\r\n]*\r?\n)+)/m)?.[1] ?? "";
+    const patterns = [...files.matchAll(/^\s*- (\S+)\s*$/gm)].map((match) => match[1]);
+    for (const page of ["assets/loading.html", "assets/loading-en.html"]) {
+      const matching = patterns.findLast((pattern) =>
+        posix.matchesGlob(page, pattern.replace(/^!/, "")),
+      );
+      assert.ok(matching && !matching.startsWith("!"), `${page} is missing from the package`);
+      assert.ok(readFileSync(join(root, page), "utf-8").length > 0, `${page} is empty`);
+    }
+  });
+}
 
 test("stageConfigTemplates copies only the 9 whitelisted files and excludes local/personal/bak files", () => {
   const root = mkdtempSync(join(tmpdir(), "litgleaner-stage-whitelist-"));

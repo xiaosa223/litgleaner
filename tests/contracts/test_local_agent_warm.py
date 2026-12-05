@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.helpers.fake_local_agent import log
 from tests.helpers.local_agents import STREAMING as FIXTURES
 from tests.helpers.local_agents import exited as wait_dead
 from tests.helpers.local_agents import install_fake_agent
@@ -147,20 +148,42 @@ def test_close_local_agents_stops_every_child(fake: Path, monkeypatch: pytest.Mo
     assert all(wait_dead(pid) for pid in pids)
 
 
+def test_fake_cli_log_survives_an_interrupted_publication(
+    fake: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rename = Path.rename
+
+    def interrupt(source: Path, target: Path) -> Path:
+        if json.loads(source.read_text(encoding="utf-8"))["event"] == "spawn":
+            raise InterruptedError
+        return rename(source, target)
+
+    monkeypatch.setattr(Path, "rename", interrupt)
+    log("input", message={"type": "user"})
+    with pytest.raises(InterruptedError):
+        log("spawn")
+    assert [row["event"] for row in events(fake)] == ["input"]
+
+
 @pytest.mark.parametrize("agent", ["claude", "qoder"])
 def test_one_shot_cli_answers_from_a_prepared_standby(
     fake: Path, monkeypatch: pytest.MonkeyPatch, agent: str
 ) -> None:
     monkeypatch.setenv("FAKE_AGENT_FIXTURE", str(FIXTURES / f"{agent}_stdin_live.jsonl"))
     client = LocalAgentLLM(f"local_{agent}", {"agent": agent})
-    first, second = answer(client), answer(client)
+    first = answer(client)
+    initial_spawns = events(fake, "spawn", at_least=2)
+    assert len(initial_spawns) == 2
+    second = answer(client)
     for result in (first, second):
         assert isinstance(result[-1], StructuredDone) and result[-1].error is None
         assert result[-1].response.data == {"answer": "论文"}
         assert any(isinstance(event, TextDelta) for event in result)
     spawns, inputs = events(fake, "spawn", at_least=3), events(fake, "input")
     assert len(spawns) == 3 and len(inputs) == 2
-    prepared = {spawns[0]["pid"], spawns[1]["pid"]} - {inputs[0]["pid"]}
+    initial_pids = {spawn["pid"] for spawn in initial_spawns}
+    assert inputs[0]["pid"] in initial_pids
+    prepared = initial_pids - {inputs[0]["pid"]}
     assert prepared == {inputs[1]["pid"]}
     for spawn in spawns:
         args = spawn["args"]

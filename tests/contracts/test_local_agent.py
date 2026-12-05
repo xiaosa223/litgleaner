@@ -102,9 +102,10 @@ def test_claude_receives_only_supplied_context_with_tools_disabled(
     assert result.data == {"answer": "根据论文原文"}
     assert result.model == "local:claude/claude-test"
     assert result.input_tokens == 73 and result.output_tokens == 12
-    spawn = logged(fake, "spawn")[0]
-    message = logged(fake, "input")[0]["message"]
-    assert message["message"]["content"] == [{"type": "text", "text": request().user}]
+    (received,) = logged(fake, "input")
+    message = received["message"]["message"]
+    assert message["content"] == [{"type": "text", "text": request().user}]
+    (spawn,) = [row for row in logged(fake, "spawn") if row["pid"] == received["pid"]]
     args = spawn["args"]
     assert "--model" not in args
     assert not any("bypass" in arg for arg in args)
