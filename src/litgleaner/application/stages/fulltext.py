@@ -1,7 +1,7 @@
 """取全文和解析。只处理初筛通过的论文和用户添加的论文，这是控制成本和存储的关键。"""
 
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any, cast
 
@@ -19,6 +19,7 @@ from litgleaner.application.documents import (
     structured_key,
     structured_parser,
 )
+from litgleaner.application.fulltext_retry import pending_retries
 from litgleaner.application.paper_mentions import index_body
 from litgleaner.application.stages.base import Stage, commit_job_effect
 from litgleaner.application.topics import active_topics
@@ -222,8 +223,14 @@ class ParseStage(Stage):
     name = "parse"
     concurrent = True
 
-    def plan(self, ctx: AppContext) -> Iterable[JobSpec]:
+    def plan(
+        self, ctx: AppContext, *, retrying: Collection[str] | None = None
+    ) -> Iterable[JobSpec]:
+        if retrying is None:
+            retrying = pending_retries(ctx, self.name)
         for paper_id in ctx.store.papers.papers_with_fulltext_status("available"):
+            if paper_id in retrying:
+                continue
             state = ctx.store.papers.get_fulltext(paper_id)
             if state and (key := parse_job_key(ctx, state)):
                 yield JobSpec(key, self.name, {"paper_id": paper_id})

@@ -190,6 +190,8 @@ def test_explicit_dead_retry_recovers_first_extraction_with_the_current_configur
     assert harness.llm_calls("extract") == calls
     assert harness.ctx.store.papers.get_extraction(paper_id) is None
     assert harness.ctx.store.jobs.retry_dead(harness.ctx.now_iso()) == 1
+    assert harness.ctx.store.papers.get_fulltext(paper_id).status == "parsed"
+    assert tuple(extract.ExtractStage().plan(harness.ctx)) == ()
     assert harness.run("extract").ok
     result = harness.ctx.store.papers.get_extraction(paper_id)
     assert result is not None and harness.ctx.store.papers.get_fulltext(paper_id).status == "parsed"

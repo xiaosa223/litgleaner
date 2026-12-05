@@ -1,13 +1,14 @@
 """任务队列。"""
 
 import json
+from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import Row, func, select, text, update
+from sqlalchemy import Row, case, delete, func, select, text, update
 from sqlalchemy.dialects.sqlite import insert
 
-from litgleaner.infra.db.database import Database
-from litgleaner.infra.db.schema import job
+from litgleaner.infra.db.database import Database, requested_ids
+from litgleaner.infra.db.schema import fulltext, job
 from litgleaner.ports.store import Job, JobSpec, JobStatus
 from litgleaner.ports.survey_progress import ProgressJob
 
@@ -32,12 +33,11 @@ WITH eligible AS MATERIALIZED (
     )
 )
 UPDATE job SET status='pending',attempts=0,next_run_at=:now,updated_at=:now,
-    first_deferred_at=NULL,wait_source=NULL,
-    pending_outcome=NULL,
-    payload=CASE WHEN stage='extract' AND json_valid(payload)
-        THEN json_set(payload,'$.retry_current',json('true')) ELSE payload END
+    first_deferred_at=NULL,wait_source=NULL,pending_outcome=NULL,last_error=NULL
 WHERE key IN (SELECT key FROM eligible)
-RETURNING key
+RETURNING key,stage,CASE WHEN json_valid(payload) THEN
+    CASE WHEN json_type(payload,'$.paper_id')='text' THEN json_extract(payload,'$.paper_id') END
+END AS paper_id
 """
 
 
@@ -53,6 +53,13 @@ def _to_job(row: Row[Any]) -> Job:
         wait_source=row.wait_source,
         pending_outcome=row.pending_outcome,
     )
+
+
+def _retried_stage(row: Row[Any]) -> str:
+    if row.stage != "survey_child":
+        return str(row.stage)
+    parts = row.key.split(":", 4)
+    return str(parts[3]) if len(parts) == 5 and parts[0] == "survey_child" else ""
 
 
 class SqlJobRepo:
@@ -219,8 +226,11 @@ class SqlJobRepo:
     def clear_wait_source(self, key: str) -> None:
         self._db.write(update(job).where(job.c.key == key).values(wait_source=None))
 
-    def list_by_status(self, status: JobStatus) -> tuple[Job, ...]:
-        rows = self._db.fetch(select(job).where(job.c.status == status).order_by(job.c.key))
+    def list_by_status(self, status: JobStatus, *, stage: str | None = None) -> tuple[Job, ...]:
+        statement = select(job).where(job.c.status == status)
+        if stage is not None:
+            statement = statement.where(job.c.stage == stage)
+        rows = self._db.fetch(statement.order_by(job.c.key))
         return tuple(_to_job(row) for row in rows)
 
     def count_by_prefix(self, prefix: str) -> dict[str, int]:
@@ -268,4 +278,48 @@ class SqlJobRepo:
 
     def retry_dead(self, now: str) -> int:
         # 固定更新前的 eligible，父任务本次复活不能反过来使终态 child 变为可重试。
-        return len(self._db.fetch(text(_RETRY_DEAD).bindparams(now=now)))
+        with self._db.atomic():
+            rows = self._db.fetch(text(_RETRY_DEAD).bindparams(now=now))
+            self._restore_fulltext(rows, now)
+        return len(rows)
+
+    def _restore_fulltext(self, rows: Iterable[Row[Any]], now: str) -> None:
+        papers: dict[str, set[str]] = {"acquire": set(), "parse": set(), "extract": set()}
+        retry_keys: list[str] = []
+        for row in rows:
+            stage = _retried_stage(row)
+            if row.paper_id is not None and stage in papers:
+                papers[stage].add(row.paper_id)
+                if stage != "acquire":
+                    retry_keys.append(row.key)
+        if retry_keys:
+            self._db.write(
+                update(job)
+                .where(job.c.key.in_(requested_ids(retry_keys)))
+                .values(payload=func.json_set(job.c.payload, "$.retry_current", func.json("true")))
+            )
+        if not any(papers.values()):
+            return
+        failed = fulltext.c.status == "failed"
+        has_input = fulltext.c.pdf_sha256.is_not(None) | fulltext.c.source_sha256.is_not(None)
+        has_doc = fulltext.c.doc_key.is_not(None)
+        parse_or_extract = papers["parse"] | papers["extract"]
+        parsed = (
+            fulltext.c.paper_id.in_(requested_ids(papers["extract"] - papers["parse"])) & has_doc
+        )
+        available = fulltext.c.paper_id.in_(requested_ids(parse_or_extract | papers["acquire"])) & (
+            has_input | has_doc
+        )
+        self._db.write(
+            update(fulltext)
+            .where(failed, parsed | available)
+            .values(status=case((parsed, "parsed"), else_="available"), updated_at=now)
+        )
+        self._db.write(
+            delete(fulltext).where(
+                failed,
+                ~has_input,
+                ~has_doc,
+                fulltext.c.paper_id.in_(requested_ids(papers["acquire"] | parse_or_extract)),
+            )
+        )

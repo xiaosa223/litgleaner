@@ -1,6 +1,6 @@
 """提取阶段：与主题无关的事实，每篇只做一次，切换主题时直接复用。"""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -8,6 +8,7 @@ from litgleaner.application.context import AppContext
 from litgleaner.application.documents import load_chunks, load_document
 from litgleaner.application.extraction_facts import verify_extraction
 from litgleaner.application.extraction_schema import EXTRACT_SCHEMA, EXTRACTION_CONTRACT_VERSION
+from litgleaner.application.fulltext_retry import pending_retries
 from litgleaner.application.knowledge_ingest import (
     ExtractionSource,
     extraction_source,
@@ -110,8 +111,14 @@ class ExtractStage(Stage):
     name = "extract"
     concurrent = True
 
-    def plan(self, ctx: AppContext) -> Iterable[JobSpec]:
+    def plan(
+        self, ctx: AppContext, *, retrying: Collection[str] | None = None
+    ) -> Iterable[JobSpec]:
+        if retrying is None:
+            retrying = pending_retries(ctx, self.name)
         for paper_id in ctx.store.papers.parsed_without_extraction():
+            if paper_id in retrying:
+                continue
             state = ctx.store.papers.get_fulltext(paper_id)
             if state and state.doc_key:
                 input_hash = _input_hash(ctx, state.doc_key)
@@ -136,7 +143,10 @@ class ExtractStage(Stage):
         changed = payload.get("input_hash", input_hash) != input_hash or (
             payload.get("producer", producer) != producer
         )
-        if changed and not (state.status == "failed" and payload.get("retry_current") is True):
+        retry_current = (
+            state.status in {"parsed", "failed"} and payload.get("retry_current") is True
+        )
+        if changed and not retry_current:
             return  # 配置变化后，不让旧任务借用新配置再调用一次模型
         chunked = load_chunks(ctx, state.doc_key)
         document = load_document(ctx, state.doc_key)

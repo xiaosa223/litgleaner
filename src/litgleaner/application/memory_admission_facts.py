@@ -4,6 +4,7 @@ import logging
 
 from litgleaner.application.context import AppContext
 from litgleaner.application.documents import parse_job_key
+from litgleaner.application.fulltext_retry import pending_retries
 from litgleaner.application.job_runner import StageReport, run_stage
 from litgleaner.application.stages.base import Stage
 from litgleaner.application.stages.extract import (
@@ -51,6 +52,8 @@ def _parse(ctx: AppContext, paper_id: str, reports: list[StageReport] | None = N
     state = ctx.store.papers.get_fulltext(paper_id)
     if state is None or state.status in {"failed", "unavailable"}:
         return False
+    if retry := pending_retries(ctx, "parse").get(paper_id):
+        return _run(ctx, ParseStage(), retry, reports)
     if state.doc_key:
         return True
     if (key := parse_job_key(ctx, state)) is None:
@@ -58,14 +61,18 @@ def _parse(ctx: AppContext, paper_id: str, reports: list[StageReport] | None = N
     return _run(ctx, ParseStage(), JobSpec(key, "parse", {"paper_id": paper_id}), reports)
 
 
-def _extract_key(ctx: AppContext, paper_id: str, doc_key: str, producer: str) -> tuple[str, str]:
+def _extract_spec(ctx: AppContext, paper_id: str, doc_key: str, producer: str) -> JobSpec:
     input_hash = extraction_input_hash(
         doc_key,
         ctx.settings.chunker,
         ctx.settings.reading_language,
         ctx.settings.assess_token_budget,
     )
-    return input_hash, f"extract:{paper_id}:{input_hash}:{producer}"
+    return JobSpec(
+        f"extract:{paper_id}:{input_hash}:{producer}",
+        "extract",
+        {"paper_id": paper_id, "input_hash": input_hash, "producer": producer},
+    )
 
 
 def _extract(ctx: AppContext, paper_id: str, reports: list[StageReport] | None = None) -> bool:
@@ -75,15 +82,10 @@ def _extract(ctx: AppContext, paper_id: str, reports: list[StageReport] | None =
     producer = extraction_producer_version(ctx)
     if state is None or not state.doc_key or producer is None:
         return False
-    input_hash, key = _extract_key(ctx, paper_id, state.doc_key, producer)
-    completed = _run(
-        ctx,
-        ExtractStage(),
-        JobSpec(
-            key, "extract", {"paper_id": paper_id, "input_hash": input_hash, "producer": producer}
-        ),
-        reports,
+    spec = pending_retries(ctx, "extract").get(paper_id) or _extract_spec(
+        ctx, paper_id, state.doc_key, producer
     )
+    completed = _run(ctx, ExtractStage(), spec, reports)
     return completed and ctx.store.papers.get_extraction(paper_id) is not None
 
 
@@ -121,10 +123,16 @@ def has_due_inbox_facts(ctx: AppContext) -> bool:
     due_acquire = {job.key for job in ctx.store.jobs.due("acquire", now)}
     due_parse = {job.key for job in ctx.store.jobs.due("parse", now)}
     due_extract = {job.key for job in ctx.store.jobs.due("extract", now)}
+    parse_retries = pending_retries(ctx, "parse")
+    extract_retries = pending_retries(ctx, "extract")
     producer = extraction_producer_version(ctx)
     can_extract = producer is not None and _extract_budget_ok(ctx)
     for paper_id in _inbox_paper_ids(ctx):
         state = ctx.store.papers.get_fulltext(paper_id)
+        if retry := parse_retries.get(paper_id):
+            if retry.key in due_parse:
+                return True
+            continue
         if state is None:
             key = f"acquire:{paper_id}"
             if ctx.store.jobs.get(key) is None or key in due_acquire:
@@ -142,8 +150,10 @@ def has_due_inbox_facts(ctx: AppContext) -> bool:
             and state.doc_key
             and ctx.store.papers.get_extraction(paper_id) is None
         ):
-            _, key = _extract_key(ctx, paper_id, state.doc_key, producer)
-            if ctx.store.jobs.get(key) is None or key in due_extract:
+            extract = extract_retries.get(paper_id) or _extract_spec(
+                ctx, paper_id, state.doc_key, producer
+            )
+            if ctx.store.jobs.get(extract.key) is None or extract.key in due_extract:
                 return True
     return False
 

@@ -1,8 +1,12 @@
+from datetime import UTC, datetime
+
 import pytest
+from typer.testing import CliRunner
 
 from litgleaner.application.job_runner import run_stage
 from litgleaner.application.stages.discover import DiscoverStage
 from litgleaner.application.stages.fulltext import AcquireStage, ParseStage
+from litgleaner.cli import app
 from litgleaner.domain.errors import PermanentError
 from tests.e2e.conftest import Harness, paper
 
@@ -104,3 +108,46 @@ def test_cleanup_failure_rolls_back_and_resumes_without_reprocessing(
     dead = ctx.store.jobs.get(spec.key)
     assert dead.status == "dead" and dead.attempts == 1 and "parser down" in dead.last_error
     assert ctx.store.papers.get_fulltext(paper_id).status == "failed"
+
+
+@pytest.mark.parametrize("stage_type", [AcquireStage, ParseStage])
+def test_jobs_retry_restores_fulltext_before_the_job_runs(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, stage_type: type
+):
+    harness.write_papers([paper("Replay Paper", 5)])
+    stage = stage_type()
+    for prerequisite in ("discover", "triage", "acquire"):
+        if prerequisite == stage.name:
+            break
+        assert harness.run(prerequisite).ok
+    ctx = harness.ctx
+    (spec,) = stage.plan(ctx)
+    paper_id = spec.payload["paper_id"]
+    previous = ctx.store.papers.get_fulltext(paper_id)
+
+    def fail_provider(*_args):
+        raise PermanentError("provider down")
+
+    adapter, entry = (
+        (type(ctx.parser), "parse") if stage.name == "parse" else (type(ctx.fulltext[0]), "fetch")
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(adapter, entry, fail_provider)
+        assert run_stage(ctx, stage, specs=(spec,), allowed_keys=frozenset({spec.key})).dead == 1
+    assert ctx.store.jobs.get(spec.key).status == "dead"
+    assert ctx.store.papers.get_fulltext(paper_id).status == "failed"
+
+    result = CliRunner().invoke(app, ["jobs", "retry", "--config", str(harness.root / "config")])
+    assert result.exit_code == 0 and "已放回 1 个任务" in result.output
+    job = ctx.store.jobs.get(spec.key)
+    assert job.status == "pending" and job.attempts == 0
+    assert ctx.store.papers.get_fulltext(paper_id) == previous
+    assert job.last_error is None
+    harness.clock.now = datetime.now(UTC)
+    if stage.name == "parse":
+        monkeypatch.setattr(type(ctx.parser), "parser_id", "fake_parser@2")
+        assert tuple(stage.plan(ctx)) == ()
+    assert run_stage(ctx, stage).done == 1
+    if stage.name == "parse":
+        assert ctx.parser.calls == 1
+    assert ctx.store.jobs.get(spec.key).status == "done"

@@ -6,6 +6,7 @@ from typing import Any
 
 from litgleaner.application.citations import cites_anchor
 from litgleaner.application.context import AppContext
+from litgleaner.application.fulltext_retry import pending_retries
 from litgleaner.application.job_runner import run_stage
 from litgleaner.application.stages.assess import AssessStage
 from litgleaner.application.stages.base import Stage
@@ -17,7 +18,7 @@ from litgleaner.application.topics import triage_job
 from litgleaner.domain.errors import BudgetExceeded, ModelConfigurationRequired, WaitingForWork
 from litgleaner.domain.keyword_filter import filter_keywords
 from litgleaner.domain.survey import SurveyWork
-from litgleaner.ports.store import JobSpec
+from litgleaner.ports.store import Job, JobSpec
 
 CHILD_STAGES: tuple[type[Stage], ...] = (
     TriageStage,
@@ -61,7 +62,9 @@ class SurveyChild(Stage):
         self.delegate.on_dead(ctx, payload)
 
 
-def _specs(ctx: AppContext, work: SurveyWork, stage: Stage) -> Iterable[JobSpec]:
+def _specs(
+    ctx: AppContext, work: SurveyWork, stage: Stage, pending: tuple[Job, ...]
+) -> Iterable[JobSpec]:
     topic = ctx.topics[work.topic_id]
     ids = frozenset(work.paper_ids)
     if stage.name == "triage":
@@ -80,7 +83,12 @@ def _specs(ctx: AppContext, work: SurveyWork, stage: Stage) -> Iterable[JobSpec]
                 cites_anchor=cites_anchor(ctx, id_, topic),
             ).passed
         )
-        for spec in stage.plan(ctx):
+        planned = (
+            stage.plan(ctx, retrying=pending_retries(ctx, stage.name, scoped=pending))
+            if isinstance(stage, (ParseStage, ExtractStage))
+            else stage.plan(ctx)
+        )
+        for spec in planned:
             paper_id = spec.payload.get("paper_id")
             if stage.name == "score":
                 assessment = ctx.store.judgments.get_assessment(spec.payload["assessment_id"])
@@ -97,6 +105,11 @@ def run_children(ctx: AppContext, work: SurveyWork) -> None:
     )
     for stage in (stage_type() for stage_type in CHILD_STAGES):
         prefix = child_prefix(work.run_id, work.iteration, stage.name)
+        pending = tuple(
+            job
+            for job in ctx.store.jobs.list_by_status("pending", stage="survey_child")
+            if job.key.startswith(prefix)
+        )
         specs = {
             prefix + spec.key: JobSpec(
                 prefix + spec.key,
@@ -107,16 +120,9 @@ def run_children(ctx: AppContext, work: SurveyWork) -> None:
                     "survey_iteration": work.iteration,
                 },
             )
-            for spec in _specs(scoped, work, stage)
+            for spec in _specs(scoped, work, stage, pending)
         }
-        # 已写结果但还没标 done 的任务仍需走原队列收尾；延期任务不提前执行。
-        specs.update(
-            {
-                job.key: JobSpec(job.key, job.stage, job.payload)
-                for job in ctx.store.jobs.list_by_status("pending")
-                if job.key.startswith(prefix)
-            }
-        )
+        specs.update({job.key: JobSpec(job.key, job.stage, job.payload) for job in pending})
         report = run_stage(
             scoped, SurveyChild(stage), specs=tuple(specs.values()), allowed_keys=frozenset(specs)
         )

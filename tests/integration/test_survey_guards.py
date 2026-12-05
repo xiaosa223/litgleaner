@@ -4,12 +4,13 @@ import json
 
 import pytest
 from sqlalchemy import event, text
+from sqlalchemy.exc import IntegrityError
 
 from litgleaner.domain.survey import NewSurveyRound, SurveyPreview, SurveySettings, SurveyWork
 from litgleaner.infra.db.migrate import upgrade_database
 from litgleaner.infra.db.schema import survey_preview
 from litgleaner.infra.db.store import SqlStore
-from litgleaner.ports.store import JobSpec
+from litgleaner.ports.store import FullTextState, JobSpec
 
 
 @pytest.fixture
@@ -199,6 +200,43 @@ def test_retry_allows_only_live_pending_parent_unfinished_iteration_and_keeps_ot
     for key in ("live", "ordinary"):
         found = store.jobs.get(key)
         assert found.status == "pending" and found.attempts == 0 and found.first_deferred_at is None
+
+
+def test_retry_updates_fulltext_only_for_survey_children_that_actually_reopen(store):
+    finished = _work(store)
+    _round(store, finished)
+    _work(store, iteration=2, papers=("P2",))
+    for paper_id, iteration in (("P1", 1), ("P2", 2)):
+        store.papers.save_fulltext(FullTextState(paper_id, "failed", pdf_sha256="pdf"), "t")
+        _child(
+            store,
+            f"survey_child:run:{iteration}:parse:parse:{paper_id}:pdf:parser",
+            payload={"survey_run_id": "run", "survey_iteration": iteration, "paper_id": paper_id},
+        )
+
+    assert store.jobs.retry_dead("later") == 1
+    assert store.papers.get_fulltext("P1").status == "failed"
+    assert store.papers.get_fulltext("P2") == FullTextState("P2", "available", pdf_sha256="pdf")
+
+
+def test_retry_rolls_back_the_queue_when_fulltext_cannot_be_restored(store):
+    spec = JobSpec("parse:P1:pdf:parser", "parse", {"paper_id": "P1"})
+    failed = FullTextState("P1", "failed", pdf_sha256="pdf")
+    store.papers.save_fulltext(failed, "t")
+    store.jobs.enqueue(spec, "t")
+    store.jobs.mark_dead(spec.key, "parser failed", "t")
+    before = store.jobs.get(spec.key)
+    store._db.write(
+        text(
+            "CREATE TRIGGER fail_restore BEFORE UPDATE ON fulltext "
+            "BEGIN SELECT RAISE(ABORT, 'restore failed'); END"
+        )
+    )
+
+    with pytest.raises(IntegrityError, match="restore failed"):
+        store.jobs.retry_dead("later")
+    assert store.jobs.get(spec.key) == before
+    assert store.papers.get_fulltext("P1") == failed
 
 
 @pytest.mark.parametrize(
